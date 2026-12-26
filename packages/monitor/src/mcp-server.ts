@@ -57,7 +57,7 @@ function readDashboardHtml(): string {
 export function createMonitorMcpServer(): McpServer {
   const server = new McpServer({
     name: "vault-mem-monitor",
-    version: "0.1.0",
+    version: "0.1.1",
   });
 
   server.registerResource(

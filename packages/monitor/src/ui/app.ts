@@ -31,7 +31,7 @@ let mcpAppMode = false; // true = running inside MCP App iframe, false = standal
 async function detectMcpAppMode(): Promise<boolean> {
   if (window.parent !== window) {
     try {
-      const app = new App({ name: "vault-mem-monitor", version: "0.1.0" });
+      const app = new App({ name: "vault-mem-monitor", version: "0.1.1" });
       const timeout = new Promise<never>((_, reject) =>
         setTimeout(() => reject(new Error("MCP App timeout")), 800),
       );
