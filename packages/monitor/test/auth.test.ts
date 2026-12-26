@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { initVault } from "@blueheart0/vault-mem-core";
+import { initVault } from "@blueheartsworkshop/vault-mem-core";
 import { startMonitorWebServer } from "../src/index.js";
 import { createApiClient, UnauthorizedError } from "../src/ui/auth.js";
 

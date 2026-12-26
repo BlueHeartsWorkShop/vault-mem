@@ -9,12 +9,12 @@
 ```
 vault-mem/
 ├── packages/
-│   ├── core/       @blueheart0/vault-mem-core
+│   ├── core/       @blueheartsworkshop/vault-mem-core
 │   │   └── src/    config, db, search, tokenizer, vault, redact,
 │   │               pipeline/, scheduler/, ingestors/, providers/, i18n/
-│   ├── cli/        @blueheart0/vault-mem          (bin: vault-mem)
+│   ├── cli/        @blueheartsworkshop/vault-mem          (bin: vault-mem)
 │   │   └── src/    cli.ts, mcp-server.ts, setup.ts
-│   └── monitor/    @blueheart0/vault-mem-monitor
+│   └── monitor/    @blueheartsworkshop/vault-mem-monitor
 │       └── src/    status.ts, mcp-server.ts, web-server.ts, ui/
 ├── crates/
 │   └── vault-mem-cli/   Rust crate (bin: vault-mem-mcp)

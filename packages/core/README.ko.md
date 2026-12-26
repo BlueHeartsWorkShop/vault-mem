@@ -1,9 +1,9 @@
-# @blueheart0/vault-mem-core
+# @blueheartsworkshop/vault-mem-core
 
-[![npm 버전](https://img.shields.io/npm/v/@blueheart0/vault-mem-core)](https://www.npmjs.com/package/@blueheart0/vault-mem-core)
+[![npm 버전](https://img.shields.io/npm/v/@blueheartsworkshop/vault-mem-core)](https://www.npmjs.com/package/@blueheartsworkshop/vault-mem-core)
 [![MIT 라이선스](https://img.shields.io/badge/License-MIT-blue.svg)](../../LICENSE)
 
-[English](./README.md) · [GitHub에서 보기](https://github.com/blueheart0/vault-mem/tree/main/packages/core)
+[English](./README.md) · [GitHub에서 보기](https://github.com/BlueHeartsWorkShop/vault-mem/tree/main/packages/core)
 
 로컬 Markdown 저장소를 위한 TypeScript 엔진입니다. SQLite FTS5 인덱스로 키워드 검색을 제공하며, 임베딩 제공자를 설정하면 키워드 검색 결과와 벡터 검색 결과를 결합할 수 있습니다.
 
@@ -12,7 +12,7 @@
 Node.js 22.13.0 이상이 필요합니다. TypeScript 선언 파일과 함께 ES 모듈을 제공합니다.
 
 ```sh
-npm install @blueheart0/vault-mem-core
+npm install @blueheartsworkshop/vault-mem-core
 ```
 
 ## Markdown 인덱싱 및 검색
@@ -21,7 +21,7 @@ npm install @blueheart0/vault-mem-core
 
 ```js
 import { writeFile } from "node:fs/promises";
-import { buildIndex, initVault, search } from "@blueheart0/vault-mem-core";
+import { buildIndex, initVault, search } from "@blueheartsworkshop/vault-mem-core";
 
 const { vault } = initVault("./demo-vault");
 await writeFile(

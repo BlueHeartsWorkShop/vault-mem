@@ -16,6 +16,6 @@
 
 ## Reporting a vulnerability
 
-Submit a private report through [GitHub Security Advisories](https://github.com/blueheart0/vault-mem/security/advisories/new). Include the affected package and version, the impact, and enough detail to reproduce the issue with redacted sample data. Keep vulnerability details and any proof of concept in the private report while maintainers investigate.
+Submit a private report through [GitHub Security Advisories](https://github.com/BlueHeartsWorkShop/vault-mem/security/advisories/new). Include the affected package and version, the impact, and enough detail to reproduce the issue with redacted sample data. Keep vulnerability details and any proof of concept in the private report while maintainers investigate.
 
 If GitHub's private reporting form is unavailable, open an issue asking for a private reporting channel and omit the vulnerability details. [GitHub's private reporting guide](https://docs.github.com/en/code-security/how-tos/report-and-fix-vulnerabilities/report-privately)

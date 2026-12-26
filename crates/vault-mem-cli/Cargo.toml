@@ -1,12 +1,12 @@
 [package]
 name = "vault-mem-cli"
-version = "0.1.2"
+version = "0.1.3"
 edition = "2021"
 license = "MIT"
 description = "Native Rust CLI and stdio MCP server for vault-mem (hybrid FTS5 + vector search)"
 publish = true
-repository = "https://github.com/blueheart0/vault-mem"
-documentation = "https://github.com/blueheart0/vault-mem#readme"
+repository = "https://github.com/BlueHeartsWorkShop/vault-mem"
+documentation = "https://github.com/BlueHeartsWorkShop/vault-mem#readme"
 keywords = ["mcp", "sqlite", "fts5", "obsidian", "rag"]
 categories = ["command-line-utilities"]
 

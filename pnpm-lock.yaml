@@ -26,10 +26,10 @@ importers:
 
   packages/cli:
     devDependencies:
-      '@blueheart0/vault-mem-core':
+      '@blueheartsworkshop/vault-mem-core':
         specifier: workspace:*
         version: link:../core
-      '@blueheart0/vault-mem-monitor':
+      '@blueheartsworkshop/vault-mem-monitor':
         specifier: workspace:*
         version: link:../monitor
       '@modelcontextprotocol/sdk':
@@ -47,7 +47,7 @@ importers:
 
   packages/monitor:
     dependencies:
-      '@blueheart0/vault-mem-core':
+      '@blueheartsworkshop/vault-mem-core':
         specifier: workspace:*
         version: link:../core
       '@modelcontextprotocol/ext-apps':

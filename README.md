@@ -1,8 +1,8 @@
 # vault-mem
 
-[![npm](https://img.shields.io/npm/v/@blueheart0/vault-mem?logo=npm)](https://www.npmjs.com/package/@blueheart0/vault-mem)
-[![CI](https://github.com/blueheart0/vault-mem/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/blueheart0/vault-mem/actions/workflows/ci.yml)
-[![Release](https://github.com/blueheart0/vault-mem/actions/workflows/release.yml/badge.svg)](https://github.com/blueheart0/vault-mem/actions/workflows/release.yml)
+[![npm](https://img.shields.io/npm/v/@blueheartsworkshop/vault-mem?logo=npm)](https://www.npmjs.com/package/@blueheartsworkshop/vault-mem)
+[![CI](https://github.com/BlueHeartsWorkShop/vault-mem/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/BlueHeartsWorkShop/vault-mem/actions/workflows/ci.yml)
+[![Release](https://github.com/BlueHeartsWorkShop/vault-mem/actions/workflows/release.yml/badge.svg)](https://github.com/BlueHeartsWorkShop/vault-mem/actions/workflows/release.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
 
 [한국어](./README.ko.md) · [Getting Started](#getting-started) · [CLI & MCP](#cli--mcp) · [Configuration](#configuration) · [Architecture](#architecture) · [Changelog](./CHANGELOG.md)
@@ -16,7 +16,7 @@ vault-mem makes project knowledge searchable by people and AI assistants. Keep d
 Use Node.js 22.13.0 or later. The npm CLI includes a stdio MCP server and the local web Monitor.
 
 ```sh
-npm install -g @blueheart0/vault-mem
+npm install -g @blueheartsworkshop/vault-mem
 vault-mem init --locale en
 ```
 
@@ -29,7 +29,7 @@ vault-mem search "project decisions"
 
 ### Use the native companion
 
-Download the archive for your platform from [GitHub Releases](https://github.com/blueheart0/vault-mem/releases), extract it, and put the executable on your `PATH`. The prebuilt binary runs without a Rust toolchain.
+Download the archive for your platform from [GitHub Releases](https://github.com/BlueHeartsWorkShop/vault-mem/releases), extract it, and put the executable on your `PATH`. The prebuilt binary runs without a Rust toolchain.
 
 | Platform | Release archive |
 | --- | --- |
@@ -65,9 +65,9 @@ Markdown is the source of truth. The TypeScript core builds the SQLite search in
 
 | Package | Source | Role |
 | --- | --- | --- |
-| [`@blueheart0/vault-mem`](https://www.npmjs.com/package/@blueheart0/vault-mem) | [`packages/cli`](./packages/cli) | CLI, stdio MCP server, and agent setup |
-| [`@blueheart0/vault-mem-core`](https://www.npmjs.com/package/@blueheart0/vault-mem-core) | [`packages/core`](./packages/core) | TypeScript SDK for search, ingestion, and pipelines |
-| [`@blueheart0/vault-mem-monitor`](https://www.npmjs.com/package/@blueheart0/vault-mem-monitor) | [`packages/monitor`](./packages/monitor) | MCP App and local web dashboard |
+| [`@blueheartsworkshop/vault-mem`](https://www.npmjs.com/package/@blueheartsworkshop/vault-mem) | [`packages/cli`](./packages/cli) | CLI, stdio MCP server, and agent setup |
+| [`@blueheartsworkshop/vault-mem-core`](https://www.npmjs.com/package/@blueheartsworkshop/vault-mem-core) | [`packages/core`](./packages/core) | TypeScript SDK for search, ingestion, and pipelines |
+| [`@blueheartsworkshop/vault-mem-monitor`](https://www.npmjs.com/package/@blueheartsworkshop/vault-mem-monitor) | [`packages/monitor`](./packages/monitor) | MCP App and local web dashboard |
 | `vault-mem-cli` | [`crates/vault-mem-cli`](./crates/vault-mem-cli) | Native Rust search CLI and stdio MCP server (`vault-mem-mcp`) |
 
 ## Documentation

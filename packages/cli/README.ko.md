@@ -1,9 +1,9 @@
-# @blueheart0/vault-mem
+# @blueheartsworkshop/vault-mem
 
-[![npm 버전](https://img.shields.io/npm/v/@blueheart0/vault-mem)](https://www.npmjs.com/package/@blueheart0/vault-mem)
+[![npm 버전](https://img.shields.io/npm/v/@blueheartsworkshop/vault-mem)](https://www.npmjs.com/package/@blueheartsworkshop/vault-mem)
 [![MIT 라이선스](https://img.shields.io/badge/License-MIT-blue.svg)](../../LICENSE)
 
-[English](./README.md) · [GitHub에서 보기](https://github.com/blueheart0/vault-mem/tree/main/packages/cli)
+[English](./README.md) · [GitHub에서 보기](https://github.com/BlueHeartsWorkShop/vault-mem/tree/main/packages/cli)
 
 `vault-mem` CLI는 로컬 Markdown 저장소를 만들고 인덱싱합니다. SQLite FTS5 키워드 검색과 선택적 벡터 검색을 지원하며, stdio MCP로 메모리 도구를 제공합니다.
 
@@ -12,7 +12,7 @@
 Node.js 22.13.0 이상이 필요합니다. 빈 디렉터리에서 예제를 실행합니다. 예제 저장소 경로와 인덱싱 설정은 별도 설정 파일에 저장됩니다.
 
 ```sh
-npm install -g @blueheart0/vault-mem
+npm install -g @blueheartsworkshop/vault-mem
 vault-mem help
 
 printf '%s\n' '{"ingestors":{"claudeCode":false,"antigravity":false}}' > demo-config.json

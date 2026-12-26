@@ -23,7 +23,7 @@ Pick one option.
 ### Option A: npm
 
 ```bash
-npm install -g @blueheart0/vault-mem
+npm install -g @blueheartsworkshop/vault-mem
 vault-mem help
 ```
 
@@ -31,7 +31,7 @@ This installs the full CLI, `vault-mem`.
 
 ### Option B: prebuilt native binary (`vault-mem-mcp`)
 
-Download the archive for your platform from [GitHub Releases](https://github.com/blueheart0/vault-mem/releases):
+Download the archive for your platform from [GitHub Releases](https://github.com/BlueHeartsWorkShop/vault-mem/releases):
 
 | Platform | Asset |
 | :--- | :--- |
@@ -51,7 +51,7 @@ The release workflow does not sign or notarize binaries, so your OS may warn on 
 ### Option C: build from source
 
 ```bash
-git clone https://github.com/blueheart0/vault-mem.git
+git clone https://github.com/BlueHeartsWorkShop/vault-mem.git
 cd vault-mem
 corepack enable          # or install pnpm another way
 pnpm install

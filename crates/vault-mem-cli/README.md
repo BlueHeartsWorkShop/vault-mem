@@ -1,9 +1,9 @@
 # vault-mem-mcp
 
-[![GitHub release](https://img.shields.io/github/v/release/blueheart0/vault-mem)](https://github.com/blueheart0/vault-mem/releases)
+[![GitHub release](https://img.shields.io/github/v/release/BlueHeartsWorkShop/vault-mem)](https://github.com/BlueHeartsWorkShop/vault-mem/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](../../LICENSE)
 
-A native Rust search CLI and stdio MCP server for [vault-mem](https://github.com/blueheart0/vault-mem). It searches the `<vault>/.vault-mem/search.db` index that the Node.js tooling builds.
+A native Rust search CLI and stdio MCP server for [vault-mem](https://github.com/BlueHeartsWorkShop/vault-mem). It searches the `<vault>/.vault-mem/search.db` index that the Node.js tooling builds.
 
 It does not create vaults or build the index. Run [`vault-mem index`](../../packages/cli/README.md) first.
 
@@ -11,7 +11,7 @@ It does not create vaults or build the index. Run [`vault-mem index`](../../pack
 
 ### Prebuilt binaries
 
-No Rust toolchain is needed. Download the archive for your platform from [GitHub Releases](https://github.com/blueheart0/vault-mem/releases), extract it and put the binary on your `PATH`.
+No Rust toolchain is needed. Download the archive for your platform from [GitHub Releases](https://github.com/BlueHeartsWorkShop/vault-mem/releases), extract it and put the binary on your `PATH`.
 
 | Platform | Archive |
 | --- | --- |
@@ -24,7 +24,7 @@ No Rust toolchain is needed. Download the archive for your platform from [GitHub
 The crate is not published on crates.io yet, so build from a checkout:
 
 ```sh
-git clone https://github.com/blueheart0/vault-mem.git
+git clone https://github.com/BlueHeartsWorkShop/vault-mem.git
 cd vault-mem
 cargo build --release --manifest-path crates/vault-mem-cli/Cargo.toml
 ```

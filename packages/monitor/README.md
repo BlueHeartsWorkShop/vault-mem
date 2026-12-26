@@ -1,9 +1,9 @@
-# @blueheart0/vault-mem-monitor
+# @blueheartsworkshop/vault-mem-monitor
 
-[![npm version](https://img.shields.io/npm/v/@blueheart0/vault-mem-monitor)](https://www.npmjs.com/package/@blueheart0/vault-mem-monitor)
+[![npm version](https://img.shields.io/npm/v/@blueheartsworkshop/vault-mem-monitor)](https://www.npmjs.com/package/@blueheartsworkshop/vault-mem-monitor)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](../../LICENSE)
 
-[한국어](./README.ko.md) · [View on GitHub](https://github.com/blueheart0/vault-mem/tree/main/packages/monitor)
+[한국어](./README.ko.md) · [View on GitHub](https://github.com/BlueHeartsWorkShop/vault-mem/tree/main/packages/monitor)
 
 A monitor for vault-mem with one dashboard, available as an MCP App or as a local web page. It shows provider health, the scheduler and job lock, vault and `search.db` statistics, Git status and recent events. It can also run maintenance actions and test searches.
 
@@ -12,7 +12,7 @@ A monitor for vault-mem with one dashboard, available as an MCP App or as a loca
 Requires Node.js 22.13.0 or newer. The simplest way to start it is through the [`vault-mem` CLI](../cli/README.md):
 
 ```sh
-npm install -g @blueheart0/vault-mem
+npm install -g @blueheartsworkshop/vault-mem
 vault-mem monitor --port 4173
 ```
 
@@ -21,7 +21,7 @@ Open `http://127.0.0.1:4173`. The server accepts loopback addresses only and rej
 ## MCP App
 
 ```sh
-npm install @blueheart0/vault-mem-monitor
+npm install @blueheartsworkshop/vault-mem-monitor
 ```
 
 Point your MCP client at the bundled stdio server, using an absolute path:
@@ -31,7 +31,7 @@ Point your MCP client at the bundled stdio server, using an absolute path:
   "mcpServers": {
     "vault-mem-monitor": {
       "command": "node",
-      "args": ["--no-warnings", "/path/to/project/node_modules/@blueheart0/vault-mem-monitor/dist/mcp-server.mjs"]
+      "args": ["--no-warnings", "/path/to/project/node_modules/@blueheartsworkshop/vault-mem-monitor/dist/mcp-server.mjs"]
     }
   }
 }
@@ -56,7 +56,7 @@ The package includes self-contained plugin folders:
 For example, load the Claude Code plugin for one session:
 
 ```sh
-claude --plugin-dir ./node_modules/@blueheart0/vault-mem-monitor/dist/plugins/claude
+claude --plugin-dir ./node_modules/@blueheartsworkshop/vault-mem-monitor/dist/plugins/claude
 ```
 
 ## API token
@@ -79,7 +79,7 @@ The `X-Vault-Mem-Token` header works too. The built-in web page asks for the tok
 ## Library
 
 ```js
-import { startMonitorWebServer } from "@blueheart0/vault-mem-monitor";
+import { startMonitorWebServer } from "@blueheartsworkshop/vault-mem-monitor";
 
 const { url } = await startMonitorWebServer({ port: 4173 });
 console.log(url);

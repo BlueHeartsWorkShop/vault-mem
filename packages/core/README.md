@@ -1,9 +1,9 @@
-# @blueheart0/vault-mem-core
+# @blueheartsworkshop/vault-mem-core
 
-[![npm version](https://img.shields.io/npm/v/@blueheart0/vault-mem-core)](https://www.npmjs.com/package/@blueheart0/vault-mem-core)
+[![npm version](https://img.shields.io/npm/v/@blueheartsworkshop/vault-mem-core)](https://www.npmjs.com/package/@blueheartsworkshop/vault-mem-core)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](../../LICENSE)
 
-[한국어](./README.ko.md) · [View on GitHub](https://github.com/blueheart0/vault-mem/tree/main/packages/core)
+[한국어](./README.ko.md) · [View on GitHub](https://github.com/BlueHeartsWorkShop/vault-mem/tree/main/packages/core)
 
 The TypeScript engine for local Markdown vaults. Build a SQLite FTS5 index, search it by keyword, or combine keyword and vector results with an optional embedding provider.
 
@@ -12,7 +12,7 @@ The TypeScript engine for local Markdown vaults. Build a SQLite FTS5 index, sear
 Requires Node.js 22.13.0 or newer. The package exports an ES module with TypeScript declarations.
 
 ```sh
-npm install @blueheart0/vault-mem-core
+npm install @blueheartsworkshop/vault-mem-core
 ```
 
 ## Index and search Markdown
@@ -21,7 +21,7 @@ Save as `search.mjs` and run `node search.mjs` from your project directory.
 
 ```js
 import { writeFile } from "node:fs/promises";
-import { buildIndex, initVault, search } from "@blueheart0/vault-mem-core";
+import { buildIndex, initVault, search } from "@blueheartsworkshop/vault-mem-core";
 
 const { vault } = initVault("./demo-vault");
 await writeFile(

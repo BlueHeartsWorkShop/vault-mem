@@ -19,12 +19,12 @@ import {
   supersedePage,
   sync,
   type Locale,
-} from "@blueheart0/vault-mem-core";
+} from "@blueheartsworkshop/vault-mem-core";
 import {
   formatMarkdownSummary,
   getVaultStatus,
   startMonitorWebServer,
-} from "@blueheart0/vault-mem-monitor";
+} from "@blueheartsworkshop/vault-mem-monitor";
 import { startVaultMcpServer } from "./mcp-server.js";
 import { setupAgent, type SetupTarget } from "./setup.js";
 

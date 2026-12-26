@@ -102,7 +102,7 @@ fs.writeFileSync(
   JSON.stringify(
     {
       name: "vault-mem-monitor",
-      version: "0.1.2",
+      version: "0.1.3",
       description: "Unified vault-mem Monitor MCP App dashboard.",
       license: "MIT",
     },
@@ -134,7 +134,7 @@ fs.writeFileSync(
     {
       name: "vault-mem-monitor",
       displayName: "Vault Mem Monitor",
-      version: "0.1.2",
+      version: "0.1.3",
       description: "Unified vault-mem Monitor MCP App dashboard.",
       keywords: ["vault-mem", "obsidian", "rag", "monitor", "mcp-app"],
     },
@@ -168,13 +168,13 @@ await esbuild.build({
   format: "esm",
   platform: "node",
   target: ["node22"],
-  external: ["node:*", "@blueheart0/vault-mem-core", "@modelcontextprotocol/sdk", "zod"],
+  external: ["node:*", "@blueheartsworkshop/vault-mem-core", "@modelcontextprotocol/sdk", "zod"],
 });
 const tscBin = createRequire(import.meta.url).resolve("typescript/bin/tsc");
 execFileSync(process.execPath, [tscBin, "-p", "tsconfig.json"], { cwd: PKG_ROOT, stdio: "inherit" });
 
 console.log(
-  `Built @blueheart0/vault-mem-monitor:\n` +
+  `Built @blueheartsworkshop/vault-mem-monitor:\n` +
     `  dist/dashboard.html\n` +
     `  dist/mcp-server.mjs\n` +
     `  dist/web-server.mjs\n` +

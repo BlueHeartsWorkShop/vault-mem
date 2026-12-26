@@ -1,9 +1,9 @@
-# @blueheart0/vault-mem-monitor
+# @blueheartsworkshop/vault-mem-monitor
 
-[![npm 버전](https://img.shields.io/npm/v/@blueheart0/vault-mem-monitor)](https://www.npmjs.com/package/@blueheart0/vault-mem-monitor)
+[![npm 버전](https://img.shields.io/npm/v/@blueheartsworkshop/vault-mem-monitor)](https://www.npmjs.com/package/@blueheartsworkshop/vault-mem-monitor)
 [![MIT 라이선스](https://img.shields.io/badge/License-MIT-blue.svg)](../../LICENSE)
 
-[English](./README.md) · [GitHub에서 보기](https://github.com/blueheart0/vault-mem/tree/main/packages/monitor)
+[English](./README.md) · [GitHub에서 보기](https://github.com/BlueHeartsWorkShop/vault-mem/tree/main/packages/monitor)
 
 vault-mem 모니터입니다. 하나의 대시보드를 MCP App 또는 로컬 웹 페이지로 사용합니다. 프로바이더 상태, 스케줄러와 작업 잠금, 저장소 및 `search.db` 통계, Git 상태, 최근 이벤트를 보여 줍니다. 유지보수 작업 실행과 검색 테스트도 할 수 있습니다.
 
@@ -12,7 +12,7 @@ vault-mem 모니터입니다. 하나의 대시보드를 MCP App 또는 로컬 �
 Node.js 22.13.0 이상이 필요합니다. [`vault-mem` CLI](../cli/README.ko.md)로 실행하는 방법이 가장 간단합니다.
 
 ```sh
-npm install -g @blueheart0/vault-mem
+npm install -g @blueheartsworkshop/vault-mem
 vault-mem monitor --port 4173
 ```
 
@@ -21,7 +21,7 @@ vault-mem monitor --port 4173
 ## MCP App
 
 ```sh
-npm install @blueheart0/vault-mem-monitor
+npm install @blueheartsworkshop/vault-mem-monitor
 ```
 
 MCP 클라이언트에 번들된 stdio 서버를 절대 경로로 지정합니다.
@@ -31,7 +31,7 @@ MCP 클라이언트에 번들된 stdio 서버를 절대 경로로 지정합니�
   "mcpServers": {
     "vault-mem-monitor": {
       "command": "node",
-      "args": ["--no-warnings", "/path/to/project/node_modules/@blueheart0/vault-mem-monitor/dist/mcp-server.mjs"]
+      "args": ["--no-warnings", "/path/to/project/node_modules/@blueheartsworkshop/vault-mem-monitor/dist/mcp-server.mjs"]
     }
   }
 }
@@ -56,7 +56,7 @@ MCP 클라이언트에 번들된 stdio 서버를 절대 경로로 지정합니�
 예를 들어 Claude Code 플러그인을 한 세션에만 불러오려면 다음과 같이 실행합니다.
 
 ```sh
-claude --plugin-dir ./node_modules/@blueheart0/vault-mem-monitor/dist/plugins/claude
+claude --plugin-dir ./node_modules/@blueheartsworkshop/vault-mem-monitor/dist/plugins/claude
 ```
 
 ## API 토큰
@@ -79,7 +79,7 @@ curl -H "Authorization: Bearer $VAULT_MEM_MONITOR_TOKEN" http://127.0.0.1:4173/a
 ## 라이브러리
 
 ```js
-import { startMonitorWebServer } from "@blueheart0/vault-mem-monitor";
+import { startMonitorWebServer } from "@blueheartsworkshop/vault-mem-monitor";
 
 const { url } = await startMonitorWebServer({ port: 4173 });
 console.log(url);

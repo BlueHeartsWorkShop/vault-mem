@@ -93,7 +93,7 @@ git push origin v1.2.3
 
 - [ ] 모든 Job 성공, publish 로그에 "skipping"이 없음
 - [ ] GitHub Release에 압축 파일 3개가 있음
-- [ ] `npm view @blueheart0/vault-mem version`이 새 버전을 표시
+- [ ] `npm view @blueheartsworkshop/vault-mem version`이 새 버전을 표시
 - [ ] crates.io의 `vault-mem-cli` 페이지가 새 버전을 표시
 - [ ] 스모크 테스트: 설치 후 `vault-mem init --vault <임시-디렉터리> --config <임시-파일> --no-git`, `index`, `search`
 

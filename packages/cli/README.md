@@ -1,9 +1,9 @@
-# @blueheart0/vault-mem
+# @blueheartsworkshop/vault-mem
 
-[![npm version](https://img.shields.io/npm/v/@blueheart0/vault-mem)](https://www.npmjs.com/package/@blueheart0/vault-mem)
+[![npm version](https://img.shields.io/npm/v/@blueheartsworkshop/vault-mem)](https://www.npmjs.com/package/@blueheartsworkshop/vault-mem)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](../../LICENSE)
 
-[한국어](./README.ko.md) · [View on GitHub](https://github.com/blueheart0/vault-mem/tree/main/packages/cli)
+[한국어](./README.ko.md) · [View on GitHub](https://github.com/BlueHeartsWorkShop/vault-mem/tree/main/packages/cli)
 
 The `vault-mem` CLI creates and indexes local Markdown vaults, searches them with SQLite FTS5 and optional vector search, and serves memory tools over stdio MCP.
 
@@ -12,7 +12,7 @@ The `vault-mem` CLI creates and indexes local Markdown vaults, searches them wit
 Requires Node.js 22.13.0 or newer. Run this example from an empty directory. Its separate config file keeps the demo vault and indexing settings together.
 
 ```sh
-npm install -g @blueheart0/vault-mem
+npm install -g @blueheartsworkshop/vault-mem
 vault-mem help
 
 printf '%s\n' '{"ingestors":{"claudeCode":false,"antigravity":false}}' > demo-config.json

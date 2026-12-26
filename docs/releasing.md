@@ -93,7 +93,7 @@ The three publishing jobs are independent: a GitHub Release can exist even if a 
 
 - [ ] All jobs passed, and publish logs do not say "skipping"
 - [ ] GitHub Release has all three archives
-- [ ] `npm view @blueheart0/vault-mem version` shows the new version
+- [ ] `npm view @blueheartsworkshop/vault-mem version` shows the new version
 - [ ] The crates.io page for `vault-mem-cli` shows the new version
 - [ ] Smoke test: install, `vault-mem init --vault <temp-dir> --config <temp-file> --no-git`, `index`, `search`
 

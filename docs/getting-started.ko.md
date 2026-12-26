@@ -23,7 +23,7 @@
 ### 방법 A: npm
 
 ```bash
-npm install -g @blueheart0/vault-mem
+npm install -g @blueheartsworkshop/vault-mem
 vault-mem help
 ```
 
@@ -31,7 +31,7 @@ vault-mem help
 
 ### 방법 B: 사전 빌드 네이티브 바이너리 (`vault-mem-mcp`)
 
-[GitHub Releases](https://github.com/blueheart0/vault-mem/releases)에서 플랫폼에 맞는 압축 파일을 받습니다.
+[GitHub Releases](https://github.com/BlueHeartsWorkShop/vault-mem/releases)에서 플랫폼에 맞는 압축 파일을 받습니다.
 
 | 플랫폼 | 파일 |
 | :--- | :--- |
@@ -51,7 +51,7 @@ mv vault-mem-mcp ~/.local/bin/      # PATH에 포함된 아무 디렉터리
 ### 방법 C: 소스 빌드
 
 ```bash
-git clone https://github.com/blueheart0/vault-mem.git
+git clone https://github.com/BlueHeartsWorkShop/vault-mem.git
 cd vault-mem
 corepack enable          # 또는 다른 방법으로 pnpm 설치
 pnpm install

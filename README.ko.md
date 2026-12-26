@@ -1,8 +1,8 @@
 # vault-mem
 
-[![npm](https://img.shields.io/npm/v/@blueheart0/vault-mem?logo=npm)](https://www.npmjs.com/package/@blueheart0/vault-mem)
-[![CI](https://github.com/blueheart0/vault-mem/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/blueheart0/vault-mem/actions/workflows/ci.yml)
-[![Release](https://github.com/blueheart0/vault-mem/actions/workflows/release.yml/badge.svg)](https://github.com/blueheart0/vault-mem/actions/workflows/release.yml)
+[![npm](https://img.shields.io/npm/v/@blueheartsworkshop/vault-mem?logo=npm)](https://www.npmjs.com/package/@blueheartsworkshop/vault-mem)
+[![CI](https://github.com/BlueHeartsWorkShop/vault-mem/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/BlueHeartsWorkShop/vault-mem/actions/workflows/ci.yml)
+[![Release](https://github.com/BlueHeartsWorkShop/vault-mem/actions/workflows/release.yml/badge.svg)](https://github.com/BlueHeartsWorkShop/vault-mem/actions/workflows/release.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
 
 [English](./README.md) · [시작하기](#시작하기) · [CLI 및 MCP](#cli-및-mcp) · [설정](#설정) · [아키텍처](#아키텍처) · [변경 이력](./CHANGELOG.ko.md)
@@ -16,7 +16,7 @@ vault-mem을 사용하면 사람과 AI 어시스턴트가 프로젝트 지식을
 Node.js 22.13.0 이상이 필요합니다. npm CLI에는 stdio MCP 서버와 로컬 웹 Monitor가 포함됩니다.
 
 ```sh
-npm install -g @blueheart0/vault-mem
+npm install -g @blueheartsworkshop/vault-mem
 vault-mem init --locale ko
 ```
 
@@ -29,7 +29,7 @@ vault-mem search "프로젝트 의사결정"
 
 ### 네이티브 바이너리 사용
 
-[GitHub Releases](https://github.com/blueheart0/vault-mem/releases)에서 운영체제에 맞는 압축 파일을 내려받아 푼 뒤, 실행 파일을 `PATH`에 등록된 디렉터리에 넣으세요. 미리 빌드한 바이너리는 Rust 도구 체인 없이 실행할 수 있습니다.
+[GitHub Releases](https://github.com/BlueHeartsWorkShop/vault-mem/releases)에서 운영체제에 맞는 압축 파일을 내려받아 푼 뒤, 실행 파일을 `PATH`에 등록된 디렉터리에 넣으세요. 미리 빌드한 바이너리는 Rust 도구 체인 없이 실행할 수 있습니다.
 
 | 플랫폼 | 릴리스 압축 파일 |
 | --- | --- |
@@ -65,9 +65,9 @@ CLI는 `--config`, `VAULT_MEM_CONFIG`, `$XDG_CONFIG_HOME/vault-mem/config.json` 
 
 | 패키지 | 소스 | 역할 |
 | --- | --- | --- |
-| [`@blueheart0/vault-mem`](https://www.npmjs.com/package/@blueheart0/vault-mem) | [`packages/cli`](./packages/cli) | CLI, stdio MCP 서버, 에이전트 설정 |
-| [`@blueheart0/vault-mem-core`](https://www.npmjs.com/package/@blueheart0/vault-mem-core) | [`packages/core`](./packages/core) | 검색, 수집, 파이프라인을 위한 TypeScript SDK |
-| [`@blueheart0/vault-mem-monitor`](https://www.npmjs.com/package/@blueheart0/vault-mem-monitor) | [`packages/monitor`](./packages/monitor) | MCP App 및 로컬 웹 대시보드 |
+| [`@blueheartsworkshop/vault-mem`](https://www.npmjs.com/package/@blueheartsworkshop/vault-mem) | [`packages/cli`](./packages/cli) | CLI, stdio MCP 서버, 에이전트 설정 |
+| [`@blueheartsworkshop/vault-mem-core`](https://www.npmjs.com/package/@blueheartsworkshop/vault-mem-core) | [`packages/core`](./packages/core) | 검색, 수집, 파이프라인을 위한 TypeScript SDK |
+| [`@blueheartsworkshop/vault-mem-monitor`](https://www.npmjs.com/package/@blueheartsworkshop/vault-mem-monitor) | [`packages/monitor`](./packages/monitor) | MCP App 및 로컬 웹 대시보드 |
 | `vault-mem-cli` | [`crates/vault-mem-cli`](./crates/vault-mem-cli) | Rust 네이티브 검색 CLI 및 stdio MCP 서버(`vault-mem-mcp`) |
 
 ## 문서
