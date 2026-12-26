@@ -17,14 +17,14 @@
 | `--config`, `--vault` 플래그 | 지원 | 미지원 (환경 변수 또는 설정 파일 사용) |
 | 인덱스 생성 | 가능 | 불가. "No search index yet. Run `vault-mem index` first." 오류 |
 | 텍스트 출력 | 제목, 헤딩, 경로, 점수, 앞 320자 | 제목, 경로, 청크 전문 |
-| `tokenizer` 설정 키 | 허용 | 무시 |
+| `tokenizer` 설정 키 | 적용 | 무시 (항상 `auto`처럼 동작) |
 
-토큰화는 두 구현이 별도로 되어 있어(Rust의 접미사·불용어 목록이 더 짧음) 같은 질의라도 순위가 약간 다를 수 있습니다.
+토큰화는 두 구현이 별도로 되어 있어(Rust의 접미사·불용어 목록이 더 짧음) 같은 질의라도 순위가 약간 다를 수 있습니다. Rust 바이너리는 Node가 만든 인덱스를 읽으므로, 둘을 함께 쓴다면 `tokenizer: "auto"`를 유지하세요.
 
 ## `vault-mem` 명령
 
 ```
-vault-mem init [--vault <dir>] [--locale en|ko]
+vault-mem init [<dir> | --vault <dir>] [--locale en|ko]
 vault-mem search <query> [--k 5] [--json]
 vault-mem index
 vault-mem sync
@@ -57,7 +57,7 @@ vault-mem monitor [--port 4173]
 
 | 명령 | 옵션 | 동작 |
 | :--- | :--- | :--- |
-| `init` | `--vault <dir>`, `--locale en\|ko`, `--no-git` | vault 구조 생성, `--no-git`이 없으면 `git init`, 설정 파일 저장 |
+| `init` | `<dir>` 또는 `--vault <dir>` (`--vault` 우선), `--locale en\|ko`, `--no-git` | vault 구조 생성, `--no-git`이 없으면 `git init`, 설정 파일 저장 |
 | `index` / `sync` | 없음 | 동일한 동작. `recent-mem.md` 재작성, `wiki/` 증분 인덱싱, 활성화 시 임베딩, `pipeline.gitAutoCommit`이면 커밋 |
 | `search <query>` | `--k <n>` (기본 5), `--json` | 하이브리드 또는 키워드 검색. 재인덱싱하지 않음 |
 | `status` | `--json` | Markdown 요약 또는 전체 JSON. LLM·임베딩 엔드포인트를 점검 |
@@ -71,7 +71,7 @@ vault-mem monitor [--port 4173]
 | 명령 | 옵션 | 동작 | LLM |
 | :--- | :--- | :--- | :--- |
 | `promote` | `--dry-run` | 세션 턴 → `raw/sessions/`. dry run은 대기 턴 수만 계산 | 필요 (dry run 제외) |
-| `compile` | `--dry-run` | `raw/` → `wiki/`. **dry run도 LLM을 호출**하며 원본 텍스트를 전송합니다. 파일 쓰기만 생략 | 필요 |
+| `compile` | `--dry-run` | `raw/` → `wiki/`. dry run은 컴파일 대상 `raw/` 파일 목록만 출력: LLM 호출, 파일 쓰기, 작업 lock 없음 | 필요 (dry run 제외) |
 | `lint` | `--report` | JSON 출력(깨진 링크, 고아 페이지, summary 누락). `--report`는 `outputs/reports/YYYY-MM-DD-lint.md` 작성 | 불필요 |
 | `nightly` | 없음 | `promote` → `compile` → `sync` | 대기 작업이 있으면 필요 |
 | `weekly` | 없음 | 리포트를 포함한 `lint` 후, `gitAutoCommit`이면 커밋 | 불필요 |

@@ -6,6 +6,19 @@ This file records notable changes to vault-mem. It follows [Keep a Changelog](ht
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-27
+
+### Added
+
+- Full bilingual (English & Korean) open-source documentation across root guides, `docs/` (`getting-started`, `cli-and-mcp`, `configuration`, `architecture`, `releasing`), per-package READMEs, and npm package search keywords. ([`2272efa`](https://github.com/blueheart0/vault-mem/commit/2272efa))
+- Inline bearer token authentication UI in the Monitor web dashboard when `VAULT_MEM_MONITOR_TOKEN` is enabled (stored in `sessionStorage` with a clear-token button).
+
+### Fixed
+
+- `compile --dry-run` now lists candidate `raw/` files without invoking the configured LLM provider, writing files, or acquiring the pipeline lock.
+- The `tokenizer` configuration option (`auto`, `en`/`latin`, `ko`, `cjk`) now controls FTS5 tokenization and automatically rebuilds the keyword index when the mode changes while preserving embeddings.
+- `vault-mem init` now accepts an optional positional directory argument (`vault-mem init [dir]`) in addition to `--vault <dir>`, and generated `VAULT.md` templates document `--vault <dir>`.
+
 ## [0.1.1] - 2026-12-27
 
 ### Changed
@@ -30,6 +43,7 @@ This file records notable changes to vault-mem. It follows [Keep a Changelog](ht
 - Added vault path and SQLite symlink checks, expanded secret redaction, and hardened Monitor host and origin checks. ([`fcf30f2`](https://github.com/blueheart0/vault-mem/commit/fcf30f2), [`ce37180`](https://github.com/blueheart0/vault-mem/commit/ce37180))
 - Added optional Monitor API token authentication, restricted automatic Git commits to selected vault paths, and protected existing notes against pipeline filename collisions. ([`9034d84`](https://github.com/blueheart0/vault-mem/commit/9034d84))
 
-[Unreleased]: https://github.com/blueheart0/vault-mem/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/blueheart0/vault-mem/compare/v0.1.2...HEAD
+[0.1.2]: https://github.com/blueheart0/vault-mem/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/blueheart0/vault-mem/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/blueheart0/vault-mem/releases/tag/v0.1.0

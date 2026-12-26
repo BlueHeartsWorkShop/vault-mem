@@ -94,6 +94,10 @@ export async function compile(
   if (pending.length === 0) {
     return { compiled: [], pagesWritten: [], skipped: 0 };
   }
+  // Dry run: report candidate sources only. No LLM call (nothing leaves the machine), no writes.
+  if (options.dryRun) {
+    return { compiled: pending, pagesWritten: [], skipped: 0 };
+  }
 
   const llm = options.llm ?? createLlmProvider(cfg);
   const compiled: string[] = [];
@@ -170,32 +174,30 @@ export async function compile(
       const content = `${fm}\n${redact(p.markdown).trim()}\n\n## ${
         cfg.locale === "ko" ? "출처" : "Sources"
       }\n- \`${rel}\`\n`;
-      if (!options.dryRun) {
-        fs.mkdirSync(path.dirname(targetAbs), { recursive: true });
-        if (fs.existsSync(targetAbs)) {
-          const prior = fs.readFileSync(targetAbs, "utf8");
-          const parsed = parseFrontmatter(prior);
-          if (parsed.data.status === "superseded") continue;
-          const priorBody = parsed.body;
-          const sourceHeading = /^\n*## (?:Sources|출처)\s*\n[\s\S]*$/m;
-          const priorMain = priorBody.replace(sourceHeading, "").trim();
-          const priorSources = priorBody.match(sourceHeading)?.[0] ?? "";
-          const nextMain = redact(p.markdown).trim();
-          const mergedMain = priorMain === nextMain ? nextMain : `${priorMain}\n\n${nextMain}`.trim();
-          const sourceLines = [...priorSources.matchAll(/^- `([^`]+)`\s*$/gm)].map((match) => match[1]);
-          sourceLines.push(rel);
-          const sourceTitle = cfg.locale === "ko" ? "출처" : "Sources";
-          const mergedContent = `${formatFrontmatter({
-            title,
-            summary: parsed.data.summary ?? (p.summary ? redact(p.summary) : undefined),
-            tags: parsed.data.tags?.split(/[,\[\]]\s*/).filter(Boolean) ?? p.tags?.map((tag) => redact(tag)) ?? [],
-            status: parsed.data.status ?? "active",
-            updated: today,
-          })}\n${mergedMain}\n\n## ${sourceTitle}\n${[...new Set(sourceLines)].map((item) => `- \`${item}\``).join("\n")}\n`;
-          fs.writeFileSync(targetAbs, mergedContent, "utf8");
-        } else {
-          fs.writeFileSync(targetAbs, content, "utf8");
-        }
+      fs.mkdirSync(path.dirname(targetAbs), { recursive: true });
+      if (fs.existsSync(targetAbs)) {
+        const prior = fs.readFileSync(targetAbs, "utf8");
+        const parsed = parseFrontmatter(prior);
+        if (parsed.data.status === "superseded") continue;
+        const priorBody = parsed.body;
+        const sourceHeading = /^\n*## (?:Sources|출처)\s*\n[\s\S]*$/m;
+        const priorMain = priorBody.replace(sourceHeading, "").trim();
+        const priorSources = priorBody.match(sourceHeading)?.[0] ?? "";
+        const nextMain = redact(p.markdown).trim();
+        const mergedMain = priorMain === nextMain ? nextMain : `${priorMain}\n\n${nextMain}`.trim();
+        const sourceLines = [...priorSources.matchAll(/^- `([^`]+)`\s*$/gm)].map((match) => match[1]);
+        sourceLines.push(rel);
+        const sourceTitle = cfg.locale === "ko" ? "출처" : "Sources";
+        const mergedContent = `${formatFrontmatter({
+          title,
+          summary: parsed.data.summary ?? (p.summary ? redact(p.summary) : undefined),
+          tags: parsed.data.tags?.split(/[,\[\]]\s*/).filter(Boolean) ?? p.tags?.map((tag) => redact(tag)) ?? [],
+          status: parsed.data.status ?? "active",
+          updated: today,
+        })}\n${mergedMain}\n\n## ${sourceTitle}\n${[...new Set(sourceLines)].map((item) => `- \`${item}\``).join("\n")}\n`;
+        fs.writeFileSync(targetAbs, mergedContent, "utf8");
+      } else {
+        fs.writeFileSync(targetAbs, content, "utf8");
       }
       pagesWritten.push(targetRel);
     }
@@ -204,22 +206,20 @@ export async function compile(
     compiled.push(rel);
   }
 
-  if (!options.dryRun) {
-    rebuildIndex(cfg);
-    fs.appendFileSync(
-      assertInsideVault(cfg.vault, path.join(cfg.vault, "log.md")),
-      `- ${new Date().toISOString()} compile: ${compiled.length} sources -> ${pagesWritten.length} pages\n`,
-      "utf8",
-    );
-    recordEvent(cfg.vault, {
-      level: "info",
-      job: "compile",
-      message: `compile completed (${compiled.length} sources -> ${pagesWritten.length} pages)`,
-      data: { sources: compiled.length, pages: pagesWritten.length },
-    });
-    state.compiledSources = compiledMap;
-    writePipelineState(cfg.vault, state);
-  }
+  rebuildIndex(cfg);
+  fs.appendFileSync(
+    assertInsideVault(cfg.vault, path.join(cfg.vault, "log.md")),
+    `- ${new Date().toISOString()} compile: ${compiled.length} sources -> ${pagesWritten.length} pages\n`,
+    "utf8",
+  );
+  recordEvent(cfg.vault, {
+    level: "info",
+    job: "compile",
+    message: `compile completed (${compiled.length} sources -> ${pagesWritten.length} pages)`,
+    data: { sources: compiled.length, pages: pagesWritten.length },
+  });
+  state.compiledSources = compiledMap;
+  writePipelineState(cfg.vault, state);
 
   return { compiled, pagesWritten, skipped: 0 };
 }

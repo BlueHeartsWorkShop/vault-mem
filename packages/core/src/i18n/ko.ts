@@ -21,7 +21,7 @@ const vaultGuide = [
   "",
   "## 명령",
   "",
-  "- `vault-mem init [dir]` — 볼트 초기화",
+  "- `vault-mem init --vault <dir>` — 볼트 초기화",
   "- `vault-mem index` — 검색 인덱스 재구축",
   "- `vault-mem search <query>` — 볼트 검색",
   "- `vault-mem monitor` — 실시간 상태 보기",

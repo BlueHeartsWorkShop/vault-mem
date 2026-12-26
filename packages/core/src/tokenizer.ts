@@ -1,4 +1,5 @@
-export type TokenizerMode = "auto" | "en" | "ko" | "cjk";
+/** "latin" is an alias of "en". */
+export type TokenizerMode = "auto" | "en" | "latin" | "ko" | "cjk";
 
 // Korean particles and common verb/ending suffixes, sorted longest first.
 const KO_SUFFIXES = [
@@ -172,8 +173,10 @@ function kindOf(ch: string): ScriptKind | null {
 }
 
 export function tokenize(text: string, mode: TokenizerMode = "auto"): string {
-  void mode;
   if (!text) return "";
+
+  const koRules = mode === "auto" || mode === "ko";
+  const cjkRules = mode === "auto" || mode === "cjk";
 
   const normalized = text.normalize("NFC");
   const tokens: string[] = [];
@@ -183,7 +186,7 @@ export function tokenize(text: string, mode: TokenizerMode = "auto"): string {
 
   const flush = (kind: ScriptKind, value: string): void => {
     if (!value) return;
-    if (kind === "hangul") {
+    if (kind === "hangul" && koRules) {
       const stem = stemKorean(value);
       const chars = Array.from(stem);
       if (chars.length >= 2) {
@@ -195,7 +198,7 @@ export function tokenize(text: string, mode: TokenizerMode = "auto"): string {
       for (let i = 0; i < runChars.length - 1; i++) {
         tokens.push(`b${runChars[i]}${runChars[i + 1]}`);
       }
-    } else if (kind === "cjk") {
+    } else if (kind === "cjk" && cjkRules) {
       const chars = Array.from(value);
       if (chars.length >= 2) {
         tokens.push(value);

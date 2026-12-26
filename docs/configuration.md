@@ -32,7 +32,7 @@ A leading `~` is expanded in `vault` and `ingestors.markdownDirs`. A relative `v
 | :--- | :--- | :--- | :--- |
 | `vault` | string | `~/vault-mem` | Vault directory |
 | `locale` | `en` \| `ko` | `en` | Language of generated files, prompts and status |
-| `tokenizer` | `auto` \| `en` \| `ko` \| `cjk` | `auto` | Accepted, but all values currently tokenize the same way |
+| `tokenizer` | `auto` \| `en` \| `latin` \| `ko` \| `cjk` | `auto` | `auto`: rules by detected script. `en`/`latin`: plain words only. `ko`: Korean stemming and bigrams. `cjk`: Chinese/kana bigrams. Run `vault-mem index` after changing it (embeddings are kept) |
 | `llm.provider` | `openai-compatible` \| `ollama` | `openai-compatible` | |
 | `llm.url` | string | `http://127.0.0.1:11434/v1` | Base URL |
 | `llm.model` | string | `qwen2.5:7b` | |
@@ -128,7 +128,7 @@ curl -H "Authorization: Bearer $VAULT_MEM_MONITOR_TOKEN" http://127.0.0.1:4173/a
 # or: -H "X-Vault-Mem-Token: $VAULT_MEM_MONITOR_TOKEN"
 ```
 
-The token protects `/api/*` only. **The built-in browser dashboard does not send a token**, so it cannot load data while the token is set. Use the token for scripted API access, or leave it unset to use the web UI. The Monitor MCP App is unaffected.
+The token protects `/api/*` only. When the server answers `401`, the built-in browser dashboard asks for the token and sends it as `Authorization: Bearer <token>`. It is kept in `sessionStorage` for that tab only; **Clear token** removes it. The Monitor MCP App is unaffected.
 
 ## Provider recipes
 

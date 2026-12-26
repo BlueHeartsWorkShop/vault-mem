@@ -1,7 +1,7 @@
 {
   "name": "@blueheart0/vault-mem-monitor",
   "author": "blueheart0 (https://github.com/blueheart0)",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Unified MCP App dashboard and optional local web monitor for vault-mem.",
   "type": "module",
   "license": "MIT",

@@ -125,7 +125,7 @@ const vaultGuide = [
   "",
   "## Commands",
   "",
-  "- `vault-mem init [dir]` — initialize a vault",
+  "- `vault-mem init --vault <dir>` — initialize a vault",
   "- `vault-mem index` — rebuild the search index",
   "- `vault-mem search <query>` — search the vault",
   "- `vault-mem monitor` — open the live status view",

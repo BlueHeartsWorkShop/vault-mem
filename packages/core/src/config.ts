@@ -46,7 +46,7 @@ const SchedulerSchema = z.object({
 export const VaultMemConfigSchema = z.object({
   vault: z.string().default("~/vault-mem"),
   locale: z.enum(["en", "ko"]).default("en"),
-  tokenizer: z.enum(["auto", "en", "ko", "cjk"]).default("auto"),
+  tokenizer: z.enum(["auto", "en", "latin", "ko", "cjk"]).default("auto"),
   llm: LlmSchema.prefault({}),
   embed: EmbedSchema.prefault({}),
   ingestors: IngestorsSchema.prefault({}),

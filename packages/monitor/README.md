@@ -74,7 +74,7 @@ From another shell with the same variable value:
 curl -H "Authorization: Bearer $VAULT_MEM_MONITOR_TOKEN" http://127.0.0.1:4173/api/status
 ```
 
-The `X-Vault-Mem-Token` header works too. The built-in web page does not send a token, so it cannot load data while the token is set. Leave the variable unset to use the web UI. The MCP App is not affected.
+The `X-Vault-Mem-Token` header works too. The built-in web page asks for the token when the API answers `401`, keeps it in `sessionStorage` for that tab only, and offers **Clear token** to remove it. The MCP App is not affected.
 
 ## Library
 

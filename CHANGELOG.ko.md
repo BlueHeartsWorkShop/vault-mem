@@ -6,6 +6,19 @@ vault-mem의 주요 변경 사항을 기록합니다. [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-27
+
+### 추가
+
+- 루트 문서, `docs/` 가이드(`getting-started`, `cli-and-mcp`, `configuration`, `architecture`, `releasing`), 패키지별 README에 영문·한국어 오픈소스 문서를 완비하고 npm 패키지 검색 키워드를 추가했습니다. ([`2272efa`](https://github.com/blueheart0/vault-mem/commit/2272efa))
+- `VAULT_MEM_MONITOR_TOKEN`이 설정된 경우 Monitor 웹 대시보드에서 토큰을 입력·전송하고 지울 수 있는 인증 UI(`sessionStorage` 저장)를 추가했습니다.
+
+### 수정
+
+- `compile --dry-run`이 설정된 LLM 프로바이더를 호출하거나 파일을 쓰거나 파이프라인 락을 잡지 않고 대상 `raw/` 파일 목록만 출력하도록 수정했습니다.
+- `tokenizer` 설정값(`auto`, `en`/`latin`, `ko`, `cjk`)이 실제 FTS5 토큰화에 반영되며, 모드가 바뀌면 임베딩을 유지한 채 키워드 인덱스만 자동 재구축하도록 수정했습니다.
+- `vault-mem init`이 `--vault <dir>` 외에 위치 인자(`vault-mem init [dir]`)도 받을 수 있도록 개선하고, 생성되는 `VAULT.md` 안내를 `--vault <dir>` 기준으로 정리했습니다.
+
 ## [0.1.1] - 2026-12-27
 
 ### 변경
@@ -30,6 +43,7 @@ vault-mem의 주요 변경 사항을 기록합니다. [Keep a Changelog](https:/
 - 볼트 경로 및 SQLite 심볼릭 링크 검사를 추가하고, 비밀값 마스킹 범위를 넓혔으며, Monitor의 Host 및 Origin 검사를 강화했습니다. ([`fcf30f2`](https://github.com/blueheart0/vault-mem/commit/fcf30f2), [`ce37180`](https://github.com/blueheart0/vault-mem/commit/ce37180))
 - 선택적 Monitor API 토큰 인증을 추가하고, 자동 Git 커밋을 선택된 볼트 경로로 제한했으며, 파이프라인에서 파일 이름이 겹칠 때 기존 노트를 보호합니다. ([`9034d84`](https://github.com/blueheart0/vault-mem/commit/9034d84))
 
-[Unreleased]: https://github.com/blueheart0/vault-mem/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/blueheart0/vault-mem/compare/v0.1.2...HEAD
+[0.1.2]: https://github.com/blueheart0/vault-mem/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/blueheart0/vault-mem/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/blueheart0/vault-mem/releases/tag/v0.1.0

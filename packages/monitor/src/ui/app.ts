@@ -1,4 +1,5 @@
 import { App } from "@modelcontextprotocol/ext-apps";
+import { createApiClient, UnauthorizedError } from "./auth.js";
 
 interface MonitorStatus {
   generatedAt: string;
@@ -24,6 +25,12 @@ let lastActionMessage = "";
 let searchResults: Array<{ title: string; rel: string; score: number; text: string }> = [];
 let searchMeta = "";
 
+const api = createApiClient(
+  () => window.sessionStorage,
+  (input, init) => fetch(input, init),
+);
+let tokenRejected = false;
+
 // MCP App iframe mode support (v2.2.0 API)
 let mcpApp: App | null = null;
 let mcpAppMode = false; // true = running inside MCP App iframe, false = standalone loopback web server
@@ -31,7 +38,7 @@ let mcpAppMode = false; // true = running inside MCP App iframe, false = standal
 async function detectMcpAppMode(): Promise<boolean> {
   if (window.parent !== window) {
     try {
-      const app = new App({ name: "vault-mem-monitor", version: "0.1.1" });
+      const app = new App({ name: "vault-mem-monitor", version: "0.1.2" });
       const timeout = new Promise<never>((_, reject) =>
         setTimeout(() => reject(new Error("MCP App timeout")), 800),
       );
@@ -100,6 +107,11 @@ function labels(locale: "en" | "ko") {
         index: "인덱싱",
         lint: "린트",
         nightly: "야간 작업",
+        token: "API 토큰",
+        tokenHelp: "이 서버는 토큰이 필요합니다 (VAULT_MEM_MONITOR_TOKEN).",
+        tokenRejected: "토큰이 올바르지 않습니다.",
+        connect: "연결",
+        clearToken: "토큰 지우기",
       }
     : {
         title: "Vault Mem Monitor",
@@ -118,7 +130,45 @@ function labels(locale: "en" | "ko") {
         index: "Index",
         lint: "Lint",
         nightly: "Nightly",
+        token: "API token",
+        tokenHelp: "This server requires a token (VAULT_MEM_MONITOR_TOKEN).",
+        tokenRejected: "That token was not accepted.",
+        connect: "Connect",
+        clearToken: "Clear token",
       };
+}
+
+// Shown when the server requires VAULT_MEM_MONITOR_TOKEN. The server locale is unknown here.
+function renderTokenPrompt(): void {
+  // Do not keep protected data around once access is lost.
+  searchResults = [];
+  searchMeta = "";
+  lastActionMessage = "";
+  // Leave a half-typed token alone.
+  if (document.getElementById("token-form")) return;
+  const t = labels(navigator.language.startsWith("ko") ? "ko" : "en");
+  root.innerHTML = `
+    <div class="header"><div class="title">${escapeHtml(t.title)}</div></div>
+    ${tokenRejected ? `<div class="banner error">${escapeHtml(t.tokenRejected)}</div>` : ""}
+    <div class="card">
+      <div class="label">${escapeHtml(t.tokenHelp)}</div>
+      <form id="token-form" class="search-row">
+        <input id="token-input" type="password" autocomplete="off" required
+          aria-label="${escapeHtml(t.token)}" placeholder="${escapeHtml(t.token)}" />
+        <button type="submit" class="primary">${escapeHtml(t.connect)}</button>
+      </form>
+    </div>
+  `;
+  document.getElementById("token-form")?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const input = document.getElementById("token-input") as HTMLInputElement | null;
+    const value = input?.value.trim();
+    if (!value) return;
+    api.setToken(value);
+    tokenRejected = true; // Only shown if this token gets a 401.
+    root.textContent = "";
+    void refresh();
+  });
 }
 
 function render(status: MonitorStatus): void {
@@ -140,7 +190,10 @@ function render(status: MonitorStatus): void {
   root.innerHTML = `
     <div class="header">
       <div class="title">${escapeHtml(t.title)} <span class="badge ${status.health}">${escapeHtml(badgeText)}</span></div>
-      <button id="btn-refresh">${escapeHtml(t.refresh)}</button>
+      <div class="header-buttons">
+        ${!mcpAppMode && api.getToken() ? `<button id="btn-clear-token">${escapeHtml(t.clearToken)}</button>` : ""}
+        <button id="btn-refresh">${escapeHtml(t.refresh)}</button>
+      </div>
     </div>
     ${banner}
     ${actionNote}
@@ -202,6 +255,11 @@ function render(status: MonitorStatus): void {
   document.getElementById("btn-refresh")?.addEventListener("click", () => {
     void refresh();
   });
+  document.getElementById("btn-clear-token")?.addEventListener("click", () => {
+    api.clearToken();
+    tokenRejected = false;
+    void refresh();
+  });
   root.querySelectorAll<HTMLButtonElement>("button[data-action]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const action = btn.dataset.action;
@@ -219,7 +277,7 @@ async function fetchStatus(): Promise<MonitorStatus> {
   if (mcpAppMode) {
     return (await callMcpServerTool("app_get_status", {})) as unknown as MonitorStatus;
   }
-  const res = await fetch("/api/status");
+  const res = await api.apiFetch("/api/status");
   return (await res.json()) as MonitorStatus;
 }
 
@@ -229,6 +287,10 @@ async function refresh(): Promise<void> {
     const status = await fetchStatus();
     render(status);
   } catch (err) {
+    if (err instanceof UnauthorizedError) {
+      renderTokenPrompt();
+      return;
+    }
     root.textContent = `Failed to load monitor status: ${String(err)}`;
   }
 }
@@ -245,11 +307,17 @@ async function runAction(action: string): Promise<void> {
     await refresh();
     return;
   }
-  const res = await fetch("/api/action", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ action }),
-  });
+  let res: Response;
+  try {
+    res = await api.apiFetch("/api/action", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ action }),
+    });
+  } catch (err) {
+    if (err instanceof UnauthorizedError) return renderTokenPrompt();
+    throw err;
+  }
   const data = (await res.json()) as { message?: string };
   lastActionMessage = data.message || `${action} finished`;
   await refresh();
@@ -265,12 +333,17 @@ async function runSearch(query: string): Promise<void> {
   if (mcpAppMode) {
     data = (await callMcpServerTool("app_search", { query, k: 5 })) as typeof data;
   } else {
-    const res = await fetch("/api/search", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ query, k: 5 }),
-    });
-    data = (await res.json()) as typeof data;
+    try {
+      const res = await api.apiFetch("/api/search", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ query, k: 5 }),
+      });
+      data = (await res.json()) as typeof data;
+    } catch (err) {
+      if (err instanceof UnauthorizedError) return renderTokenPrompt();
+      throw err;
+    }
   }
   if (data.ok && data.response) {
     searchMeta = `${data.response.mode} · ${data.response.results.length} results`;

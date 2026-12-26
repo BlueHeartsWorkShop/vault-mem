@@ -74,7 +74,7 @@ vault-mem monitor
 curl -H "Authorization: Bearer $VAULT_MEM_MONITOR_TOKEN" http://127.0.0.1:4173/api/status
 ```
 
-`X-Vault-Mem-Token` 헤더도 사용할 수 있습니다. 내장 웹 페이지는 토큰을 보내지 않으므로 토큰이 설정되어 있으면 데이터를 불러오지 못합니다. 웹 UI를 사용하려면 변수를 설정하지 않습니다. MCP App에는 영향이 없습니다.
+`X-Vault-Mem-Token` 헤더도 사용할 수 있습니다. 내장 웹 페이지는 API가 `401`을 반환하면 토큰 입력란을 표시합니다. 토큰은 해당 탭의 `sessionStorage`에만 보관되며 **토큰 지우기**로 삭제합니다. MCP App에는 영향이 없습니다.
 
 ## 라이브러리
 

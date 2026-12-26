@@ -32,7 +32,7 @@
 | :--- | :--- | :--- | :--- |
 | `vault` | string | `~/vault-mem` | vault 디렉터리 |
 | `locale` | `en` \| `ko` | `en` | 생성 파일, 프롬프트, 상태 표시 언어 |
-| `tokenizer` | `auto` \| `en` \| `ko` \| `cjk` | `auto` | 값은 허용되지만 현재는 모두 같은 방식으로 토큰화 |
+| `tokenizer` | `auto` \| `en` \| `latin` \| `ko` \| `cjk` | `auto` | `auto`: 감지한 문자 체계별 규칙. `en`/`latin`: 단어 단위만. `ko`: 한국어 어간 추출·bigram. `cjk`: 한자·가나 bigram. 변경 후 `vault-mem index` 실행 (임베딩은 유지) |
 | `llm.provider` | `openai-compatible` \| `ollama` | `openai-compatible` | |
 | `llm.url` | string | `http://127.0.0.1:11434/v1` | 기본 URL |
 | `llm.model` | string | `qwen2.5:7b` | |
@@ -128,7 +128,7 @@ curl -H "Authorization: Bearer $VAULT_MEM_MONITOR_TOKEN" http://127.0.0.1:4173/a
 # 또는: -H "X-Vault-Mem-Token: $VAULT_MEM_MONITOR_TOKEN"
 ```
 
-토큰은 `/api/*`만 보호합니다. **내장 브라우저 대시보드는 토큰을 보내지 않으므로**, 토큰을 설정하면 화면에서 데이터를 불러올 수 없습니다. 스크립트로 API에 접근할 때 토큰을 사용하고, 웹 UI를 쓰려면 설정하지 마세요. Monitor MCP App은 영향을 받지 않습니다.
+토큰은 `/api/*`만 보호합니다. 서버가 `401`을 반환하면 내장 브라우저 대시보드가 토큰 입력란을 표시하고, 이후 `Authorization: Bearer <token>`으로 전송합니다. 토큰은 해당 탭의 `sessionStorage`에만 보관되며 **토큰 지우기**로 삭제합니다. Monitor MCP App은 영향을 받지 않습니다.
 
 ## 프로바이더 레시피
 

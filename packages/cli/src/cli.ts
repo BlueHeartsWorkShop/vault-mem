@@ -53,7 +53,7 @@ function printHelp(): void {
   console.log(`vault-mem — Local-first LLM wiki & hybrid memory CLI
 
 Usage:
-  vault-mem init [--vault <dir>] [--locale en|ko]
+  vault-mem init [<dir> | --vault <dir>] [--locale en|ko]
   vault-mem search <query> [--k 5] [--json]
   vault-mem index
   vault-mem sync
@@ -97,9 +97,12 @@ async function main(): Promise<void> {
   const configPath = typeof flags.config === "string" ? flags.config : undefined;
   const vaultFlag = typeof flags.vault === "string" ? flags.vault : undefined;
 
+  // `init <dir>` is accepted when --vault is omitted.
+  const vaultArg = vaultFlag ?? (cmd === "init" ? positional[1] : undefined);
+
   const configOverrides = {
     ...(configPath ? { configPath } : {}),
-    ...(vaultFlag ? { vault: vaultFlag } : {}),
+    ...(vaultArg ? { vault: vaultArg } : {}),
   };
   const resolvedCfg = loadConfig(configOverrides, { includeEnvApiKeys: cmd !== "init" });
   const vaultPath = resolvedCfg.vault;
@@ -175,6 +178,13 @@ async function main(): Promise<void> {
   }
 
   case "compile": {
+    if (flags["dry-run"] === true) {
+      // Read-only, so no job lock (which would write a lock file).
+      const res = await compile(resolvedCfg, { dryRun: true });
+      console.log(`compile (dry run): ${res.compiled.length} sources would be compiled`);
+      for (const rel of res.compiled) console.log(`- ${rel}`);
+      break;
+    }
     const lock = acquireJobLock(vaultPath, "compile");
     if (!lock) {
       console.error("Another vault-mem job is already running.");
@@ -182,7 +192,7 @@ async function main(): Promise<void> {
       break;
     }
     try {
-      const res = await compile(resolvedCfg, { dryRun: flags["dry-run"] === true });
+      const res = await compile(resolvedCfg);
       console.log(`compile: ${res.compiled.length} sources -> ${res.pagesWritten.length} pages`);
     } finally {
       lock.release();

@@ -17,14 +17,14 @@ See also: [Getting started](./getting-started.md) · [Configuration](./configura
 | `--config`, `--vault` flags | Yes | No (use env vars or config file) |
 | Creates the index | Yes | No. Fails with "No search index yet. Run `vault-mem index` first." |
 | Text output | title, heading, path, score, first 320 characters | title, path, full chunk text |
-| `tokenizer` config key | Accepted | Ignored |
+| `tokenizer` config key | Applied | Ignored (always behaves like `auto`) |
 
-The two implement tokenization separately (the Rust suffix and stopword lists are shorter), so ranking can differ slightly for the same query.
+The two implement tokenization separately (the Rust suffix and stopword lists are shorter), so ranking can differ slightly for the same query. The Rust binary reads the index that Node built, so keep `tokenizer: "auto"` if you use both.
 
 ## `vault-mem` commands
 
 ```
-vault-mem init [--vault <dir>] [--locale en|ko]
+vault-mem init [<dir> | --vault <dir>] [--locale en|ko]
 vault-mem search <query> [--k 5] [--json]
 vault-mem index
 vault-mem sync
@@ -57,7 +57,7 @@ vault-mem monitor [--port 4173]
 
 | Command | Options | Behavior |
 | :--- | :--- | :--- |
-| `init` | `--vault <dir>`, `--locale en\|ko`, `--no-git` | Creates the vault layout, runs `git init` unless `--no-git`, saves the config file. |
+| `init` | `<dir>` or `--vault <dir>` (`--vault` wins), `--locale en\|ko`, `--no-git` | Creates the vault layout, runs `git init` unless `--no-git`, saves the config file. |
 | `index` / `sync` | none | Identical. Rewrites `recent-mem.md`, incrementally indexes `wiki/`, embeds chunks if enabled, commits if `pipeline.gitAutoCommit`. |
 | `search <query>` | `--k <n>` (default 5), `--json` | Hybrid or keyword search. Does not re-index. |
 | `status` | `--json` | Markdown summary or full JSON. Probes the LLM and embedding endpoints. |
@@ -71,7 +71,7 @@ vault-mem monitor [--port 4173]
 | Command | Options | Behavior | LLM |
 | :--- | :--- | :--- | :--- |
 | `promote` | `--dry-run` | Session turns → `raw/sessions/`. Dry run only counts pending turns. | Yes (not for dry run) |
-| `compile` | `--dry-run` | `raw/` → `wiki/`. **Dry run still calls the LLM** (and sends source text); only writes are skipped. | Yes |
+| `compile` | `--dry-run` | `raw/` → `wiki/`. Dry run only lists the `raw/` files that would be compiled: no LLM call, no writes, no job lock. | Yes (not for dry run) |
 | `lint` | `--report` | Prints JSON (broken links, orphans, missing summaries). `--report` writes `outputs/reports/YYYY-MM-DD-lint.md`. | No |
 | `nightly` | none | `promote` → `compile` → `sync`. | If there is pending work |
 | `weekly` | none | `lint` with report, then commit if `gitAutoCommit`. | No |

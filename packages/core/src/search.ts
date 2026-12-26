@@ -207,6 +207,13 @@ function sha1(text: string): string {
   return createHash("sha1").update(text).digest("hex");
 }
 
+function ftsTerms(chunk: PageChunk, mode: TokenizerMode): string {
+  const source = [chunk.title, chunk.heading, chunk.text, ...chunk.tags]
+    .filter((s) => s.length > 0)
+    .join(" ");
+  return tokenize(source, mode);
+}
+
 export async function buildIndex(
   vault: string,
   options: BuildIndexOptions = {},
@@ -245,6 +252,10 @@ export async function buildIndex(
       (rel) => existing.get(rel) !== current.get(rel)?.hash,
     );
     const unchanged = current.size - changed.length;
+
+    // FTS terms depend on the tokenizer mode; indexes without this key were built as "auto".
+    const tokenizerKey = tokenizerMode === "latin" ? "en" : tokenizerMode;
+    const retokenize = (getMeta(db, "tokenizer") ?? "auto") !== tokenizerKey;
 
     let chunksIndexed = 0;
     let removed = 0;
@@ -293,15 +304,29 @@ export async function buildIndex(
             chunk.supersededBy,
           );
           const id = Number(info.lastInsertRowid);
-          const termsSource = [chunk.title, chunk.heading, chunk.text, ...chunk.tags]
-            .filter((s) => s.length > 0)
-            .join(" ");
-          insertFts.run(id, tokenize(termsSource, tokenizerMode));
+          insertFts.run(id, ftsTerms(chunk, tokenizerMode));
           chunksIndexed++;
         }
 
         upsertPage.run(rel, entry.hash);
       }
+
+      if (retokenize) {
+        // Rebuild terms only, so chunk ids and embeddings survive.
+        const changedSet = new Set(changed);
+        const selectOrderedIds = db.prepare("SELECT id FROM chunks WHERE rel = ? ORDER BY id");
+        for (const [rel, entry] of current) {
+          if (changedSet.has(rel)) continue;
+          const ids = selectOrderedIds.all(rel) as unknown as Array<{ id: number | bigint }>;
+          chunkPage(rel, entry.content).forEach((chunk, i) => {
+            const row = ids[i];
+            if (!row) return;
+            deleteFts.run(Number(row.id));
+            insertFts.run(Number(row.id), ftsTerms(chunk, tokenizerMode));
+          });
+        }
+      }
+      setMeta(db, "tokenizer", tokenizerKey);
       db.exec("COMMIT");
     } catch (err) {
       try {
