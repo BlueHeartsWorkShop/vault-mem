@@ -1,0 +1,600 @@
+// vault-mem-mcp: native Rust CLI and stdio MCP server for vault-mem.
+// Reads the same <vault>/.vault-mem/search.db created by `@vault-mem/core`.
+//
+// Commands:
+//   vault-mem-mcp            stdio MCP server (default)
+//   vault-mem-mcp mcp        same
+//   vault-mem-mcp search "<query>" [--k 5] [--json]
+//   vault-mem-mcp context    SessionStart hook JSON
+use regex::Regex;
+use rusqlite::{params, Connection, OptionalExtension};
+use serde_json::{json, Value};
+use std::collections::{HashMap, HashSet};
+use std::io::{self, BufRead, Write};
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use unicode_normalization::UnicodeNormalization;
+
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+const DEFAULT_EMBED_MODEL: &str = "nomic-embed-text";
+const DEFAULT_MIN_SIMILARITY: f64 = 0.42;
+const QCACHE_MAX: i64 = 500;
+const SUPERSEDED_PENALTY: f64 = 0.35;
+
+fn home_dir() -> PathBuf {
+    std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."))
+}
+
+fn expand_tilde(p: &str) -> PathBuf {
+    if p == "~" {
+        return home_dir();
+    }
+    if let Some(rest) = p.strip_prefix("~/").or_else(|| p.strip_prefix("~\\")) {
+        return home_dir().join(rest);
+    }
+    PathBuf::from(p)
+}
+
+fn resolve_config_path() -> PathBuf {
+    if let Ok(p) = std::env::var("VAULT_MEM_CONFIG") {
+        if !p.trim().is_empty() {
+            return expand_tilde(p.trim());
+        }
+    }
+    if let Ok(xdg) = std::env::var("XDG_CONFIG_HOME") {
+        if !xdg.trim().is_empty() {
+            return expand_tilde(xdg.trim()).join("vault-mem/config.json");
+        }
+    }
+    home_dir().join(".config/vault-mem/config.json")
+}
+
+fn read_config() -> Value {
+    let cfg_path = resolve_config_path();
+    std::fs::read_to_string(cfg_path)
+        .ok()
+        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+        .unwrap_or_else(|| json!({}))
+}
+
+fn resolve_vault(cfg: &Value) -> PathBuf {
+    if let Ok(v) = std::env::var("VAULT_MEM_VAULT") {
+        if !v.trim().is_empty() {
+            return expand_tilde(v.trim());
+        }
+    }
+    if let Some(s) = cfg.get("vault").and_then(|x| x.as_str()) {
+        return expand_tilde(s);
+    }
+    home_dir().join("vault-mem")
+}
+
+fn resolve_embed_config(cfg: &Value) -> (bool, String, String, Option<String>, f64) {
+    let embed = cfg.get("embed");
+    let enabled = std::env::var("VAULT_MEM_EMBED_ENABLED")
+        .ok()
+        .map(|v| matches!(v.trim().to_lowercase().as_str(), "1" | "true" | "yes" | "on"))
+        .unwrap_or_else(|| embed.and_then(|e| e.get("enabled")).and_then(|v| v.as_bool()).unwrap_or(false));
+
+    let url = std::env::var("VAULT_MEM_EMBED_URL")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| embed.and_then(|e| e.get("url")).and_then(|v| v.as_str()).map(str::to_string))
+        .unwrap_or_else(|| "http://127.0.0.1:11434/v1".into());
+
+    let model = std::env::var("VAULT_MEM_EMBED_MODEL")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| embed.and_then(|e| e.get("model")).and_then(|v| v.as_str()).map(str::to_string))
+        .unwrap_or_else(|| DEFAULT_EMBED_MODEL.into());
+
+    let api_key = std::env::var("VAULT_MEM_EMBED_API_KEY")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| embed.and_then(|e| e.get("apiKey")).and_then(|v| v.as_str()).map(str::to_string))
+        .or_else(|| {
+            embed
+                .and_then(|e| e.get("apiKeyEnv"))
+                .and_then(|v| v.as_str())
+                .and_then(|name| std::env::var(name).ok())
+                .filter(|s| !s.trim().is_empty())
+        });
+
+    let min_sim = embed
+        .and_then(|e| e.get("minSimilarity"))
+        .and_then(|v| v.as_f64())
+        .unwrap_or(DEFAULT_MIN_SIMILARITY);
+
+    (enabled, url.trim_end_matches('/').to_string(), model, api_key, min_sim)
+}
+
+fn now_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+const KO_ENDINGS: &[&str] = &[
+    "으로부터", "에서부터", "이라는", "에서는", "으로는", "에게서", "까지는", "부터는", "에서", "으로",
+    "에게", "한테", "까지", "부터", "처럼", "보다", "이나", "이라", "라는", "하는", "했다", "한다",
+    "합니다", "입니다", "이다", "은", "는", "이", "가", "을", "를", "에", "로", "와", "과", "의", "도", "만", "랑",
+];
+
+fn is_hangul(c: char) -> bool {
+    ('\u{AC00}'..='\u{D7A3}').contains(&c)
+}
+
+fn is_cjk(c: char) -> bool {
+    ('\u{3040}'..='\u{30FF}').contains(&c)
+        || ('\u{3400}'..='\u{4DBF}').contains(&c)
+        || ('\u{4E00}'..='\u{9FFF}').contains(&c)
+}
+
+fn stem_korean(word: &str) -> String {
+    if !word.chars().any(is_hangul) {
+        return word.to_string();
+    }
+    let wl = word.chars().count();
+    for e in KO_ENDINGS {
+        if word.ends_with(e) && wl >= e.chars().count() + 2 {
+            return word[..word.len() - e.len()].to_string();
+        }
+    }
+    word.to_string()
+}
+
+fn word_re() -> &'static Regex {
+    static R: OnceLock<Regex> = OnceLock::new();
+    R.get_or_init(|| Regex::new(r"[\p{L}\p{N}]+").unwrap())
+}
+
+fn tokenize(text: &str) -> String {
+    let mut out = Vec::new();
+    let lower = text.to_lowercase();
+    for m in word_re().find_iter(&lower) {
+        let mut runs: Vec<(u8, String)> = Vec::new();
+        for c in m.as_str().chars() {
+            let kind = if is_hangul(c) { 1 } else if is_cjk(c) { 2 } else { 0 };
+            match runs.last_mut() {
+                Some((k, s)) if *k == kind => s.push(c),
+                _ => runs.push((kind, c.to_string())),
+            }
+        }
+        for (kind, run) in runs {
+            if kind == 1 {
+                let s: Vec<char> = stem_korean(&run).chars().collect();
+                out.push(format!("k{}", s.iter().collect::<String>()));
+                if s.len() == 1 {
+                    out.push(format!("u{}", s[0]));
+                }
+                for i in 0..s.len().saturating_sub(1) {
+                    out.push(format!("b{}{}", s[i], s[i + 1]));
+                }
+            } else if kind == 2 {
+                let chars: Vec<char> = run.chars().collect();
+                if chars.len() >= 2 {
+                    out.push(run.clone());
+                } else if chars.len() == 1 {
+                    out.push(format!("u{}", chars[0]));
+                }
+                for i in 0..chars.len().saturating_sub(1) {
+                    out.push(format!("c{}{}", chars[i], chars[i + 1]));
+                }
+            } else if run.encode_utf16().count() > 1 {
+                out.push(run);
+            }
+        }
+    }
+    out.join(" ")
+}
+
+fn query_stop() -> &'static HashSet<String> {
+    static S: OnceLock<HashSet<String>> = OnceLock::new();
+    S.get_or_init(|| {
+        [
+            "how", "what", "when", "where", "why", "the", "to", "is", "are", "do",
+            "방법", "어떻게", "무엇", "뭐야", "알려", "설명", "하는", "있어", "왜",
+        ]
+        .iter()
+        .flat_map(|w| tokenize(w).split(' ').map(str::to_string).collect::<Vec<_>>())
+        .collect()
+    })
+}
+
+fn norm_query(q: &str) -> String {
+    let n: String = q.nfc().collect();
+    n.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase()
+}
+
+fn to_blob(v: &[f32]) -> Vec<u8> {
+    v.iter().flat_map(|x| x.to_le_bytes()).collect()
+}
+
+fn from_blob(b: &[u8]) -> Vec<f32> {
+    b.chunks_exact(4)
+        .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+        .collect()
+}
+
+fn embed_text(url: &str, model: &str, api_key: Option<&str>, input: &str) -> Result<Vec<f32>, String> {
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_global(Some(Duration::from_secs(30)))
+        .build()
+        .into();
+    let endpoint = format!("{}/embeddings", url.trim_end_matches('/'));
+    let mut req = agent.post(&endpoint);
+    if let Some(key) = api_key {
+        req = req.header("Authorization", &format!("Bearer {key}"));
+    }
+    let mut res = req
+        .send_json(json!({ "model": model, "input": [input] }))
+        .map_err(|e| format!("embed error: {e}"))?;
+    let v: Value = res.body_mut().read_json().map_err(|e| format!("embed parse: {e}"))?;
+    let arr = v
+        .get("data")
+        .and_then(|d| d.get(0))
+        .and_then(|d| d.get("embedding"))
+        .and_then(|e| e.as_array())
+        .ok_or_else(|| "embed: missing embedding array".to_string())?;
+    let mut vec: Vec<f32> = arr.iter().map(|x| x.as_f64().unwrap_or(0.0) as f32).collect();
+    let norm = vec.iter().map(|x| x * x).sum::<f32>().sqrt();
+    if norm > 0.0 {
+        for x in &mut vec {
+            *x /= norm;
+        }
+    }
+    Ok(vec)
+}
+
+fn open_db(vault: &Path) -> Result<Connection, String> {
+    let path = vault.join(".vault-mem/search.db");
+    if !path.exists() {
+        return Err("No search index yet. Run `vault-mem index` first.".into());
+    }
+    let db = Connection::open(&path).map_err(|e| e.to_string())?;
+    db.busy_timeout(Duration::from_secs(5)).map_err(|e| e.to_string())?;
+    Ok(db)
+}
+
+fn run_search(vault: &Path, cfg: &Value, query: &str, k: usize) -> Result<Value, String> {
+    let db = open_db(vault)?;
+    let (embed_enabled, embed_url, embed_model, api_key, min_sim) = resolve_embed_config(cfg);
+
+    let mut ranked: HashMap<i64, f64> = HashMap::new();
+    let mut add_rank = |ids: &[i64]| {
+        for (i, id) in ids.iter().enumerate() {
+            *ranked.entry(*id).or_insert(0.0) += 1.0 / (60.0 + i as f64 + 1.0);
+        }
+    };
+
+    let stop = query_stop();
+    let qt: Vec<String> = tokenize(query)
+        .split(' ')
+        .filter(|s| !s.is_empty() && !stop.contains(*s))
+        .map(str::to_string)
+        .collect::<HashSet<_>>()
+        .into_iter()
+        .collect();
+
+    let mut keyword_hits = 0usize;
+    if !qt.is_empty() {
+        let fts_query = qt
+            .iter()
+            .map(|t| format!("\"{}\"", t.replace('"', "")))
+            .collect::<Vec<_>>()
+            .join(" OR ");
+        let mut stmt = db
+            .prepare("SELECT rowid FROM fts WHERE fts MATCH ? ORDER BY bm25(fts) LIMIT 30")
+            .map_err(|e| e.to_string())?;
+        let ids: Vec<i64> = stmt
+            .query_map(params![fts_query], |row| row.get(0))
+            .map_err(|e| e.to_string())?
+            .filter_map(Result::ok)
+            .collect();
+        keyword_hits = ids.len();
+        add_rank(&ids);
+    }
+
+    let mut vector_used = false;
+    let mut vector_error: Option<String> = None;
+    let mut sims: HashMap<i64, f64> = HashMap::new();
+
+    if embed_enabled {
+        let mut stmt = db
+            .prepare("SELECT id, vec FROM chunks WHERE vec IS NOT NULL AND model = ?")
+            .map_err(|e| e.to_string())?;
+        let rows: Vec<(i64, Vec<u8>)> = stmt
+            .query_map(params![embed_model], |r| Ok((r.get(0)?, r.get(1)?)))
+            .map_err(|e| e.to_string())?
+            .filter_map(Result::ok)
+            .collect();
+        if !rows.is_empty() {
+            let key = norm_query(query);
+            let cached: Option<Vec<u8>> = db
+                .query_row(
+                    "SELECT vec FROM qcache WHERE model = ? AND query = ?",
+                    params![embed_model, key],
+                    |r| r.get(0),
+                )
+                .optional()
+                .map_err(|e| e.to_string())?;
+
+            let q_res = match cached {
+                Some(b) => Ok(from_blob(&b)),
+                None => embed_text(&embed_url, &embed_model, api_key.as_deref(), query).map(|v| {
+                    let _ = db.execute(
+                        "INSERT OR REPLACE INTO qcache (model, query, vec, at) VALUES (?, ?, ?, ?)",
+                        params![embed_model, key, to_blob(&v), now_ms()],
+                    );
+                    let _ = db.execute(
+                        "DELETE FROM qcache WHERE rowid NOT IN (SELECT rowid FROM qcache ORDER BY at DESC LIMIT ?)",
+                        params![QCACHE_MAX],
+                    );
+                    v
+                }),
+            };
+
+            match q_res {
+                Ok(qv) => {
+                    let mut scored: Vec<(i64, f64)> = rows
+                        .into_iter()
+                        .map(|(id, blob)| {
+                            let v = from_blob(&blob);
+                            let dot = v.iter().zip(qv.iter()).map(|(a, b)| (*a as f64) * (*b as f64)).sum::<f64>();
+                            (id, dot)
+                        })
+                        .collect();
+                    scored.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+                    for (id, s) in &scored {
+                        sims.insert(*id, *s);
+                    }
+                    let top_ids: Vec<i64> = scored.iter().take(30).map(|(id, _)| *id).collect();
+                    add_rank(&top_ids);
+                    vector_used = true;
+                }
+                Err(e) => vector_error = Some(e),
+            }
+        }
+    }
+
+    for (id, score) in ranked.iter_mut() {
+        let status: Option<String> = db
+            .query_row("SELECT status FROM chunks WHERE id = ?", params![*id], |r| r.get(0))
+            .optional()
+            .unwrap_or(None);
+        if let Some(st) = status {
+            let low = st.to_lowercase();
+            if low == "superseded" || low == "deprecated" {
+                *score *= SUPERSEDED_PENALTY;
+            }
+        }
+    }
+
+    let mut sorted: Vec<(i64, f64)> = ranked.into_iter().collect();
+    sorted.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+    sorted.truncate(k);
+
+    let mut results = Vec::new();
+    for (id, score) in sorted {
+        let row: Option<(String, String, String, String, String, String)> = db
+            .query_row(
+                "SELECT rel, title, heading, text, status, superseded_by FROM chunks WHERE id = ?",
+                params![id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)),
+            )
+            .optional()
+            .map_err(|e| e.to_string())?;
+        if let Some((rel, title, heading, text, status, superseded_by)) = row {
+            let mut item = json!({
+                "rel": rel,
+                "title": title,
+                "heading": heading,
+                "text": text,
+                "score": (score * 10000.0).round() / 10000.0,
+            });
+            if let Some(sim) = sims.get(&id) {
+                item["similarity"] = json!((sim * 1000.0).round() / 1000.0);
+            }
+            if status != "active" && !status.is_empty() {
+                item["status"] = json!(status);
+            }
+            if !superseded_by.is_empty() {
+                item["supersededBy"] = json!(superseded_by);
+            }
+            results.push(item);
+        }
+    }
+
+    let best_sim = sims.values().copied().reduce(f64::max);
+    let weak = if vector_used {
+        best_sim.unwrap_or(0.0) < min_sim
+    } else {
+        keyword_hits == 0
+    };
+
+    let mut out = json!({
+        "mode": if vector_used { "hybrid" } else { "keyword" },
+        "keywordHits": keyword_hits,
+        "bestSimilarity": best_sim.map(|s| (s * 1000.0).round() / 1000.0),
+        "weak": weak,
+        "results": results,
+    });
+    if let Some(err) = vector_error {
+        out["vectorError"] = json!(err);
+    }
+    Ok(out)
+}
+
+fn handle_mcp(vault: &Path, cfg: &Value) {
+    let stdin = io::stdin();
+    let mut stdout = io::stdout();
+    for line in stdin.lock().lines().map_while(Result::ok) {
+        if line.trim().is_empty() {
+            continue;
+        }
+        let Ok(req) = serde_json::from_str::<Value>(&line) else {
+            continue;
+        };
+        let id = req.get("id").cloned();
+        let method = req.get("method").and_then(|m| m.as_str()).unwrap_or("");
+        let resp = match method {
+            "initialize" => json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "result": {
+                    "protocolVersion": "2024-11-05",
+                    "capabilities": { "tools": {} },
+                    "serverInfo": { "name": "vault-mem-mcp", "version": VERSION }
+                }
+            }),
+            "notifications/initialized" => continue,
+            "tools/list" => json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "result": {
+                    "tools": [
+                        {
+                            "name": "vault_search",
+                            "description": "Search the vault-mem knowledge base using hybrid vector + FTS5 search.",
+                            "inputSchema": {
+                                "type": "object",
+                                "properties": {
+                                    "query": { "type": "string" },
+                                    "k": { "type": "integer", "minimum": 1, "maximum": 15 }
+                                },
+                                "required": ["query"]
+                            }
+                        }
+                    ]
+                }
+            }),
+            "tools/call" => {
+                let args = req.pointer("/params/arguments").cloned().unwrap_or_else(|| json!({}));
+                let query = args.get("query").and_then(|v| v.as_str()).unwrap_or("");
+                let k = args.get("k").and_then(|v| v.as_u64()).unwrap_or(5) as usize;
+                match run_search(vault, cfg, query, k) {
+                    Ok(res) => json!({
+                        "jsonrpc": "2.0",
+                        "id": id,
+                        "result": {
+                            "content": [{ "type": "text", "text": serde_json::to_string_pretty(&res).unwrap_or_default() }]
+                        }
+                    }),
+                    Err(err) => json!({
+                        "jsonrpc": "2.0",
+                        "id": id,
+                        "result": {
+                            "isError": true,
+                            "content": [{ "type": "text", "text": err }]
+                        }
+                    }),
+                }
+            }
+            _ => json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "error": { "code": -32601, "message": format!("Method not found: {method}") }
+            }),
+        };
+        let _ = writeln!(stdout, "{}", resp);
+        let _ = stdout.flush();
+    }
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let cfg = read_config();
+    let vault = resolve_vault(&cfg);
+
+    match args.first().map(String::as_str) {
+        None | Some("mcp") => handle_mcp(&vault, &cfg),
+        Some("search") => {
+            let query = args.get(1).map(String::as_str).unwrap_or("");
+            let mut k = 5usize;
+            let mut as_json = false;
+            let mut i = 2;
+            while i < args.len() {
+                if args[i] == "--k" {
+                    k = args.get(i + 1).and_then(|s| s.parse().ok()).unwrap_or(5);
+                    i += 2;
+                } else if args[i] == "--json" {
+                    as_json = true;
+                    i += 1;
+                } else {
+                    i += 1;
+                }
+            }
+            match run_search(&vault, &cfg, query, k) {
+                Ok(res) => {
+                    if as_json {
+                        println!("{}", serde_json::to_string_pretty(&res).unwrap());
+                    } else {
+                        let mode = res["mode"].as_str().unwrap_or("keyword");
+                        let list = res["results"].as_array().cloned().unwrap_or_default();
+                        println!("({mode} search, {} results)", list.len());
+                        for item in list {
+                            println!(
+                                "\n### {} ({})\n{}",
+                                item["title"].as_str().unwrap_or(""),
+                                item["rel"].as_str().unwrap_or(""),
+                                item["text"].as_str().unwrap_or("")
+                            );
+                        }
+                    }
+                }
+                Err(e) => {
+                    eprintln!("{e}");
+                    std::process::exit(1);
+                }
+            }
+        }
+        Some("context") => {
+            let idx = std::fs::read_to_string(vault.join("index.md")).unwrap_or_default();
+            let rec = std::fs::read_to_string(vault.join("recent-mem.md")).unwrap_or_default();
+            let snippet = [idx, rec].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n\n---\n\n");
+            println!("{}", json!({ "additionalContext": snippet }));
+        }
+        Some(other) => {
+            eprintln!("Unknown command: {other}\nUsage: vault-mem-mcp [mcp | search <query> [--k N] [--json] | context]");
+            std::process::exit(1);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_korean_stem() {
+        assert_eq!(stem_korean("설정에서"), "설정");
+        assert_eq!(stem_korean("타임존을"), "타임존");
+        assert_eq!(stem_korean("rust"), "rust");
+    }
+
+    #[test]
+    fn test_tokenize_mixed_scripts() {
+        let toks = tokenize("tauri빌드設定");
+        assert!(toks.contains("tauri"));
+        assert!(toks.contains("k빌드"));
+        assert!(toks.contains("b빌드"));
+        assert!(toks.contains("c設定"));
+    }
+
+    #[test]
+    fn test_norm_query() {
+        assert_eq!(norm_query("  Hello   WORLD  "), "hello world");
+    }
+
+    #[test]
+    fn test_blob_roundtrip() {
+        let v = vec![0.25_f32, -0.5, 1.0];
+        let b = to_blob(&v);
+        assert_eq!(from_blob(&b), v);
+    }
+}

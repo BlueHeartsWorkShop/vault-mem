@@ -1,0 +1,13 @@
+node_modules/
+dist/
+coverage/
+target/
+*.log
+.DS_Store
+.env
+.env.*
+!.env.example
+.vault-mem/
+*.db
+*.db-wal
+*.db-shm

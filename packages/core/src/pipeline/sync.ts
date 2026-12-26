@@ -1,0 +1,110 @@
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import type { VaultMemConfig } from "../config.js";
+import { createEmbedProvider, type EmbedProvider } from "../providers/index.js";
+import { buildIndex, type BuildIndexResult } from "../search.js";
+import { recordEvent } from "./events.js";
+import { collectPendingTurns } from "./promote.js";
+
+export function gitCommit(
+  cfg: VaultMemConfig,
+  message: string,
+): { committed: boolean; pushed: boolean; error?: string } {
+  if (!fs.existsSync(path.join(cfg.vault, ".git"))) {
+    return { committed: false, pushed: false };
+  }
+  try {
+    execFileSync("git", ["-C", cfg.vault, "add", "-A"], { stdio: "ignore" });
+    const status = execFileSync(
+      "git",
+      ["-C", cfg.vault, "status", "--porcelain"],
+      { encoding: "utf8" },
+    ).trim();
+    if (!status) {
+      return { committed: false, pushed: false };
+    }
+    execFileSync("git", ["-C", cfg.vault, "commit", "-q", "-m", message], {
+      stdio: "ignore",
+    });
+    let pushed = false;
+    if (cfg.pipeline.gitAutoPush) {
+      execFileSync("git", ["-C", cfg.vault, "push", "-q"], { stdio: "ignore" });
+      pushed = true;
+    }
+    return { committed: true, pushed };
+  } catch (err) {
+    return {
+      committed: false,
+      pushed: false,
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
+export function exportRecentSnapshot(cfg: VaultMemConfig): string {
+  const turns = collectPendingTurns(cfg).slice(0, 20);
+  const lines = [
+    "# Recent Sessions Snapshot",
+    "",
+    `Updated: ${new Date().toISOString()}`,
+    "",
+  ];
+  if (turns.length === 0) {
+    lines.push("No pending session turns.");
+  } else {
+    for (const t of turns) {
+      const snippet = t.userText.replace(/\s+/g, " ").slice(0, 140);
+      lines.push(`- [${t.project}] ${t.timestamp.slice(0, 16)} (${t.source}) — ${snippet}`);
+    }
+  }
+  const content = `${lines.join("\n")}\n`;
+  fs.writeFileSync(path.join(cfg.vault, "recent-mem.md"), content, "utf8");
+  return content;
+}
+
+export interface SyncOptions {
+  embedProvider?: EmbedProvider | null;
+}
+
+export interface SyncResult {
+  index: BuildIndexResult;
+  git: { committed: boolean; pushed: boolean; error?: string };
+}
+
+export async function sync(
+  cfg: VaultMemConfig,
+  options: SyncOptions = {},
+): Promise<SyncResult> {
+  exportRecentSnapshot(cfg);
+  const provider =
+    options.embedProvider !== undefined
+      ? options.embedProvider
+      : createEmbedProvider(cfg);
+
+  const indexResult = await buildIndex(cfg.vault, {
+    tokenizer: cfg.tokenizer,
+    embed: provider
+      ? {
+          enabled: true,
+          model: provider.model,
+          embedFn: (inputs) => provider.embed(inputs),
+        }
+      : { enabled: false, model: "" },
+    onLog: (message) =>
+      recordEvent(cfg.vault, { level: "warn", job: "sync", message }),
+  });
+
+  const git = cfg.pipeline.gitAutoCommit
+    ? gitCommit(cfg, "sync: update vault snapshot and index")
+    : { committed: false, pushed: false };
+
+  recordEvent(cfg.vault, {
+    level: "info",
+    job: "sync",
+    message: `sync completed (${indexResult.total} pages, ${indexResult.indexed} indexed, ${indexResult.totalChunks} chunks)`,
+    data: { ...indexResult },
+  });
+
+  return { index: indexResult, git };
+}

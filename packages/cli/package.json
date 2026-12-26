@@ -1,0 +1,25 @@
+{
+  "name": "vault-mem",
+  "version": "0.1.0",
+  "description": "CLI, MCP server, and agent setup wizard for vault-mem.",
+  "type": "module",
+  "license": "MIT",
+  "bin": {
+    "vault-mem": "./dist/cli.mjs"
+  },
+  "files": ["dist", "README.md", "LICENSE"],
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "build": "node -e \"import('esbuild').then(async ({build}) => { await build({ entryPoints: ['src/cli.ts'], bundle: true, platform: 'node', format: 'esm', target: 'node22', external: ['node:*'], outfile: 'dist/cli.mjs', banner: { js: '#!/usr/bin/env node\\nimport{createRequire}from\\\"module\\\";const require=createRequire(import.meta.url);' } }); await build({ entryPoints: ['src/mcp-server.ts'], bundle: true, platform: 'node', format: 'esm', target: 'node22', external: ['node:*'], outfile: 'dist/mcp-server.mjs', banner: { js: '#!/usr/bin/env node\\nimport{createRequire}from\\\"module\\\";const require=createRequire(import.meta.url);' } }); })\"",
+    "typecheck": "tsc --noEmit",
+    "clean": "node -e \"import('node:fs').then(fs => fs.rmSync('dist', { recursive: true, force: true }))\""
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@vault-mem/core": "workspace:*",
+    "@vault-mem/monitor": "workspace:*",
+    "zod": "^4.6.7"
+  }
+}

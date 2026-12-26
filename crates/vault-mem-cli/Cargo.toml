@@ -1,0 +1,25 @@
+[package]
+name = "vault-mem-cli"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Native Rust CLI and stdio MCP server for vault-mem (hybrid FTS5 + vector search)"
+publish = true
+
+[[bin]]
+name = "vault-mem-mcp"
+path = "src/main.rs"
+
+[dependencies]
+rusqlite = { version = "0.37", features = ["bundled"] }
+serde_json = "1"
+ureq = { version = "3", features = ["json"] }
+regex = "1"
+unicode-normalization = "0.1"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

@@ -1,0 +1,84 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { getDbStats } from "../src/db.js";
+import { buildIndex, search } from "../src/search.js";
+import { initVault } from "../src/vault.js";
+
+function makeVault(): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vm-search-"));
+  initVault(dir, { locale: "en", initGit: false });
+  return dir;
+}
+
+describe("search & db migrations", () => {
+  it("indexes and searches in FTS5-only mode without embeddings", async () => {
+    const vault = makeVault();
+    try {
+      fs.writeFileSync(
+        path.join(vault, "wiki/howto/postgres-setup.md"),
+        `---\ntitle: Postgres Setup\ntags: [db, sql]\nstatus: active\n---\n\n## Connection\nConfigure WAL mode and connection pooling for high throughput.\n`,
+        "utf8",
+      );
+      const idx = await buildIndex(vault);
+      expect(idx.total).toBe(1);
+      expect(idx.mode).toBe("keyword");
+
+      const stats = getDbStats(vault);
+      expect(stats.exists).toBe(true);
+      expect(stats.schemaVersion).toBe(1);
+      expect(stats.pages).toBe(1);
+
+      const res = await search(vault, "postgres WAL pooling");
+      expect(res.mode).toBe("keyword");
+      expect(res.results.length).toBe(1);
+      expect(res.results[0].rel).toBe("wiki/howto/postgres-setup.md");
+    } finally {
+      fs.rmSync(vault, { recursive: true, force: true });
+    }
+  });
+
+  it("supports hybrid search, qcache, and superseded penalty", async () => {
+    const vault = makeVault();
+    try {
+      fs.writeFileSync(
+        path.join(vault, "wiki/decisions/old-auth.md"),
+        `---\ntitle: Auth Strategy\nstatus: superseded\nsuperseded_by: new-auth\n---\n\n## Summary\nUse session tokens in cookies.\n`,
+        "utf8",
+      );
+      fs.writeFileSync(
+        path.join(vault, "wiki/decisions/new-auth.md"),
+        `---\ntitle: Auth Strategy\nstatus: active\n---\n\n## Summary\nUse session tokens in cookies with rotation.\n`,
+        "utf8",
+      );
+
+      let embedCalls = 0;
+      const mockEmbed = async (inputs: string[]) => {
+        embedCalls += inputs.length;
+        return inputs.map(() => [0.6, 0.8, 0.0]);
+      };
+
+      const idx = await buildIndex(vault, {
+        embed: { enabled: true, model: "mock-embed-v1", embedFn: mockEmbed },
+      });
+      expect(idx.mode).toBe("hybrid");
+      expect(idx.embedded).toBe(2);
+
+      const r1 = await search(vault, "session tokens", {
+        embed: { enabled: true, model: "mock-embed-v1", embedFn: mockEmbed },
+      });
+      expect(r1.mode).toBe("hybrid");
+      expect(r1.results[0].rel).toBe("wiki/decisions/new-auth.md");
+      expect(r1.results[1].status).toBe("superseded");
+
+      const callsBefore = embedCalls;
+      await search(vault, "session tokens", {
+        embed: { enabled: true, model: "mock-embed-v1", embedFn: mockEmbed },
+      });
+      expect(embedCalls).toBe(callsBefore); // served from qcache
+    } finally {
+      fs.rmSync(vault, { recursive: true, force: true });
+    }
+  });
+});

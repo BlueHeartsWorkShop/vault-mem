@@ -1,0 +1,270 @@
+import fs from "node:fs";
+import path from "node:path";
+import {
+  compile,
+  createEmbedProvider,
+  expandTilde,
+  getScheduler,
+  initVault,
+  lint,
+  loadConfig,
+  promote,
+  runNightly,
+  runTick,
+  runWeekly,
+  saveConfig,
+  search,
+  supersedePage,
+  sync,
+  type Locale,
+} from "@vault-mem/core";
+import {
+  formatMarkdownSummary,
+  getVaultStatus,
+  startMonitorWebServer,
+} from "@vault-mem/monitor";
+import { startVaultMcpServer } from "./mcp-server.js";
+import { setupAgent, type SetupTarget } from "./setup.js";
+
+function parseFlags(argv: string[]): { positional: string[]; flags: Record<string, string | boolean> } {
+  const positional: string[] = [];
+  const flags: Record<string, string | boolean> = {};
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a.startsWith("--")) {
+      const key = a.slice(2);
+      const next = argv[i + 1];
+      if (next && !next.startsWith("--")) {
+        flags[key] = next;
+        i++;
+      } else {
+        flags[key] = true;
+      }
+    } else {
+      positional.push(a);
+    }
+  }
+  return { positional, flags };
+}
+
+function printHelp(): void {
+  console.log(`vault-mem — Local-first LLM wiki & hybrid memory CLI
+
+Usage:
+  vault-mem init [--vault <dir>] [--locale en|ko]
+  vault-mem search <query> [--k 5] [--json]
+  vault-mem index
+  vault-mem sync
+  vault-mem promote [--dry-run]
+  vault-mem compile [--dry-run]
+  vault-mem lint [--report]
+  vault-mem nightly
+  vault-mem weekly
+  vault-mem tick
+  vault-mem status [--json]
+  vault-mem supersede <wiki/path.md> [--by <target>]
+  vault-mem mcp
+  vault-mem context
+  vault-mem setup <claude|antigravity|cursor> [--dry-run]
+  vault-mem schedule <install|remove|status>
+  vault-mem monitor [--port 4173]
+`);
+}
+
+const { positional, flags } = parseFlags(process.argv.slice(2));
+const cmd = positional[0] ?? "help";
+const configPath = typeof flags.config === "string" ? flags.config : undefined;
+const vaultFlag = typeof flags.vault === "string" ? flags.vault : undefined;
+
+const cfg = loadConfig({
+  ...(configPath ? { configPath } : {}),
+  ...(vaultFlag ? { vault: vaultFlag } : {}),
+});
+const vaultPath = path.resolve(expandTilde(cfg.vault));
+const resolvedCfg = { ...cfg, vault: vaultPath };
+
+switch (cmd) {
+  case "help":
+  case "--help":
+  case "-h":
+    printHelp();
+    break;
+
+  case "init": {
+    const locale = (flags.locale === "ko" ? "ko" : flags.locale === "en" ? "en" : resolvedCfg.locale) as Locale;
+    const res = initVault(vaultPath, { locale, initGit: flags["no-git"] !== true });
+    saveConfig({ ...resolvedCfg, locale }, configPath);
+    console.log(`Initialized vault at ${res.vault} (locale: ${locale}, git: ${res.gitInitialized})`);
+    break;
+  }
+
+  case "search": {
+    const query = positional.slice(1).join(" ").trim();
+    if (!query) {
+      console.error("Usage: vault-mem search <query> [--k 5] [--json]");
+      process.exit(1);
+    }
+    const k = Number(flags.k ?? 5);
+    const embedProvider = createEmbedProvider(resolvedCfg);
+    const res = await search(vaultPath, query, {
+      k: Number.isFinite(k) ? k : 5,
+      tokenizer: resolvedCfg.tokenizer,
+      minSimilarity: resolvedCfg.embed.minSimilarity,
+      embed: embedProvider
+        ? {
+            enabled: true,
+            model: embedProvider.model,
+            embedFn: (inputs) => embedProvider.embed(inputs),
+          }
+        : undefined,
+    });
+    if (flags.json) {
+      console.log(JSON.stringify(res, null, 2));
+    } else {
+      console.log(`(${res.mode} search, ${res.results.length} results)`);
+      for (const r of res.results) {
+        console.log(`\n### ${r.title}${r.heading ? ` > ${r.heading}` : ""} (${r.rel}) [score ${r.score}]`);
+        console.log(r.text.slice(0, 320));
+      }
+    }
+    break;
+  }
+
+  case "index":
+  case "sync": {
+    const res = await sync(resolvedCfg);
+    console.log(
+      `${cmd}: ${res.index.total} pages, ${res.index.indexed} indexed, ${res.index.totalChunks} chunks (${res.index.mode})`,
+    );
+    break;
+  }
+
+  case "promote": {
+    const res = await promote(resolvedCfg, { dryRun: flags["dry-run"] === true });
+    console.log(`promote: ${res.processed} turns -> ${res.written.length} files`);
+    break;
+  }
+
+  case "compile": {
+    const res = await compile(resolvedCfg, { dryRun: flags["dry-run"] === true });
+    console.log(`compile: ${res.compiled.length} sources -> ${res.pagesWritten.length} pages`);
+    break;
+  }
+
+  case "lint": {
+    const rep = lint(resolvedCfg, { writeReport: flags.report === true });
+    console.log(JSON.stringify(rep, null, 2));
+    break;
+  }
+
+  case "nightly": {
+    const res = await runNightly(resolvedCfg);
+    console.log(res.message);
+    if (!res.ok) process.exit(1);
+    break;
+  }
+
+  case "weekly": {
+    const res = await runWeekly(resolvedCfg);
+    console.log(res.message);
+    if (!res.ok) process.exit(1);
+    break;
+  }
+
+  case "tick": {
+    const ran = await runTick(resolvedCfg);
+    console.log(ran.length ? `tick ran: ${ran.join(", ")}` : "tick: nothing due");
+    break;
+  }
+
+  case "status": {
+    const st = await getVaultStatus({
+      ...(configPath ? { configPath } : {}),
+      vault: vaultPath,
+    });
+    if (flags.json) console.log(JSON.stringify(st, null, 2));
+    else console.log(formatMarkdownSummary(st));
+    break;
+  }
+
+  case "supersede": {
+    const target = positional[1];
+    if (!target) {
+      console.error("Usage: vault-mem supersede <wiki/path.md> [--by <target>]");
+      process.exit(1);
+    }
+    const by = typeof flags.by === "string" ? flags.by : undefined;
+    const res = supersedePage(resolvedCfg, target, by);
+    if (!res.ok) {
+      console.error(res.error);
+      process.exit(1);
+    }
+    console.log(`Superseded: ${res.path}`);
+    break;
+  }
+
+  case "mcp":
+    await startVaultMcpServer();
+    break;
+
+  case "context": {
+    const idx = path.join(vaultPath, "index.md");
+    const rec = path.join(vaultPath, "recent-mem.md");
+    const snippet = [
+      fs.existsSync(idx) ? fs.readFileSync(idx, "utf8").split("\n").slice(0, 40).join("\n") : "",
+      fs.existsSync(rec) ? fs.readFileSync(rec, "utf8").split("\n").slice(0, 20).join("\n") : "",
+    ]
+      .filter(Boolean)
+      .join("\n\n---\n\n");
+    console.log(JSON.stringify({ additionalContext: snippet }));
+    break;
+  }
+
+  case "setup": {
+    const target = positional[1] as SetupTarget | undefined;
+    if (!target || !["claude", "antigravity", "cursor"].includes(target)) {
+      console.error("Usage: vault-mem setup <claude|antigravity|cursor> [--dry-run]");
+      process.exit(1);
+    }
+    const res = setupAgent(target, { dryRun: flags["dry-run"] === true });
+    console.log(JSON.stringify(res, null, 2));
+    break;
+  }
+
+  case "schedule": {
+    const sub = positional[1] ?? "status";
+    const scheduler = getScheduler();
+    if (sub === "install") {
+      const r = await scheduler.install({
+        label: resolvedCfg.scheduler.label,
+        intervalSeconds: resolvedCfg.scheduler.intervalSeconds,
+        command: process.execPath,
+        args: ["--no-warnings", process.argv[1], "tick"],
+      });
+      console.log(r.message);
+      if (!r.ok) process.exit(1);
+    } else if (sub === "remove") {
+      const r = await scheduler.uninstall(resolvedCfg.scheduler.label);
+      console.log(r.message);
+    } else {
+      const st = await scheduler.status(resolvedCfg.scheduler.label);
+      console.log(JSON.stringify(st, null, 2));
+    }
+    break;
+  }
+
+  case "monitor": {
+    const port = Number(flags.port ?? 4173);
+    const { url } = await startMonitorWebServer({
+      port: Number.isFinite(port) ? port : 4173,
+      configOverrides: { vault: vaultPath, ...(configPath ? { configPath } : {}) },
+    });
+    console.log(`vault-mem monitor running at ${url} (loopback only)`);
+    break;
+  }
+
+  default:
+    console.error(`Unknown command: ${cmd}`);
+    printHelp();
+    process.exit(1);
+}

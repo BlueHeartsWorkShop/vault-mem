@@ -1,0 +1,27 @@
+{
+  "name": "@vault-mem/core",
+  "version": "0.1.0",
+  "description": "Local-first LLM wiki & hybrid memory engine (FTS5 + vector search, secret redaction, pluggable providers & ingestors).",
+  "type": "module",
+  "license": "MIT",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": ["dist", "README.md", "LICENSE"],
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "build": "tsup",
+    "typecheck": "tsc --noEmit",
+    "clean": "node -e \"import('node:fs').then(fs => fs.rmSync('dist', { recursive: true, force: true }))\""
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  }
+}

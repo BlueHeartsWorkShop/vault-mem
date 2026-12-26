@@ -1,0 +1,144 @@
+import fs from "node:fs";
+import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { expandTilde, getMetaDir } from "./config.js";
+
+export const SCHEMA_VERSION = 1;
+
+function getUserVersion(db: DatabaseSync): number {
+  const row = db.prepare("PRAGMA user_version").get() as unknown as
+    | { user_version?: number | bigint }
+    | undefined;
+  return Number(row?.user_version ?? 0);
+}
+
+function migrate(db: DatabaseSync): void {
+  const version = getUserVersion(db);
+  if (version < 1) {
+    db.exec("BEGIN");
+    try {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS meta (
+          key TEXT PRIMARY KEY,
+          value TEXT
+        );
+        CREATE TABLE IF NOT EXISTS pages (
+          rel TEXT PRIMARY KEY,
+          hash TEXT
+        );
+        CREATE TABLE IF NOT EXISTS chunks (
+          id INTEGER PRIMARY KEY,
+          rel TEXT,
+          title TEXT,
+          heading TEXT,
+          text TEXT,
+          model TEXT,
+          vec BLOB,
+          status TEXT DEFAULT 'active',
+          superseded_by TEXT DEFAULT ''
+        );
+        CREATE VIRTUAL TABLE IF NOT EXISTS fts USING fts5(
+          terms,
+          tokenize='unicode61 remove_diacritics 0'
+        );
+        CREATE TABLE IF NOT EXISTS qcache (
+          model TEXT,
+          query TEXT,
+          vec BLOB,
+          at INTEGER,
+          PRIMARY KEY (model, query)
+        );
+        CREATE INDEX IF NOT EXISTS idx_chunks_rel ON chunks(rel);
+        PRAGMA user_version = 1;
+      `);
+      db.exec("COMMIT");
+    } catch (err) {
+      try {
+        db.exec("ROLLBACK");
+      } catch {
+        // Ignore rollback failure.
+      }
+      throw err;
+    }
+  }
+}
+
+export function openSearchDb(vault: string): DatabaseSync {
+  const metaDir = getMetaDir(expandTilde(vault));
+  fs.mkdirSync(metaDir, { recursive: true });
+  const dbPath = path.join(metaDir, "search.db");
+  const db = new DatabaseSync(dbPath);
+  db.exec("PRAGMA journal_mode = WAL;");
+  db.exec("PRAGMA busy_timeout = 5000;");
+  migrate(db);
+  return db;
+}
+
+export function getMeta(db: DatabaseSync, key: string): string | null {
+  const row = db.prepare("SELECT value FROM meta WHERE key = ?").get(key) as unknown as
+    | { value?: string | null }
+    | undefined;
+  if (row?.value === undefined || row.value === null) return null;
+  return String(row.value);
+}
+
+export function setMeta(db: DatabaseSync, key: string, value: string): void {
+  db.prepare(
+    "INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+  ).run(key, value);
+}
+
+export interface DbStats {
+  exists: boolean;
+  bytes: number;
+  pages: number;
+  chunks: number;
+  embeddedChunks: number;
+  qcache: number;
+  schemaVersion: number;
+  embedModel: string | null;
+  embedDim: number | null;
+}
+
+export function getDbStats(vault: string): DbStats {
+  const dbPath = path.join(getMetaDir(expandTilde(vault)), "search.db");
+  if (!fs.existsSync(dbPath)) {
+    return {
+      exists: false,
+      bytes: 0,
+      pages: 0,
+      chunks: 0,
+      embeddedChunks: 0,
+      qcache: 0,
+      schemaVersion: 0,
+      embedModel: null,
+      embedDim: null,
+    };
+  }
+
+  const bytes = fs.statSync(dbPath).size;
+  const db = openSearchDb(vault);
+  try {
+    const count = (sql: string): number => {
+      const row = db.prepare(sql).get() as unknown as { c?: number | bigint } | undefined;
+      return Number(row?.c ?? 0);
+    };
+    const embedModel = getMeta(db, "embed_model");
+    const embedDimRaw = getMeta(db, "embed_dim");
+    const embedDimNum = embedDimRaw === null ? NaN : Number.parseInt(embedDimRaw, 10);
+
+    return {
+      exists: true,
+      bytes,
+      pages: count("SELECT COUNT(*) AS c FROM pages"),
+      chunks: count("SELECT COUNT(*) AS c FROM chunks"),
+      embeddedChunks: count("SELECT COUNT(*) AS c FROM chunks WHERE vec IS NOT NULL"),
+      qcache: count("SELECT COUNT(*) AS c FROM qcache"),
+      schemaVersion: getUserVersion(db),
+      embedModel: embedModel && embedModel.length > 0 ? embedModel : null,
+      embedDim: Number.isFinite(embedDimNum) ? embedDimNum : null,
+    };
+  } finally {
+    db.close();
+  }
+}

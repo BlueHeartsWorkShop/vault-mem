@@ -1,0 +1,634 @@
+import { createHash } from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import type { DatabaseSync } from "node:sqlite";
+import { expandTilde } from "./config.js";
+import { getMeta, openSearchDb, setMeta } from "./db.js";
+import { loadIgnorePatterns } from "./redact.js";
+import { queryStopTokens, tokenize } from "./tokenizer.js";
+import type { TokenizerMode } from "./tokenizer.js";
+import { parseFrontmatter, walkMarkdown } from "./vault.js";
+
+const CHUNK_SIZE = 1500;
+const CHUNK_OVERLAP = 100;
+const MAX_VECTOR_HITS = 30;
+const MAX_KEYWORD_HITS = 30;
+const QCache_LIMIT = 500;
+
+export interface PageChunk {
+  rel: string;
+  title: string;
+  heading: string;
+  text: string;
+  tags: string[];
+  status: string;
+  supersededBy: string;
+}
+
+export interface EmbedOptions {
+  enabled: boolean;
+  model: string;
+  embedFn?: EmbedFn;
+}
+
+export type EmbedFn = (inputs: string[]) => Promise<number[][]>;
+
+function parseTags(raw: string | undefined): string[] {
+  if (!raw) return [];
+  return raw
+    .trim()
+    .replace(/^\[/, "")
+    .replace(/\]$/, "")
+    .split(/[,\s]+/)
+    .map((part) => part.trim().replace(/^["']|["']$/g, ""))
+    .filter((part) => part.length > 0);
+}
+
+export function chunkPage(rel: string, text: string): PageChunk[] {
+  const { data, body } = parseFrontmatter(text);
+  const tags = parseTags(data.tags);
+  const status = (data.status ?? "active").trim() || "active";
+  const supersededBy = (data.superseded_by ?? data.supersededBy ?? "").trim();
+
+  let title = (data.title ?? "").trim();
+  let content = body;
+
+  const h1Match = /^#[ \t]+(.+?)[ \t]*$/m.exec(body);
+  if (h1Match) {
+    if (!title) title = h1Match[1].trim();
+    content = body.replace(h1Match[0], "");
+  }
+  if (!title) {
+    const file = rel.split("/").pop() ?? rel;
+    title = file.replace(/\.md$/i, "");
+  }
+
+  const sections: Array<{ heading: string; text: string }> = [];
+  const parts = content.split(/^##[ \t]+/m);
+
+  const preamble = (parts[0] ?? "").trim();
+  if (preamble) {
+    sections.push({ heading: title, text: preamble });
+  }
+
+  for (let i = 1; i < parts.length; i++) {
+    const part = parts[i] ?? "";
+    const newline = part.search(/\r?\n/);
+    let heading: string;
+    let sectionText: string;
+    if (newline === -1) {
+      heading = part.trim();
+      sectionText = "";
+    } else {
+      heading = part.slice(0, newline).trim();
+      sectionText = part.slice(newline + 1).trim();
+    }
+    if (!sectionText) continue;
+    if (/^(sources?|출처)\b/i.test(heading) || heading.startsWith("출처")) continue;
+    sections.push({ heading, text: sectionText });
+  }
+
+  const chunks: PageChunk[] = [];
+  const pushChunk = (heading: string, chunkText: string): void => {
+    const trimmed = chunkText.trim();
+    if (!trimmed) return;
+    chunks.push({
+      rel,
+      title,
+      heading,
+      text: trimmed,
+      tags: [...tags],
+      status,
+      supersededBy,
+    });
+  };
+
+  for (const section of sections) {
+    if (section.text.length <= CHUNK_SIZE) {
+      pushChunk(section.heading, section.text);
+      continue;
+    }
+    const step = CHUNK_SIZE - CHUNK_OVERLAP;
+    for (let start = 0; start < section.text.length; start += step) {
+      const end = Math.min(start + CHUNK_SIZE, section.text.length);
+      pushChunk(section.heading, section.text.slice(start, end));
+      if (end >= section.text.length) break;
+    }
+  }
+
+  return chunks;
+}
+
+export function normQuery(q: string): string {
+  return q.normalize("NFC").replace(/\s+/g, " ").trim().toLowerCase();
+}
+
+export function toBlob(vec: Float32Array): Uint8Array {
+  const out = new Uint8Array(vec.byteLength);
+  out.set(new Uint8Array(vec.buffer, vec.byteOffset, vec.byteLength));
+  return out;
+}
+
+export function fromBlob(blob: Uint8Array): Float32Array {
+  const copy = new Uint8Array(blob.byteLength);
+  copy.set(blob);
+  return new Float32Array(copy.buffer);
+}
+
+export function cosineSimilarity(a: Float32Array, b: Float32Array): number {
+  if (a.length === 0 || a.length !== b.length) return 0;
+  let dot = 0;
+  let normA = 0;
+  let normB = 0;
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i];
+    const y = b[i];
+    dot += x * y;
+    normA += x * x;
+    normB += y * y;
+  }
+  if (normA === 0 || normB === 0) return 0;
+  const sim = dot / Math.sqrt(normA * normB);
+  return Math.max(-1, Math.min(1, sim));
+}
+
+export interface BuildIndexOptions {
+  tokenizer?: TokenizerMode;
+  embed?: EmbedOptions;
+  onLog?: (msg: string) => void;
+}
+
+export interface BuildIndexResult {
+  total: number;
+  indexed: number;
+  skipped: number;
+  unchanged: number;
+  removed: number;
+  chunks: number;
+  totalChunks: number;
+  embedded: number;
+  embeddedChunks: number;
+  mode: "hybrid" | "keyword";
+  embedModel: string | null;
+  embedError?: string;
+  warnings: string[];
+}
+
+interface PageRow {
+  rel: string;
+  hash: string | null;
+}
+
+interface PendingChunkRow {
+  id: number | bigint;
+  title: string | null;
+  heading: string | null;
+  text: string | null;
+}
+
+interface ChunkRow {
+  id: number | bigint;
+  rel: string | null;
+  title: string | null;
+  heading: string | null;
+  text: string | null;
+  status: string | null;
+  superseded_by: string | null;
+}
+
+interface ChunkVecRow extends ChunkRow {
+  vec: Uint8Array | null;
+  model: string | null;
+}
+
+function sha1(text: string): string {
+  return createHash("sha1").update(text).digest("hex");
+}
+
+export async function buildIndex(
+  vault: string,
+  options: BuildIndexOptions = {},
+): Promise<BuildIndexResult> {
+  const vaultDir = expandTilde(vault);
+  const wikiDir = path.join(vaultDir, "wiki");
+  const tokenizerMode = options.tokenizer ?? "auto";
+  const log = options.onLog ?? ((): void => {});
+  const warnings: string[] = [];
+
+  const ignorePatterns = loadIgnorePatterns(vaultDir);
+  const files = fs.existsSync(wikiDir)
+    ? walkMarkdown(wikiDir, vaultDir, ignorePatterns)
+    : [];
+
+  const current = new Map<string, { hash: string; content: string }>();
+  for (const rel of files) {
+    try {
+      const content = fs.readFileSync(path.join(vaultDir, rel), "utf8");
+      current.set(rel, { hash: sha1(content), content });
+    } catch {
+      // Skip unreadable files.
+    }
+  }
+
+  const db = openSearchDb(vaultDir);
+  try {
+    const existingRows = db.prepare("SELECT rel, hash FROM pages").all() as unknown as PageRow[];
+    const existing = new Map<string, string>();
+    for (const row of existingRows) {
+      existing.set(row.rel, row.hash ?? "");
+    }
+
+    const deleted = [...existing.keys()].filter((rel) => !current.has(rel));
+    const changed = [...current.keys()].filter(
+      (rel) => existing.get(rel) !== current.get(rel)?.hash,
+    );
+    const unchanged = current.size - changed.length;
+
+    let chunksIndexed = 0;
+    let removed = 0;
+
+    const selectIds = db.prepare("SELECT id FROM chunks WHERE rel = ?");
+    const deleteFts = db.prepare("DELETE FROM fts WHERE rowid = ?");
+    const deleteChunks = db.prepare("DELETE FROM chunks WHERE rel = ?");
+    const deletePage = db.prepare("DELETE FROM pages WHERE rel = ?");
+    const insertChunk = db.prepare(
+      "INSERT INTO chunks (rel, title, heading, text, model, vec, status, superseded_by) VALUES (?, ?, ?, ?, NULL, NULL, ?, ?)",
+    );
+    const insertFts = db.prepare("INSERT INTO fts (rowid, terms) VALUES (?, ?)");
+    const upsertPage = db.prepare(
+      "INSERT INTO pages (rel, hash) VALUES (?, ?) ON CONFLICT(rel) DO UPDATE SET hash = excluded.hash",
+    );
+
+    const removePage = (rel: string): void => {
+      const ids = selectIds.all(rel) as unknown as Array<{ id: number | bigint }>;
+      for (const idRow of ids) {
+        deleteFts.run(Number(idRow.id));
+      }
+      deleteChunks.run(rel);
+      deletePage.run(rel);
+    };
+
+    db.exec("BEGIN");
+    try {
+      for (const rel of deleted) {
+        removePage(rel);
+        removed++;
+      }
+
+      for (const rel of changed) {
+        const entry = current.get(rel);
+        if (!entry) continue;
+        removePage(rel);
+
+        const chunks = chunkPage(rel, entry.content);
+        for (const chunk of chunks) {
+          const info = insertChunk.run(
+            chunk.rel,
+            chunk.title,
+            chunk.heading,
+            chunk.text,
+            chunk.status,
+            chunk.supersededBy,
+          );
+          const id = Number(info.lastInsertRowid);
+          const termsSource = [chunk.title, chunk.heading, chunk.text, ...chunk.tags]
+            .filter((s) => s.length > 0)
+            .join(" ");
+          insertFts.run(id, tokenize(termsSource, tokenizerMode));
+          chunksIndexed++;
+        }
+
+        upsertPage.run(rel, entry.hash);
+      }
+      db.exec("COMMIT");
+    } catch (err) {
+      try {
+        db.exec("ROLLBACK");
+      } catch {
+        // Ignore rollback failure.
+      }
+      throw err;
+    }
+
+    if (changed.length > 0 || deleted.length > 0) {
+      log(
+        `Indexed ${changed.length} page(s), removed ${deleted.length} page(s), ${chunksIndexed} chunk(s).`,
+      );
+    }
+
+    let embedded = 0;
+    let embedError: string | undefined;
+    let embedActive = false;
+    let embedModel: string | null = null;
+
+    const embedCfg = options.embed;
+    const embedFn = embedCfg?.embedFn;
+    if (embedCfg?.enabled && embedFn) {
+      embedModel = embedCfg.model;
+      const storedModel = getMeta(db, "embed_model");
+      if (storedModel && storedModel !== embedCfg.model) {
+        const msg = `Embedding model changed (${storedModel} -> ${embedCfg.model}); clearing old vectors and re-embedding.`;
+        warnings.push(msg);
+        log(msg);
+        db.exec("UPDATE chunks SET vec = NULL, model = NULL");
+        db.prepare("DELETE FROM qcache WHERE model <> ?").run(embedCfg.model);
+        db.prepare(
+          "DELETE FROM meta WHERE key IN ('embed_model', 'embed_dim')",
+        ).run();
+      }
+
+      const pending = db
+        .prepare("SELECT id, title, heading, text FROM chunks WHERE vec IS NULL")
+        .all() as unknown as PendingChunkRow[];
+
+      if (pending.length > 0) {
+        try {
+          const batchSize = 64;
+          let dim: number | null = null;
+          for (let i = 0; i < pending.length; i += batchSize) {
+            const batch = pending.slice(i, i + batchSize);
+            const inputs = batch.map((row) =>
+              [row.title ?? "", row.heading ?? "", row.text ?? ""]
+                .filter((s) => s.length > 0)
+                .join("\n"),
+            );
+            const vectors = await embedFn(inputs);
+            if (!Array.isArray(vectors) || vectors.length !== batch.length) {
+              throw new Error(
+                `embedding returned ${Array.isArray(vectors) ? vectors.length : "invalid"} vector(s) for ${batch.length} input(s)`,
+              );
+            }
+            const updateChunk = db.prepare(
+              "UPDATE chunks SET vec = ?, model = ? WHERE id = ?",
+            );
+            db.exec("BEGIN");
+            try {
+              for (let j = 0; j < batch.length; j++) {
+                const rawVec = vectors[j];
+                if (!rawVec || (typeof rawVec.length !== "number")) {
+                  throw new Error("embedding returned an invalid vector");
+                }
+                const vec =
+                  rawVec instanceof Float32Array
+                    ? rawVec
+                    : Float32Array.from(rawVec as number[]);
+                if (vec.length === 0) throw new Error("embedding returned an empty vector");
+                dim = vec.length;
+                updateChunk.run(toBlob(vec), embedCfg.model, batch[j].id);
+                embedded++;
+              }
+              db.exec("COMMIT");
+            } catch (err) {
+              try {
+                db.exec("ROLLBACK");
+              } catch {
+                // Ignore rollback failure.
+              }
+              throw err;
+            }
+          }
+          if (dim !== null) {
+            setMeta(db, "embed_model", embedCfg.model);
+            setMeta(db, "embed_dim", String(dim));
+          }
+          embedActive = true;
+        } catch (err) {
+          embedError = err instanceof Error ? err.message : String(err);
+          const msg = `Embedding failed (${embedError}); continuing with FTS5 only.`;
+          warnings.push(msg);
+          log(msg);
+          embedError = msg;
+        }
+      } else {
+        embedActive = true;
+      }
+    }
+
+    const totalChunksRow = db.prepare("SELECT COUNT(*) AS c FROM chunks").get() as unknown as
+      | { c?: number | bigint }
+      | undefined;
+
+    return {
+      total: files.length,
+      indexed: changed.length,
+      skipped: unchanged,
+      unchanged,
+      removed,
+      chunks: chunksIndexed,
+      totalChunks: Number(totalChunksRow?.c ?? 0),
+      embedded,
+      embeddedChunks: embedded,
+      mode: embedActive ? "hybrid" : "keyword",
+      embedModel,
+      ...(embedError === undefined ? {} : { embedError }),
+      warnings,
+    };
+  } finally {
+    db.close();
+  }
+}
+
+export interface SearchOptions {
+  k?: number;
+  tokenizer?: TokenizerMode;
+  minSimilarity?: number;
+  embed?: EmbedOptions;
+}
+
+export interface SearchResult {
+  rel: string;
+  title: string;
+  heading: string;
+  text: string;
+  score: number;
+  status: string;
+  supersededBy: string;
+}
+
+export interface SearchResponse {
+  mode: "hybrid" | "keyword";
+  keywordHits: number;
+  vectorError?: string;
+  modelMismatch?: boolean;
+  bestSimilarity: number;
+  weak: boolean;
+  results: SearchResult[];
+}
+
+function loadCachedVector(
+  db: DatabaseSync,
+  model: string,
+  query: string,
+): Float32Array | null {
+  const row = db
+    .prepare("SELECT vec FROM qcache WHERE model = ? AND query = ?")
+    .get(model, query) as unknown as { vec?: Uint8Array | null } | undefined;
+  if (!row?.vec) return null;
+  return fromBlob(row.vec);
+}
+
+function storeCachedVector(
+  db: DatabaseSync,
+  model: string,
+  query: string,
+  vec: Float32Array,
+): void {
+  db.prepare(
+    "INSERT OR REPLACE INTO qcache (model, query, vec, at) VALUES (?, ?, ?, ?)",
+  ).run(model, query, toBlob(vec), Date.now());
+  db.prepare(
+    `DELETE FROM qcache WHERE rowid NOT IN (
+      SELECT rowid FROM qcache ORDER BY at DESC, rowid DESC LIMIT ${QCache_LIMIT}
+    )`,
+  ).run();
+}
+
+export async function search(
+  vault: string,
+  query: string,
+  options: SearchOptions = {},
+): Promise<SearchResponse> {
+  const vaultDir = expandTilde(vault);
+  const nq = normQuery(query);
+  const tokenizerMode = options.tokenizer ?? "auto";
+  const k = Math.max(1, options.k ?? 8);
+  const minSimilarity = options.minSimilarity ?? 0.42;
+
+  if (!nq) {
+    return {
+      mode: "keyword",
+      keywordHits: 0,
+      bestSimilarity: 0,
+      weak: true,
+      results: [],
+    };
+  }
+
+  const db = openSearchDb(vaultDir);
+  try {
+    const rawTokens = tokenize(nq, tokenizerMode).split(" ").filter(Boolean);
+    const stops = queryStopTokens(tokenizerMode);
+    const filtered = rawTokens.filter((token) => !stops.has(token));
+    const tokens = [...new Set(filtered.length > 0 ? filtered : [])];
+
+    const keywordRows: ChunkRow[] = [];
+    if (tokens.length > 0) {
+      const match = tokens.map((token) => `"${token.replace(/"/g, "")}"`).join(" OR ");
+      try {
+        const hits = db
+          .prepare(
+            `SELECT rowid AS id, bm25(fts) AS rank FROM fts WHERE fts MATCH ? ORDER BY rank LIMIT ${MAX_KEYWORD_HITS}`,
+          )
+          .all(match) as unknown as Array<{ id: number | bigint }>;
+        const getChunk = db.prepare(
+          "SELECT id, rel, title, heading, text, status, superseded_by FROM chunks WHERE id = ?",
+        );
+        for (const hit of hits) {
+          const row = getChunk.get(Number(hit.id)) as unknown as ChunkRow | undefined;
+          if (row) keywordRows.push(row);
+        }
+      } catch {
+        // Malformed FTS queries fall back to no keyword hits.
+      }
+    }
+
+    const keywordHits = keywordRows.length;
+    const vectorHits: Array<{ row: ChunkVecRow; sim: number }> = [];
+    let mode: "hybrid" | "keyword" = "keyword";
+    let bestSimilarity = 0;
+    let vectorError: string | undefined;
+    let modelMismatch: boolean | undefined;
+
+    const embedCfg = options.embed;
+    if (embedCfg?.enabled && embedCfg.embedFn) {
+      const metaModel = getMeta(db, "embed_model");
+      if (metaModel && metaModel !== embedCfg.model) {
+        modelMismatch = true;
+      } else {
+        try {
+          let qvec = loadCachedVector(db, embedCfg.model, nq);
+          if (!qvec) {
+            const response = await embedCfg.embedFn([nq]);
+            if (!Array.isArray(response) || response.length === 0 || !response[0]) {
+              throw new Error("embedding returned no vector");
+            }
+            const first = response[0];
+            qvec =
+              first instanceof Float32Array
+                ? new Float32Array(first)
+                : Float32Array.from(first as number[]);
+            if (qvec.length === 0) throw new Error("embedding returned an empty vector");
+            storeCachedVector(db, embedCfg.model, nq, qvec);
+          }
+
+          const rows = db
+            .prepare(
+              "SELECT id, rel, title, heading, text, status, superseded_by, vec, model FROM chunks WHERE vec IS NOT NULL AND (model IS NULL OR model = '' OR model = ?)",
+            )
+            .all(embedCfg.model) as unknown as ChunkVecRow[];
+          for (const row of rows) {
+            if (!row.vec) continue;
+            const vec = fromBlob(row.vec);
+            if (vec.length !== qvec.length) continue;
+            const sim = cosineSimilarity(qvec, vec);
+            if (sim > bestSimilarity) bestSimilarity = sim;
+            if (sim >= minSimilarity) vectorHits.push({ row, sim });
+          }
+          vectorHits.sort((a, b) => b.sim - a.sim);
+          vectorHits.splice(MAX_VECTOR_HITS);
+          mode = "hybrid";
+        } catch (err) {
+          vectorError = err instanceof Error ? err.message : String(err);
+          mode = "keyword";
+        }
+      }
+    }
+
+    const fused = new Map<number, { row: ChunkRow; score: number }>();
+    keywordRows.forEach((row, rank) => {
+      const id = Number(row.id);
+      const current = fused.get(id) ?? { row, score: 0 };
+      current.score += 1 / (60 + rank + 1);
+      fused.set(id, current);
+    });
+    vectorHits.forEach(({ row }, rank) => {
+      const id = Number(row.id);
+      const current = fused.get(id) ?? { row, score: 0 };
+      current.score += 1 / (60 + rank + 1);
+      fused.set(id, current);
+    });
+
+    const scored = [...fused.entries()].map(([id, { row, score }]) => {
+      const status = String(row.status ?? "active").trim() || "active";
+      const normalizedStatus = status.toLowerCase();
+      const penalty =
+        normalizedStatus === "superseded" || normalizedStatus === "deprecated" ? 0.35 : 1;
+      const result: SearchResult = {
+        rel: row.rel ?? "",
+        title: row.title ?? "",
+        heading: row.heading ?? "",
+        text: row.text ?? "",
+        score: score * penalty,
+        status,
+        supersededBy: row.superseded_by ?? "",
+      };
+      return { id, result };
+    });
+    scored.sort((a, b) => b.result.score - a.result.score || a.id - b.id);
+    const results = scored.map((entry) => entry.result);
+
+    const weak = keywordHits === 0 && vectorHits.length === 0;
+    const response: SearchResponse = {
+      mode,
+      keywordHits,
+      bestSimilarity,
+      weak,
+      results: results.slice(0, k),
+    };
+    if (vectorError !== undefined) response.vectorError = vectorError;
+    if (modelMismatch) response.modelMismatch = true;
+    return response;
+  } finally {
+    db.close();
+  }
+}
