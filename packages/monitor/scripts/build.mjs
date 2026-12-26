@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { createRequire } from "node:module";
 import * as esbuild from "esbuild";
 
 const PKG_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -169,11 +170,8 @@ await esbuild.build({
   target: ["node22"],
   external: ["node:*", "@vault-mem/core", "@modelcontextprotocol/sdk", "zod"],
 });
-execFileSync(
-  process.platform === "win32" ? "npx.cmd" : "npx",
-  ["tsc", "--emitDeclarationOnly", "--declaration", "--outDir", DIST],
-  { cwd: PKG_ROOT, stdio: "inherit" },
-);
+const tscBin = createRequire(import.meta.url).resolve("typescript/bin/tsc");
+execFileSync(process.execPath, [tscBin, "-p", "tsconfig.json"], { cwd: PKG_ROOT, stdio: "inherit" });
 
 console.log(
   `Built @vault-mem/monitor:\n` +

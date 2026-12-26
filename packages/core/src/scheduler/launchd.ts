@@ -87,7 +87,7 @@ ${programArgs}
     validateScheduleLabel(label);
     const res = await run("launchctl", ["print", `gui/${this.uid}/${label}`]);
     const text = `${res.stdout}\n${res.stderr}`;
-    if (!res.ok && !text.includes(label)) {
+    if (!res.ok) {
       return {
         platform: process.platform,
         backend: this.backend,

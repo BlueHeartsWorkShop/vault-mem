@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { fileURLToPath } from "node:url";
 import { initVault } from "@vault-mem/core";
 import {
   formatMarkdownSummary,
@@ -30,7 +31,7 @@ describe("@vault-mem/monitor", () => {
       expect(koMd).toContain("Vault Mem 모니터");
 
       const htmlPath = path.resolve(
-        path.dirname(new URL(import.meta.url).pathname),
+        path.dirname(fileURLToPath(new URL(import.meta.url))),
         "../dist/dashboard.html",
       );
       expect(fs.existsSync(htmlPath)).toBe(true);

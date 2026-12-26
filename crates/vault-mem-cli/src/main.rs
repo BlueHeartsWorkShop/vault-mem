@@ -53,12 +53,15 @@ fn resolve_config_path() -> PathBuf {
     home_dir().join(".config/vault-mem/config.json")
 }
 
-fn read_config() -> Value {
+fn read_config() -> Result<Value, String> {
     let cfg_path = resolve_config_path();
-    std::fs::read_to_string(cfg_path)
-        .ok()
-        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
-        .unwrap_or_else(|| json!({}))
+    let contents = match std::fs::read_to_string(&cfg_path) {
+        Ok(contents) => contents,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(json!({})),
+        Err(err) => return Err(format!("Failed to read config {}: {err}", cfg_path.display())),
+    };
+    serde_json::from_str(&contents)
+        .map_err(|err| format!("Failed to parse config {}: {err}", cfg_path.display()))
 }
 
 fn resolve_vault(cfg: &Value) -> PathBuf {
@@ -156,7 +159,8 @@ fn word_re() -> &'static Regex {
 
 fn tokenize(text: &str) -> String {
     let mut out = Vec::new();
-    let lower = text.to_lowercase();
+    let normalized: String = text.nfc().collect();
+    let lower = normalized.to_lowercase();
     for m in word_re().find_iter(&lower) {
         let mut runs: Vec<(u8, String)> = Vec::new();
         for c in m.as_str().chars() {
@@ -261,9 +265,49 @@ fn embed_text(ollama: bool, url: &str, model: &str, api_key: Option<&str>, input
 }
 
 fn open_db(vault: &Path) -> Result<Connection, String> {
-    let path = vault.join(".vault-mem/search.db");
-    if !path.exists() {
-        return Err("No search index yet. Run `vault-mem index` first.".into());
+    let vault_meta = std::fs::symlink_metadata(vault)
+        .map_err(|e| format!("Cannot inspect vault {}: {e}", vault.display()))?;
+    if vault_meta.file_type().is_symlink() {
+        return Err(format!("Vault path is a symlink: {}", vault.display()));
+    }
+    let canonical_vault = vault.canonicalize()
+        .map_err(|e| format!("Cannot resolve vault {}: {e}", vault.display()))?;
+    if !canonical_vault.is_dir() {
+        return Err(format!("Vault path is not a directory: {}", vault.display()));
+    }
+
+    let data_dir = vault.join(".vault-mem");
+    let dir_meta = std::fs::symlink_metadata(&data_dir)
+        .map_err(|e| format!("Cannot inspect vault data directory {}: {e}", data_dir.display()))?;
+    if dir_meta.file_type().is_symlink() {
+        return Err(format!("Vault data directory is a symlink: {}", data_dir.display()));
+    }
+    let canonical_dir = data_dir.canonicalize()
+        .map_err(|e| format!("Cannot resolve vault data directory {}: {e}", data_dir.display()))?;
+    if !canonical_dir.starts_with(&canonical_vault) || !canonical_dir.is_dir() {
+        return Err(format!("Vault data directory escapes vault: {}", data_dir.display()));
+    }
+
+    let path = data_dir.join("search.db");
+    let candidates = [path.clone(), data_dir.join("search.db-wal"), data_dir.join("search.db-shm")];
+    for (index, candidate) in candidates.iter().enumerate() {
+        match std::fs::symlink_metadata(candidate) {
+            Ok(meta) => {
+                if meta.file_type().is_symlink() {
+                    return Err(format!("Database path is a symlink: {}", candidate.display()));
+                }
+                let canonical = candidate.canonicalize()
+                    .map_err(|e| format!("Cannot resolve database path {}: {e}", candidate.display()))?;
+                if !canonical.starts_with(&canonical_vault) {
+                    return Err(format!("Database path escapes vault: {}", candidate.display()));
+                }
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound && index > 0 => {}
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                return Err("No search index yet. Run `vault-mem index` first.".into());
+            }
+            Err(err) => return Err(format!("Cannot inspect database path {}: {err}", candidate.display())),
+        }
     }
     let db = Connection::open(&path).map_err(|e| e.to_string())?;
     db.busy_timeout(Duration::from_secs(5)).map_err(|e| e.to_string())?;
@@ -546,6 +590,23 @@ fn handle_mcp(vault: &Path, cfg: &Value) {
     }
 }
 
+fn handle_mcp_config_error(err: &str) {
+    let stdin = io::stdin();
+    let mut stdout = io::stdout();
+    for line in stdin.lock().lines().map_while(Result::ok) {
+        let req = serde_json::from_str::<Value>(&line).unwrap_or(Value::Null);
+        if let Some(id) = req.get("id") {
+            let resp = json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "error": { "code": -32603, "message": err }
+            });
+            let _ = writeln!(stdout, "{resp}");
+            let _ = stdout.flush();
+        }
+    }
+}
+
 fn context_snippet(vault: &Path) -> String {
     const LIMIT: usize = 32 * 1024;
     const SEPARATOR: &str = "\n\n---\n\n";
@@ -588,7 +649,18 @@ fn context_snippet(vault: &Path) -> String {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let cfg = read_config();
+    let cfg = match read_config() {
+        Ok(cfg) => cfg,
+        Err(err) => {
+            if matches!(args.first().map(String::as_str), None | Some("mcp")) {
+                handle_mcp_config_error(&err);
+            } else {
+                eprintln!("{err}");
+                std::process::exit(1);
+            }
+            return;
+        }
+    };
     let vault = resolve_vault(&cfg);
 
     match args.first().map(String::as_str) {
@@ -668,6 +740,13 @@ mod tests {
         assert!(toks.contains("k빌드"));
         assert!(toks.contains("b빌드"));
         assert!(toks.contains("c設定"));
+    }
+
+    #[test]
+    fn test_tokenize_nfd_hangul_matches_nfc() {
+        let nfc = "한글검색";
+        let nfd: String = nfc.nfd().collect();
+        assert_eq!(tokenize(&nfd), tokenize(nfc));
     }
 
     #[test]

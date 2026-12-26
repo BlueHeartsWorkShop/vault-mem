@@ -38,13 +38,13 @@ export class SystemdScheduler implements SchedulerAdapter {
     const dir = unitDir();
     fs.mkdirSync(dir, { recursive: true });
     const execStart = argv
-      .map((arg) => `"${arg.replace(/["\\]/g, "\\$&").replace(/%/g, "%%")}"`)
+      .map((arg) => `"${arg.replace(/["\\]/g, "\\$&").replace(/%/g, "%%").replace(/\$/g, "$$$$")}"`)
       .join(" ");
     const minutes = Math.max(1, Math.round(options.intervalSeconds / 60));
 
     fs.writeFileSync(
       path.join(dir, `${unit}.service`),
-      `[Unit]\nDescription=vault-mem scheduled tick\n\n[Service]\nType=oneshot\nExecStart=:${execStart}\n`,
+      `[Unit]\nDescription=vault-mem scheduled tick\n\n[Service]\nType=oneshot\nExecStart=${execStart}\n`,
       "utf8",
     );
     fs.writeFileSync(

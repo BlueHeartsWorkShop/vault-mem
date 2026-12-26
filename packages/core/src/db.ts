@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expandTilde, getMetaDir } from "./config.js";
+import { assertInsideVault } from "./vault.js";
 
 export const SCHEMA_VERSION = 1;
 
@@ -64,10 +65,20 @@ function migrate(db: DatabaseSync): void {
 }
 
 export function openSearchDb(vault: string): DatabaseSync {
-  const metaDir = getMetaDir(expandTilde(vault));
+  const vaultPath = path.resolve(expandTilde(vault));
+  const rawMetaDir = path.join(vaultPath, ".vault-mem");
+  const metaDir = assertInsideVault(vaultPath, rawMetaDir);
   fs.mkdirSync(metaDir, { recursive: true });
-  const dbPath = path.join(metaDir, "search.db");
-  const db = new DatabaseSync(dbPath);
+  const rawDbPath = path.join(rawMetaDir, "search.db");
+  // Also validate sidecar files (including dangling symlinks) if present
+  for (const suffix of ["-wal", "-shm"]) {
+    const rawSidecar = rawDbPath + suffix;
+    if (fs.lstatSync(rawSidecar, { throwIfNoEntry: false })) {
+      assertInsideVault(vaultPath, rawSidecar);
+    }
+  }
+  const dbPathValidated = assertInsideVault(vaultPath, rawDbPath);
+  const db = new DatabaseSync(dbPathValidated);
   db.exec("PRAGMA journal_mode = WAL;");
   db.exec("PRAGMA busy_timeout = 5000;");
   migrate(db);

@@ -41,7 +41,8 @@ export class AntigravityIngestor implements Ingestor {
     const turns: IngestedTurn[] = [];
     for (const filePath of this.discover()) {
       if (turns.length >= limit) break;
-      const convId = path.basename(path.resolve(filePath, "../../..")) || "session";
+      const relPath = path.relative(this.rootDir, filePath);
+      const convId = relPath.replace(/\.jsonl$/, "") || "session";
       let raw = "";
       try {
         raw = fs.readFileSync(filePath, "utf8");

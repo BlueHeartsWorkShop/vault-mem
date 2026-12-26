@@ -201,9 +201,11 @@ export function saveConfig(cfg: VaultMemConfig, configPath?: string): string {
     throw new Error(`Config target is a symbolic link: ${target}`);
   }
   const { O_WRONLY, O_CREAT, O_NOFOLLOW } = fs.constants;
-  const fd = fs.openSync(target, O_WRONLY | O_CREAT | O_NOFOLLOW, 0o600);
+  const fd = fs.openSync(target, O_WRONLY | O_CREAT | (O_NOFOLLOW ?? 0), 0o600);
   try {
-    fs.fchmodSync(fd, 0o600);
+    try {
+      fs.fchmodSync(fd, 0o600);
+    } catch {}
     fs.ftruncateSync(fd, 0);
     fs.writeFileSync(fd, `${JSON.stringify(parsed, null, 2)}\n`, "utf8");
   } finally {

@@ -3,6 +3,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { fileURLToPath } from "node:url";
 import { initVault } from "@vault-mem/core";
 import { startMonitorWebServer } from "../src/index.js";
 import { resolveAgentConfigPath, setupAgent } from "../../cli/src/setup.js";
@@ -30,7 +31,7 @@ describe("redteam - monitor web server", () => {
     try {
       initVault(dir, { locale: "en", initGit: false });
       const htmlPath = path.resolve(
-        path.dirname(new URL(import.meta.url).pathname),
+        path.dirname(fileURLToPath(new URL(import.meta.url))),
         "../dist/dashboard.html",
       );
       const { server, url } = await startMonitorWebServer({
@@ -64,7 +65,7 @@ describe("redteam - monitor web server", () => {
       const { server, url } = await startMonitorWebServer({
         port: 0,
         htmlPath: path.resolve(
-          path.dirname(new URL(import.meta.url).pathname),
+          path.dirname(fileURLToPath(new URL(import.meta.url))),
           "../dist/dashboard.html",
         ),
         configOverrides: { vault: dir },
@@ -89,7 +90,7 @@ describe("redteam - monitor web server", () => {
 describe("redteam - built artifacts", () => {
   it("dashboard.html bundles MCP App bridge tools", () => {
     const htmlPath = path.resolve(
-      path.dirname(new URL(import.meta.url).pathname),
+      path.dirname(fileURLToPath(new URL(import.meta.url))),
       "../dist/dashboard.html",
     );
     const html = fs.readFileSync(htmlPath, "utf8");

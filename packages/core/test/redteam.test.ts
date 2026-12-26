@@ -47,6 +47,7 @@ describe("redteam - config", () => {
   });
 
   it("sets 0o600 permissions on saveConfig (POSIX)", () => {
+    if (process.platform === "win32") return;
     const dir = makeTmp();
     const cfgPath = path.join(dir, "config.json");
     const base = loadConfig({ configPath: cfgPath });

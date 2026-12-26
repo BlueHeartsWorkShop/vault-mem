@@ -23,7 +23,8 @@ function isAllowedOrigin(origin: string | undefined, hostHeader: string | undefi
     const isLoopback =
       parsed.hostname === "127.0.0.1" ||
       parsed.hostname === "localhost" ||
-      parsed.hostname === "::1";
+      parsed.hostname === "::1" ||
+      parsed.hostname === "[::1]";
     if (!isLoopback) return false;
     if (hostHeader && parsed.host !== hostHeader) {
       return false;
@@ -106,16 +107,22 @@ export function createMonitorWebServer(options: WebServerOptions = {}): http.Ser
     htmlFile = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "dashboard.html");
   }
   // 4. Fallback: next to monitor/dist/dashboard.html when bundled into cli.mjs
-  if (!htmlFile) {
+  if (!fs.existsSync(htmlFile)) {
     htmlFile = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../monitor/dist/dashboard.html");
   }
   const resolvedHtmlFile = htmlFile ?? defaultHtml;
 
   return http.createServer(async (req, res) => {
-    const url = new URL(req.url || "/", `http://${req.headers.host || "127.0.0.1"}`);
-    // --- DNS Rebinding Protection: ALWAYS validate Host header ---
+    // --- DNS Rebinding Protection: validate Host header FIRST ---
     if (!isAllowedHost(req.headers.host)) {
       sendJson(res, 403, { ok: false, error: "Forbidden host" });
+      return;
+    }
+    let url;
+    try {
+      url = new URL(req.url || "/", "http://127.0.0.1");
+    } catch {
+      sendJson(res, 400, { ok: false, error: "Invalid URL" });
       return;
     }
     const origin = req.headers.origin;
@@ -133,7 +140,13 @@ export function createMonitorWebServer(options: WebServerOptions = {}): http.Ser
         sendJson(res, 404, { ok: false, error: "dashboard.html not built" });
         return;
       }
-      const html = fs.readFileSync(htmlFileToUse, "utf8");
+      let html;
+      try {
+        html = fs.readFileSync(htmlFileToUse, "utf8");
+      } catch {
+        sendJson(res, 500, { ok: false, error: "Failed to read dashboard.html" });
+        return;
+      }
       res.writeHead(200, {
         "content-type": "text/html; charset=utf-8",
         "x-content-type-options": "nosniff",
@@ -200,6 +213,10 @@ export async function startMonitorWebServer(
   options: WebServerOptions = {},
 ): Promise<{ server: http.Server; url: string; port: number }> {
   const host = options.host ?? "127.0.0.1";
+  const allowedHosts = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
+  if (!allowedHosts.has(host)) {
+    throw new Error(`Monitor host must be loopback: ${host}. Allowed: 127.0.0.1, localhost, ::1, [::1]`);
+  }
   const port = options.port ?? 4173;
   const server = createMonitorWebServer(options);
   await new Promise<void>((resolve, reject) => {

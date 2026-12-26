@@ -4,7 +4,7 @@ import path from "node:path";
 import type { VaultMemConfig } from "../config.js";
 import { createEmbedProvider, type EmbedProvider } from "../providers/index.js";
 import { buildIndex, type BuildIndexResult } from "../search.js";
-import { redact } from "../redact.js";
+import { redact, isIgnored, loadIgnorePatterns } from "../redact.js";
 import { assertInsideVault } from "../vault.js";
 import { recordEvent } from "./events.js";
 import { collectPendingTurns } from "./promote.js";
@@ -16,19 +16,44 @@ export function gitCommit(
   if (!fs.existsSync(path.join(cfg.vault, ".git"))) {
     return { committed: false, pushed: false };
   }
+  const ignorePatterns = loadIgnorePatterns(cfg.vault);
   let committed = false;
   try {
-    execFileSync("git", ["-C", cfg.vault, "add", "-A"], { stdio: "ignore" });
-    const status = execFileSync(
+    // Stage only non-ignored vault files, respecting .vaultmemignore
+    const rawStatus = execFileSync(
       "git",
-      ["-C", cfg.vault, "status", "--porcelain"],
+      ["-C", cfg.vault, "status", "--porcelain", "-z", "-uall"],
       { encoding: "utf8" },
-    ).trim();
-    if (status) {
-      execFileSync("git", ["-C", cfg.vault, "commit", "-q", "-m", message], {
-        stdio: "ignore",
-      });
-      committed = true;
+    );
+    const entries = rawStatus.split("\0").filter(Boolean);
+    const toStage: string[] = [];
+    for (let i = 0; i < entries.length; i++) {
+      const entry = entries[i];
+      if (entry.length < 4) continue;
+      const xy = entry.slice(0, 2);
+      const filePath = entry.slice(3);
+      if (xy.includes("R") || xy.includes("C")) {
+        // Rename/copy in -z format is followed by the original path entry
+        i++;
+      }
+      const rel = filePath.split(path.sep).join("/");
+      if (!isIgnored(rel, ignorePatterns)) {
+        toStage.push(filePath);
+      }
+    }
+    if (toStage.length > 0) {
+      execFileSync("git", ["-C", cfg.vault, "add", "--", ...toStage], { stdio: "ignore" });
+      const staged = execFileSync(
+        "git",
+        ["-C", cfg.vault, "diff", "--cached", "--name-only"],
+        { encoding: "utf8" },
+      ).trim();
+      if (staged) {
+        execFileSync("git", ["-C", cfg.vault, "commit", "-q", "-m", message], {
+          stdio: "ignore",
+        });
+        committed = true;
+      }
     }
     let pushed = false;
     if (cfg.pipeline.gitAutoPush) {

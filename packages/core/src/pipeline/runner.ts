@@ -63,6 +63,7 @@ export async function runNightly(cfg: VaultMemConfig): Promise<{ ok: boolean; me
       job: "nightly",
       message,
     });
+    markScheduleRun(cfg.vault, "nightly", false, message);
     return { ok: false, message };
   } finally {
     lock.release();
@@ -94,6 +95,7 @@ export async function runWeekly(cfg: VaultMemConfig): Promise<{ ok: boolean; mes
       job: "weekly",
       message,
     });
+    markScheduleRun(cfg.vault, "weekly", false, message);
     return { ok: false, message };
   } finally {
     lock.release();

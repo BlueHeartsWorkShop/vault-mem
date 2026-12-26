@@ -237,6 +237,13 @@ export async function runMonitorAction(
 
   if (action === "sync" || action === "index") {
     const res = await sync(cfg);
+    if (res.git.error) {
+      return {
+        ok: false,
+        action,
+        message: res.git.error,
+      };
+    }
     return {
       ok: true,
       action,

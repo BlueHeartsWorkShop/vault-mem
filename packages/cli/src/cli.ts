@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import {
+  acquireJobLock,
   assertInsideVault,
   compile,
   createEmbedProvider,
@@ -72,25 +73,38 @@ Usage:
 `);
 }
 
-const { positional, flags } = parseFlags(process.argv.slice(2));
-const cmd = positional[0] ?? "help";
-const configPath = typeof flags.config === "string" ? flags.config : undefined;
-const vaultFlag = typeof flags.vault === "string" ? flags.vault : undefined;
+async function main(): Promise<void> {
+  const { positional, flags } = parseFlags(process.argv.slice(2));
+  const cmd = positional[0] ?? "help";
 
-const configOverrides = {
-  ...(configPath ? { configPath } : {}),
-  ...(vaultFlag ? { vault: vaultFlag } : {}),
-};
-const resolvedCfg = loadConfig(configOverrides, { includeEnvApiKeys: cmd !== "init" });
-const vaultPath = resolvedCfg.vault;
-
-switch (cmd) {
-  case "help":
-  case "--help":
-  case "-h":
+  // Handle help and setup BEFORE loading config (allows malformed config.json)
+  if (cmd === "help" || cmd === "--help" || cmd === "-h") {
     printHelp();
-    break;
+    return;
+  }
 
+  if (cmd === "setup") {
+    const target = typeof flags.setup === "string" ? flags.setup : positional[1] as SetupTarget | undefined;
+    if (!target || !["claude", "antigravity", "cursor"].includes(target)) {
+      console.error("Usage: vault-mem setup <claude|antigravity|cursor> [--dry-run]");
+      process.exit(1);
+    }
+    const res = setupAgent(target as SetupTarget, { dryRun: flags["dry-run"] === true });
+    console.log(JSON.stringify(res, null, 2));
+    return;
+  }
+
+  const configPath = typeof flags.config === "string" ? flags.config : undefined;
+  const vaultFlag = typeof flags.vault === "string" ? flags.vault : undefined;
+
+  const configOverrides = {
+    ...(configPath ? { configPath } : {}),
+    ...(vaultFlag ? { vault: vaultFlag } : {}),
+  };
+  const resolvedCfg = loadConfig(configOverrides, { includeEnvApiKeys: cmd !== "init" });
+  const vaultPath = resolvedCfg.vault;
+
+  switch (cmd) {
   case "init": {
     const locale = (flags.locale === "ko" ? "ko" : flags.locale === "en" ? "en" : resolvedCfg.locale) as Locale;
     const res = initVault(vaultPath, { locale, initGit: flags["no-git"] !== true });
@@ -145,14 +159,32 @@ switch (cmd) {
   }
 
   case "promote": {
-    const res = await promote(resolvedCfg, { dryRun: flags["dry-run"] === true });
-    console.log(`promote: ${res.processed} turns -> ${res.written.length} files`);
+    const lock = acquireJobLock(vaultPath, "promote");
+    if (!lock) {
+      console.log("Another vault-mem job is already running.");
+      break;
+    }
+    try {
+      const res = await promote(resolvedCfg, { dryRun: flags["dry-run"] === true });
+      console.log(`promote: ${res.processed} turns -> ${res.written.length} files`);
+    } finally {
+      lock.release();
+    }
     break;
   }
 
   case "compile": {
-    const res = await compile(resolvedCfg, { dryRun: flags["dry-run"] === true });
-    console.log(`compile: ${res.compiled.length} sources -> ${res.pagesWritten.length} pages`);
+    const lock = acquireJobLock(vaultPath, "compile");
+    if (!lock) {
+      console.log("Another vault-mem job is already running.");
+      break;
+    }
+    try {
+      const res = await compile(resolvedCfg, { dryRun: flags["dry-run"] === true });
+      console.log(`compile: ${res.compiled.length} sources -> ${res.pagesWritten.length} pages`);
+    } finally {
+      lock.release();
+    }
     break;
   }
 
@@ -235,7 +267,7 @@ switch (cmd) {
       console.error("Usage: vault-mem setup <claude|antigravity|cursor> [--dry-run]");
       process.exit(1);
     }
-    const res = setupAgent(target, { dryRun: flags["dry-run"] === true });
+    const res = setupAgent(target as SetupTarget, { dryRun: flags["dry-run"] === true });
     console.log(JSON.stringify(res, null, 2));
     break;
   }
@@ -280,4 +312,7 @@ switch (cmd) {
     console.error(`Unknown command: ${cmd}`);
     printHelp();
     process.exit(1);
+  }
 }
+
+await main();

@@ -23,10 +23,22 @@ jobs:
         with:
           targets: ${{ matrix.target }}
       - run: cargo build --release --manifest-path crates/vault-mem-cli/Cargo.toml --target ${{ matrix.target }}
+      - name: Package binary (Unix)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          cd crates/vault-mem-cli/target/${{ matrix.target }}/release
+          tar -czf vault-mem-mcp-${{ matrix.target }}.tar.gz vault-mem-mcp
+      - name: Package binary (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          cd crates/vault-mem-cli/target/${{ matrix.target }}/release
+          Compress-Archive -Path vault-mem-mcp.exe -DestinationPath vault-mem-mcp-${{ matrix.target }}.zip
       - uses: actions/upload-artifact@v4
         with:
           name: vault-mem-mcp-${{ matrix.target }}
-          path: crates/vault-mem-cli/target/${{ matrix.target }}/release/vault-mem-mcp*
+          path: crates/vault-mem-cli/target/${{ matrix.target }}/release/vault-mem-mcp-${{ matrix.target }}.${{ runner.os == 'Windows' && 'zip' || 'tar.gz' }}
 
   github-release:
     needs: [build-rust]
@@ -43,21 +55,18 @@ jobs:
           tag_name: ${{ github.ref_name }}
           name: "vault-mem ${{ github.ref_name }}"
           files: |
-            artifacts/vault-mem-mcp-x86_64-unknown-linux-gnu/vault-mem-mcp
-            artifacts/vault-mem-mcp-aarch64-apple-darwin/vault-mem-mcp
-            artifacts/vault-mem-mcp-x86_64-pc-windows-msvc/vault-mem-mcp.exe
+            artifacts/vault-mem-mcp-x86_64-unknown-linux-gnu/vault-mem-mcp-x86_64-unknown-linux-gnu.tar.gz
+            artifacts/vault-mem-mcp-aarch64-apple-darwin/vault-mem-mcp-aarch64-apple-darwin.tar.gz
+            artifacts/vault-mem-mcp-x86_64-pc-windows-msvc/vault-mem-mcp-x86_64-pc-windows-msvc.zip
           draft: false
           prerelease: false
 
   publish-npm:
     needs: [build-rust]
     runs-on: ubuntu-latest
-    env:
-      NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-    if: ${{ env.NODE_AUTH_TOKEN != '' }}
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v2
+      - uses: pnpm/action-setup@v4
         with:
           version: 10
       - uses: actions/setup-node@v4
@@ -67,11 +76,18 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
       - run: pnpm test
-      - run: pnpm --access public publish --no-git-checks
+      - run: pnpm -r publish --access public --no-git-checks
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        if: ${{ env.NODE_AUTH_TOKEN != '' }}
 
   publish-crates:
     needs: [build-rust]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: cargo publish --manifest-path crates/vault-mem-cli/Cargo.toml --token ${{ secrets.CARGO_REGISTRY_TOKEN }}
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo publish --manifest-path crates/vault-mem-cli/Cargo.toml
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        if: ${{ env.CARGO_REGISTRY_TOKEN != '' }}
