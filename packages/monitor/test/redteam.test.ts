@@ -85,6 +85,35 @@ describe("redteam - monitor web server", () => {
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it("requires the configured token for API requests", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vm-rt-mon-"));
+    try {
+      initVault(dir, { locale: "en", initGit: false });
+      const { server, url } = await startMonitorWebServer({
+        port: 0,
+        token: "test-secret",
+        configOverrides: { vault: dir },
+      });
+      try {
+        const unauthorized = await fetch(`${url}/api/status`);
+        expect(unauthorized.status).toBe(401);
+        expect(await unauthorized.json()).toEqual({ ok: false, error: "Unauthorized" });
+        const authorized = await fetch(`${url}/api/status`, {
+          headers: { Authorization: "Bearer test-secret" },
+        });
+        expect(authorized.status).toBe(200);
+        const viaHeader = await fetch(`${url}/api/status`, {
+          headers: { "x-vault-mem-token": "test-secret" },
+        });
+        expect(viaHeader.status).toBe(200);
+      } finally {
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+      }
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("redteam - built artifacts", () => {

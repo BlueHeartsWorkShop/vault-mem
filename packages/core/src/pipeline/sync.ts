@@ -45,11 +45,11 @@ export function gitCommit(
       execFileSync("git", ["-C", cfg.vault, "add", "--", ...toStage], { stdio: "ignore" });
       const staged = execFileSync(
         "git",
-        ["-C", cfg.vault, "diff", "--cached", "--name-only"],
+        ["-C", cfg.vault, "diff", "--cached", "--name-only", "--", ...toStage],
         { encoding: "utf8" },
       ).trim();
       if (staged) {
-        execFileSync("git", ["-C", cfg.vault, "commit", "-q", "-m", message], {
+        execFileSync("git", ["-C", cfg.vault, "commit", "-q", "-m", message, "--", ...toStage], {
           stdio: "ignore",
         });
         committed = true;

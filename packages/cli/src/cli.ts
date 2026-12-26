@@ -161,7 +161,8 @@ async function main(): Promise<void> {
   case "promote": {
     const lock = acquireJobLock(vaultPath, "promote");
     if (!lock) {
-      console.log("Another vault-mem job is already running.");
+      console.error("Another vault-mem job is already running.");
+      process.exitCode = 1;
       break;
     }
     try {
@@ -176,7 +177,8 @@ async function main(): Promise<void> {
   case "compile": {
     const lock = acquireJobLock(vaultPath, "compile");
     if (!lock) {
-      console.log("Another vault-mem job is already running.");
+      console.error("Another vault-mem job is already running.");
+      process.exitCode = 1;
       break;
     }
     try {

@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import http from "node:http";
+import crypto from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { VaultMemConfig } from "@vault-mem/core";
@@ -14,6 +15,7 @@ export interface WebServerOptions {
   host?: string;
   configOverrides?: Partial<VaultMemConfig> & { configPath?: string };
   htmlPath?: string;
+  token?: string;
 }
 
 function isAllowedOrigin(origin: string | undefined, hostHeader: string | undefined): boolean {
@@ -88,6 +90,7 @@ function sendJson(res: http.ServerResponse, code: number, data: unknown): void {
 }
 
 export function createMonitorWebServer(options: WebServerOptions = {}): http.Server {
+  const token = options.token ?? (process.env.VAULT_MEM_MONITOR_TOKEN?.trim() || undefined);
   const defaultHtml = path.resolve(
     path.dirname(fileURLToPath(import.meta.url)),
     "dashboard.html",
@@ -130,6 +133,19 @@ export function createMonitorWebServer(options: WebServerOptions = {}): http.Ser
     if (origin) {
       if (!isAllowedOrigin(origin, req.headers.host)) {
         sendJson(res, 403, { ok: false, error: "Forbidden origin" });
+        return;
+      }
+    }
+
+    if (token && url.pathname.startsWith("/api/")) {
+      const authorization = req.headers.authorization;
+      const bearer = authorization?.startsWith("Bearer ") ? authorization.slice(7) : undefined;
+      const supplied = bearer ?? req.headers["x-vault-mem-token"];
+      const suppliedToken = Array.isArray(supplied) ? supplied[0] : supplied;
+      const expected = Buffer.from(token);
+      const actual = Buffer.from(suppliedToken ?? "");
+      if (expected.length !== actual.length || !crypto.timingSafeEqual(expected, actual)) {
+        sendJson(res, 401, { ok: false, error: "Unauthorized" });
         return;
       }
     }
@@ -218,14 +234,16 @@ export async function startMonitorWebServer(
     throw new Error(`Monitor host must be loopback: ${host}. Allowed: 127.0.0.1, localhost, ::1, [::1]`);
   }
   const port = options.port ?? 4173;
+  const listenHost = host === "[::1]" ? "::1" : host;
   const server = createMonitorWebServer(options);
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
-    server.listen(port, host, () => resolve());
+    server.listen(port, listenHost, () => resolve());
   });
   const addr = server.address();
   const actualPort = typeof addr === "object" && addr ? addr.port : port;
-  return { server, url: `http://${host}:${actualPort}`, port: actualPort };
+  const urlHost = listenHost === "::1" ? "[::1]" : listenHost;
+  return { server, url: `http://${urlHost}:${actualPort}`, port: actualPort };
 }
 
 const invokedScript = process.argv[1] ? path.basename(process.argv[1]) : "";

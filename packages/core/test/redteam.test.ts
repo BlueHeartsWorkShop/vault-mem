@@ -2,10 +2,13 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { LaunchdScheduler, SystemdScheduler } from "../src/scheduler/index.js";
+import { LaunchdScheduler, SystemdScheduler, TaskSchedulerAdapter } from "../src/scheduler/index.js";
 import { loadConfig, saveConfig } from "../src/config.js";
 import { redact } from "../src/redact.js";
 import { assertInsideVault } from "../src/vault.js";
+import { compile } from "../src/pipeline/compile.js";
+import { promote } from "../src/pipeline/promote.js";
+import type { LlmProvider } from "../src/providers/index.js";
 
 const tmpDirs: string[] = [];
 function makeTmp(): string {
@@ -145,6 +148,50 @@ describe("redteam - scheduler", () => {
         }),
       ).rejects.toThrow("Invalid scheduler label");
     });
+  });
+
+  describe("TaskSchedulerAdapter", () => {
+    it("rejects invalid labels and command or argument newlines", async () => {
+      const scheduler = new TaskSchedulerAdapter();
+      await expect(scheduler.install({ label: "bad/name", intervalSeconds: 60, command: "echo", args: [] })).rejects.toThrow("Invalid scheduler label");
+      await expect(scheduler.uninstall("bad/name")).rejects.toThrow("Invalid scheduler label");
+      await expect(scheduler.status("bad/name")).rejects.toThrow("Invalid scheduler label");
+      await expect(scheduler.install({ label: "valid-label", intervalSeconds: 60, command: "echo\nno", args: [] })).rejects.toThrow("single-line");
+      await expect(scheduler.install({ label: "valid-label", intervalSeconds: 60, command: "echo", args: ["no\r"] })).rejects.toThrow("single-line");
+    });
+  });
+});
+
+describe("redteam - pipeline file preservation", () => {
+  it("promote chooses a unique session filename", async () => {
+    const dir = makeTmp();
+    const cfg = loadConfig({ configPath: path.join(dir, "config.json") });
+    cfg.vault = path.join(dir, "vault");
+    fs.mkdirSync(path.join(cfg.vault, "raw", "sessions"), { recursive: true });
+    const day = new Date().toLocaleDateString("sv-SE");
+    fs.writeFileSync(path.join(cfg.vault, "raw", "sessions", `${day}-demo-notes.md`), "existing\n");
+    const llm = { chatJson: async () => ({ title: "Notes", notes: ["A durable note"] }) } as unknown as LlmProvider;
+    const result = await promote(cfg, {
+      llm,
+      turns: [{ id: "turn-1", project: "demo", timestamp: new Date().toISOString(), source: "test", userText: "details", assistantText: "" }],
+    });
+    expect(result.written).toEqual([`raw/sessions/${day}-demo-notes-2.md`]);
+    expect(fs.readFileSync(path.join(cfg.vault, result.written[0]), "utf8")).toContain("A durable note");
+  });
+
+  it("compile preserves superseded pages", async () => {
+    const dir = makeTmp();
+    const cfg = loadConfig({ configPath: path.join(dir, "config.json") });
+    cfg.vault = path.join(dir, "vault");
+    fs.mkdirSync(path.join(cfg.vault, "raw"), { recursive: true });
+    fs.mkdirSync(path.join(cfg.vault, "wiki", "concepts"), { recursive: true });
+    fs.writeFileSync(path.join(cfg.vault, "raw", "source.md"), "---\ntitle: Source\n---\nNew source notes\n");
+    const target = path.join(cfg.vault, "wiki", "concepts", "existing.md");
+    const prior = "---\ntitle: Existing\nstatus: superseded\n---\nKeep this page\n";
+    fs.writeFileSync(target, prior);
+    const llm = { chatJson: async () => ({ pages: [{ category: "concepts", title: "Existing", markdown: "Replacement content" }] }) } as unknown as LlmProvider;
+    await compile(cfg, { llm });
+    expect(fs.readFileSync(target, "utf8")).toBe(prior);
   });
 });
 

@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { validateScheduleLabel } from "./types.js";
 import type {
   ScheduleInstallOptions,
   SchedulerAdapter,
@@ -21,6 +22,10 @@ export class TaskSchedulerAdapter implements SchedulerAdapter {
   readonly backend = "task-scheduler" as const;
 
   async install(options: ScheduleInstallOptions): Promise<{ ok: boolean; message: string }> {
+    validateScheduleLabel(options.label);
+    if ([options.command, ...options.args].some((value) => /[\r\n]/.test(value))) {
+      throw new Error("Scheduler command and args must be single-line strings");
+    }
     const minutes = Math.max(1, Math.round(options.intervalSeconds / 60));
     const tr = [options.command, ...options.args]
       .map((a) => `"${a.replace(/"/g, '\\"')}"`)
@@ -46,6 +51,7 @@ export class TaskSchedulerAdapter implements SchedulerAdapter {
   }
 
   async uninstall(label: string): Promise<{ ok: boolean; message: string }> {
+    validateScheduleLabel(label);
     const res = await run("schtasks", ["/Delete", "/F", "/TN", label]);
     return {
       ok: res.ok,
@@ -56,6 +62,7 @@ export class TaskSchedulerAdapter implements SchedulerAdapter {
   }
 
   async status(label: string): Promise<SchedulerStatus> {
+    validateScheduleLabel(label);
     const res = await run("schtasks", ["/Query", "/TN", label, "/FO", "LIST"]);
     if (!res.ok) {
       return {

@@ -139,8 +139,14 @@ export async function promote(
 
     const day = new Date().toLocaleDateString("sv-SE");
     const slug = slugify(`${cleanProject}-${redact(result.title || "session-notes")}`);
-    const rel = `raw/sessions/${day}-${slug}.md`;
-    const abs = assertInsideVault(cfg.vault, path.join(cfg.vault, rel));
+    let suffix = 1;
+    let rel = `raw/sessions/${day}-${slug}.md`;
+    let abs = assertInsideVault(cfg.vault, path.join(cfg.vault, rel));
+    while (fs.existsSync(abs)) {
+      suffix += 1;
+      rel = `raw/sessions/${day}-${slug}-${suffix}.md`;
+      abs = assertInsideVault(cfg.vault, path.join(cfg.vault, rel));
+    }
     const fm = formatFrontmatter({
       title: redact(result.title || `${project} notes`),
       project: cleanProject,
