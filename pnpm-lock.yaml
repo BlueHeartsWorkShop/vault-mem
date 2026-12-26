@@ -25,16 +25,16 @@ importers:
         version: 3.2.7(@types/node@22.20.8)
 
   packages/cli:
-    dependencies:
+    devDependencies:
+      '@blueheart0/vault-mem-core':
+        specifier: workspace:*
+        version: link:../core
+      '@blueheart0/vault-mem-monitor':
+        specifier: workspace:*
+        version: link:../monitor
       '@modelcontextprotocol/sdk':
         specifier: ^1.32.2
         version: 1.32.3(zod@4.6.7)
-      '@vault-mem/core':
-        specifier: workspace:*
-        version: link:../core
-      '@vault-mem/monitor':
-        specifier: workspace:*
-        version: link:../monitor
       zod:
         specifier: ^4.6.7
         version: 4.6.7
@@ -47,15 +47,15 @@ importers:
 
   packages/monitor:
     dependencies:
+      '@blueheart0/vault-mem-core':
+        specifier: workspace:*
+        version: link:../core
       '@modelcontextprotocol/ext-apps':
         specifier: ^2.2.0
         version: 2.2.0(@modelcontextprotocol/client@2.6.0)(@modelcontextprotocol/core@2.6.0)(zod@4.6.7)
       '@modelcontextprotocol/sdk':
         specifier: ^1.32.2
         version: 1.32.3(zod@4.6.7)
-      '@vault-mem/core':
-        specifier: workspace:*
-        version: link:../core
       zod:
         specifier: ^4.6.7
         version: 4.6.7

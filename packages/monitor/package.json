@@ -1,5 +1,6 @@
 {
-  "name": "@vault-mem/monitor",
+  "name": "@blueheart0/vault-mem-monitor",
+  "author": "blueheart0 (https://github.com/blueheart0)",
   "version": "0.1.0",
   "description": "Unified MCP App dashboard and optional local web monitor for vault-mem.",
   "type": "module",
@@ -27,7 +28,7 @@
   "dependencies": {
     "@modelcontextprotocol/ext-apps": "^2.2.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
-    "@vault-mem/core": "workspace:*",
+    "@blueheart0/vault-mem-core": "workspace:*",
     "zod": "^4.6.7"
   },
   "repository": {

@@ -12,7 +12,7 @@ import {
   search,
   supersedePage,
   sync,
-} from "@vault-mem/core";
+} from "@blueheart0/vault-mem-core";
 
 let server: http.Server;
 let baseUrl = "";

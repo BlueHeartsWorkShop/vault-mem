@@ -168,13 +168,13 @@ await esbuild.build({
   format: "esm",
   platform: "node",
   target: ["node22"],
-  external: ["node:*", "@vault-mem/core", "@modelcontextprotocol/sdk", "zod"],
+  external: ["node:*", "@blueheart0/vault-mem-core", "@modelcontextprotocol/sdk", "zod"],
 });
 const tscBin = createRequire(import.meta.url).resolve("typescript/bin/tsc");
 execFileSync(process.execPath, [tscBin, "-p", "tsconfig.json"], { cwd: PKG_ROOT, stdio: "inherit" });
 
 console.log(
-  `Built @vault-mem/monitor:\n` +
+  `Built @blueheart0/vault-mem-monitor:\n` +
     `  dist/dashboard.html\n` +
     `  dist/mcp-server.mjs\n` +
     `  dist/web-server.mjs\n` +

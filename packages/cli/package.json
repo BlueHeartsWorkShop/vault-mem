@@ -1,5 +1,6 @@
 {
-  "name": "vault-mem",
+  "name": "@blueheart0/vault-mem",
+  "author": "blueheart0 (https://github.com/blueheart0)",
   "version": "0.1.0",
   "description": "CLI, MCP server, and agent setup wizard for vault-mem.",
   "type": "module",
@@ -19,10 +20,10 @@
     "typecheck": "tsc --noEmit",
     "clean": "node -e \"import('node:fs').then(fs => fs.rmSync('dist', { recursive: true, force: true }))\""
   },
-  "dependencies": {
+  "devDependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
-    "@vault-mem/core": "workspace:*",
-    "@vault-mem/monitor": "workspace:*",
+    "@blueheart0/vault-mem-core": "workspace:*",
+    "@blueheart0/vault-mem-monitor": "workspace:*",
     "zod": "^4.6.7"
   },
   "repository": {

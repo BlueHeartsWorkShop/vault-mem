@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { fileURLToPath } from "node:url";
-import { initVault } from "@vault-mem/core";
+import { initVault } from "@blueheart0/vault-mem-core";
 import { startMonitorWebServer } from "../src/index.js";
 import { resolveAgentConfigPath, setupAgent } from "../../cli/src/setup.js";
 

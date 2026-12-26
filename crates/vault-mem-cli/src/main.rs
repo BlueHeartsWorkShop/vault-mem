@@ -1,5 +1,5 @@
 // vault-mem-mcp: native Rust CLI and stdio MCP server for vault-mem.
-// Reads the same <vault>/.vault-mem/search.db created by `@vault-mem/core`.
+// Reads the same <vault>/.vault-mem/search.db created by `@blueheart0/vault-mem-core`.
 //
 // Commands:
 //   vault-mem-mcp            stdio MCP server (default)

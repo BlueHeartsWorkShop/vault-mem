@@ -3,14 +3,14 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { fileURLToPath } from "node:url";
-import { initVault } from "@vault-mem/core";
+import { initVault } from "@blueheart0/vault-mem-core";
 import {
   formatMarkdownSummary,
   getVaultStatus,
   startMonitorWebServer,
 } from "../src/index.js";
 
-describe("@vault-mem/monitor", () => {
+describe("@blueheart0/vault-mem-monitor", () => {
   it("produces English and Korean summaries and blocks disallowed Origins", async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vm-mon-"));
     try {

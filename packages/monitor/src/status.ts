@@ -28,8 +28,8 @@ import {
   type SchedulerStatus,
   type SearchResponse,
   type VaultMemConfig,
-} from "@vault-mem/core";
-import { collectPendingTurns } from "@vault-mem/core";
+} from "@blueheart0/vault-mem-core";
+import { collectPendingTurns } from "@blueheart0/vault-mem-core";
 
 export interface VaultMonitorGitStatus {
   isRepo: boolean;

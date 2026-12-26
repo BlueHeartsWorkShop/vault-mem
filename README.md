@@ -10,7 +10,7 @@ Local-first LLM wiki & hybrid memory library (Obsidian-compatible Markdown vault
 - **Multilingual tokenizer**: Auto-detects Latin, Korean (particle stemming + syllable bigrams), and CJK scripts.
 - **Pluggable providers & ingestors**: OpenAI-compatible APIs (with Bearer auth), Ollama, Claude Code `.jsonl`, Antigravity transcripts, and arbitrary Markdown directories.
 - **Cross-platform scheduler**: Adapters for macOS (`launchd`), Linux (`systemd --user`), and Windows (`schtasks`).
-- **Unified Vault Monitor (`@vault-mem/monitor`)**: Single source builds both MCP App (`dashboard.html` + Claude/Antigravity manifests) and a loopback-only local web dashboard (`127.0.0.1`).
+- **Unified Vault Monitor (`@blueheart0/vault-mem-monitor`)**: Single source builds both MCP App (`dashboard.html` + Claude/Antigravity manifests) and a loopback-only local web dashboard (`127.0.0.1`).
 - **Native Rust CLI/MCP (`crates/vault-mem-cli`)**: Fast companion binary reading the exact same `.vault-mem/search.db`.
 - **Secret redaction**: Built-in scrubbing for API keys, GitHub/AWS/Google/Slack tokens, JWTs, PEM keys, Bearer headers, and `.vaultmemignore`.
 
@@ -28,9 +28,9 @@ node packages/cli/dist/cli.mjs monitor --port 4173
 ## Architecture
 
 ```
-packages/core     → @vault-mem/core (TypeScript SDK, DB, search, providers, ingestors, scheduler, pipeline)
-packages/cli      → vault-mem (CLI, stdio MCP server, setup wizard)
-packages/monitor  → @vault-mem/monitor (MCP App + loopback web UI + Claude/Antigravity plugin bundles)
+packages/core     → @blueheart0/vault-mem-core (TypeScript SDK, DB, search, providers, ingestors, scheduler, pipeline)
+packages/cli      → @blueheart0/vault-mem (CLI, stdio MCP server, setup wizard)
+packages/monitor  → @blueheart0/vault-mem-monitor (MCP App + loopback web UI + Claude/Antigravity plugin bundles)
 crates/vault-mem-cli → Rust native fast CLI & MCP server (vault-mem-mcp)
 ```
 

@@ -3,7 +3,7 @@ import http from "node:http";
 import crypto from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import type { VaultMemConfig } from "@vault-mem/core";
+import type { VaultMemConfig } from "@blueheart0/vault-mem-core";
 import {
   getVaultStatus,
   runMonitorAction,

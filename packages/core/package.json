@@ -1,5 +1,6 @@
 {
-  "name": "@vault-mem/core",
+  "name": "@blueheart0/vault-mem-core",
+  "author": "blueheart0 (https://github.com/blueheart0)",
   "version": "0.1.0",
   "description": "Local-first LLM wiki & hybrid memory engine (FTS5 + vector search, secret redaction, pluggable providers & ingestors).",
   "type": "module",

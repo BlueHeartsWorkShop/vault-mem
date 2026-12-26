@@ -12,7 +12,7 @@ import {
   search,
   slugify,
   type ConfigOverrides,
-} from "@vault-mem/core";
+} from "@blueheart0/vault-mem-core";
 
 export function createVaultMcpServer(configOverrides?: ConfigOverrides): McpServer {
   const server = new McpServer({
