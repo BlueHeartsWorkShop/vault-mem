@@ -4,6 +4,9 @@
   "description": "Local-first LLM wiki & hybrid memory engine (FTS5 + vector search, secret redaction, pluggable providers & ingestors).",
   "type": "module",
   "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
@@ -23,5 +26,21 @@
   },
   "dependencies": {
     "zod": "^4.6.7"
-  }
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/blueheart0/vault-mem.git",
+    "directory": "packages/core"
+  },
+  "homepage": "https://github.com/blueheart0/vault-mem#readme",
+  "bugs": {
+    "url": "https://github.com/blueheart0/vault-mem/issues"
+  },
+  "keywords": [
+    "local-first",
+    "wiki",
+    "memory",
+    "fts5",
+    "vector-search"
+  ]
 }

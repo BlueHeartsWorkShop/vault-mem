@@ -34,14 +34,46 @@ function isAllowedOrigin(origin: string | undefined, hostHeader: string | undefi
   }
 }
 
+function isAllowedHost(hostHeader: string | undefined): boolean {
+  if (!hostHeader) return false;
+  try {
+    const parsed = new URL(`http://${hostHeader}`);
+    return (
+      parsed.hostname === "127.0.0.1" ||
+      parsed.hostname === "localhost" ||
+      parsed.hostname === "[::1]" ||
+      parsed.hostname === "::1"
+    );
+  } catch {
+    return false;
+  }
+}
+
+class PayloadTooLargeError extends Error {
+  constructor() {
+    super("Payload Too Large");
+    this.name = "PayloadTooLargeError";
+  }
+}
+
 async function readJsonBody(req: http.IncomingMessage): Promise<Record<string, unknown>> {
   const chunks: Buffer[] = [];
+  let totalLength = 0;
   for await (const chunk of req) {
-    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    if (totalLength + buf.length > 65536) {
+      throw new PayloadTooLargeError();
+    }
+    totalLength += buf.length;
+    chunks.push(buf);
   }
   const text = Buffer.concat(chunks).toString("utf8").trim();
   if (!text) return {};
-  return JSON.parse(text) as Record<string, unknown>;
+  try {
+    return JSON.parse(text) as Record<string, unknown>;
+  } catch {
+    throw new Error("Invalid JSON body");
+  }
 }
 
 function sendJson(res: http.ServerResponse, code: number, data: unknown): void {
@@ -59,22 +91,49 @@ export function createMonitorWebServer(options: WebServerOptions = {}): http.Ser
     path.dirname(fileURLToPath(import.meta.url)),
     "dashboard.html",
   );
-  const htmlFile = options.htmlPath ?? defaultHtml;
+  // Resolve dashboard.html path with fallbacks for different bundle locations
+  let htmlFile: string | undefined;
+  // 1. User-provided htmlPath
+  if (options.htmlPath) {
+    htmlFile = options.htmlPath;
+  }
+  // 2. VAULT_MEM_MONITOR_HTML env var
+  if (!htmlFile && process.env.VAULT_MEM_MONITOR_HTML) {
+    htmlFile = process.env.VAULT_MEM_MONITOR_HTML;
+  }
+  // 3. Next to this web-server.mjs (packages/monitor/dist/)
+  if (!htmlFile) {
+    htmlFile = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "dashboard.html");
+  }
+  // 4. Fallback: next to monitor/dist/dashboard.html when bundled into cli.mjs
+  if (!htmlFile) {
+    htmlFile = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../monitor/dist/dashboard.html");
+  }
+  const resolvedHtmlFile = htmlFile ?? defaultHtml;
 
   return http.createServer(async (req, res) => {
     const url = new URL(req.url || "/", `http://${req.headers.host || "127.0.0.1"}`);
-    const origin = req.headers.origin;
-    if (!isAllowedOrigin(origin, req.headers.host)) {
-      sendJson(res, 403, { ok: false, error: "Forbidden origin" });
+    // --- DNS Rebinding Protection: ALWAYS validate Host header ---
+    if (!isAllowedHost(req.headers.host)) {
+      sendJson(res, 403, { ok: false, error: "Forbidden host" });
       return;
+    }
+    const origin = req.headers.origin;
+    // Origin validation: if present, must be loopback and match Host
+    if (origin) {
+      if (!isAllowedOrigin(origin, req.headers.host)) {
+        sendJson(res, 403, { ok: false, error: "Forbidden origin" });
+        return;
+      }
     }
 
     if (req.method === "GET" && (url.pathname === "/" || url.pathname === "/index.html")) {
-      if (!fs.existsSync(htmlFile)) {
+      const htmlFileToUse = fs.existsSync(resolvedHtmlFile) ? resolvedHtmlFile : defaultHtml;
+      if (!fs.existsSync(htmlFileToUse)) {
         sendJson(res, 404, { ok: false, error: "dashboard.html not built" });
         return;
       }
-      const html = fs.readFileSync(htmlFile, "utf8");
+      const html = fs.readFileSync(htmlFileToUse, "utf8");
       res.writeHead(200, {
         "content-type": "text/html; charset=utf-8",
         "x-content-type-options": "nosniff",
@@ -103,7 +162,8 @@ export function createMonitorWebServer(options: WebServerOptions = {}): http.Ser
         const result = await runMonitorAction(action, options.configOverrides);
         sendJson(res, result.ok ? 200 : result.busy ? 409 : 400, result);
       } catch (err) {
-        sendJson(res, 400, {
+        const code = err instanceof PayloadTooLargeError ? 413 : 400;
+        sendJson(res, code, {
           ok: false,
           error: err instanceof Error ? err.message : String(err),
         });
@@ -123,7 +183,8 @@ export function createMonitorWebServer(options: WebServerOptions = {}): http.Ser
         );
         sendJson(res, result.ok ? 200 : 400, result);
       } catch (err) {
-        sendJson(res, 400, {
+        const code = err instanceof PayloadTooLargeError ? 413 : 400;
+        sendJson(res, code, {
           ok: false,
           error: err instanceof Error ? err.message : String(err),
         });

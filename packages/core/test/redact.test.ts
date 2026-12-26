@@ -26,6 +26,32 @@ describe("redact", () => {
     expect(out).not.toContain("MIIEowIBAAKCAQEA");
   });
 
+  it("redacts npm, AWS secret assignments, PuTTY, and truncated PEM keys", () => {
+    const npm = `npm_${"a".repeat(36)}`;
+    const aws = "secretExampleAccessKey12345";
+    const raw = [
+      npm,
+      `AWS_SECRET_ACCESS_KEY="${aws}"`,
+      "PuTTY-User-Key-File-3: ssh-rsa",
+      "Private-Lines: 1",
+      "PuTTYSecretBase64=",
+      "Private-MAC: abc123",
+      "-----BEGIN PRIVATE KEY-----",
+      "IncompletePemSecret",
+    ].join("\n");
+    const result = redact(raw);
+    for (const secret of [npm, aws, "PuTTYSecretBase64", "IncompletePemSecret"]) {
+      expect(result).not.toContain(secret);
+    }
+  });
+
+  it("matches globstars and ignores nonmatching wildcard-heavy patterns", () => {
+    expect(isIgnored("wiki/private/note.md", ["wiki/**/private/"])).toBe(true);
+    expect(isIgnored("wiki/one/two/private/note.md", ["wiki/**/private/"])).toBe(true);
+    expect(isIgnored("wiki/notprivate/note.md", ["wiki/**/private/"])).toBe(false);
+    expect(isIgnored(`${"a".repeat(256)}.md`, [`${"*a".repeat(100)}b.md`])).toBe(false);
+  });
+
   it("loads and matches .vaultmemignore patterns", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vm-ign-"));
     try {

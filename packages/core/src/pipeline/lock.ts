@@ -1,6 +1,8 @@
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { getMetaDir } from "../config.js";
+import { assertInsideVault } from "../vault.js";
 
 export interface JobLockStatus {
   active: boolean;
@@ -19,8 +21,51 @@ function lockDir(vault: string): string {
   return path.join(getMetaDir(vault), "job.lock");
 }
 
-function ownerPath(vault: string): string {
-  return path.join(lockDir(vault), "owner.json");
+interface LockOwner {
+  pid: number;
+  token?: string;
+  command?: string;
+  at?: number;
+}
+
+function readOwner(file: string): LockOwner | null {
+  try {
+    if (!fs.lstatSync(file).isFile()) return null;
+    const owner = JSON.parse(fs.readFileSync(file, "utf8")) as LockOwner;
+    if (!Number.isInteger(owner.pid) || owner.pid <= 0) return null;
+    const name = path.basename(file);
+    if (name === "owner.json" ? owner.token !== undefined : name !== `owner-${owner.token}.json`) {
+      return null;
+    }
+    return owner;
+  } catch {
+    return null;
+  }
+}
+
+function findOwnerFile(dir: string): string | undefined {
+  const name = fs.readdirSync(dir).find((entry) =>
+    entry === "owner.json" || /^owner-[0-9a-f-]{36}\.json$/.test(entry),
+  );
+  return name ? path.join(dir, name) : undefined;
+}
+
+function removeLock(file: string, expected: LockOwner, stale = false): boolean {
+  const owner = readOwner(file);
+  if (!owner || owner.pid !== expected.pid || owner.token !== expected.token) return false;
+  if (stale && isPidAlive(owner.pid)) return false;
+
+  try {
+    // The filename contains the token, so unlink cannot remove a new owner's file.
+    fs.unlinkSync(file);
+  } catch {
+    return false;
+  }
+  try {
+    // A replacement lock always has an owner file, so rmdir leaves it intact.
+    fs.rmdirSync(path.dirname(file));
+  } catch {}
+  return true;
 }
 
 export function isPidAlive(pid: number): boolean {
@@ -34,45 +79,26 @@ export function isPidAlive(pid: number): boolean {
 }
 
 export function readJobLock(vault: string): JobLockStatus {
-  const file = ownerPath(vault);
-  if (!fs.existsSync(file)) {
-    return {
-      active: false,
-      stale: false,
-      pid: null,
-      command: null,
-      startedAt: null,
-      elapsedSec: 0,
-    };
-  }
+  const dir = lockDir(vault);
+  const empty = { active: false, stale: false, pid: null, command: null, startedAt: null, elapsedSec: 0 };
   try {
-    const raw = JSON.parse(fs.readFileSync(file, "utf8")) as {
-      pid?: number;
-      command?: string;
-      at?: number;
-    };
-    const pid = Number(raw.pid ?? 0);
-    const alive = isPidAlive(pid);
-    const at = Number(raw.at ?? 0);
-    const elapsedSec =
-      at > 0 ? Math.max(0, Math.round((Date.now() - at) / 1000)) : 0;
+    if (!fs.existsSync(dir)) return empty;
+    const file = findOwnerFile(assertInsideVault(vault, dir));
+    if (!file) return empty;
+    const owner = readOwner(file);
+    if (!owner) return { ...empty, stale: true };
+    const active = isPidAlive(owner.pid);
+    const at = owner.at ?? 0;
     return {
-      active: alive,
-      stale: !alive,
-      pid: pid || null,
-      command: raw.command ?? "unknown",
+      active,
+      stale: !active,
+      pid: owner.pid,
+      command: owner.command ?? "unknown",
       startedAt: at > 0 ? new Date(at).toISOString() : null,
-      elapsedSec,
+      elapsedSec: at > 0 ? Math.max(0, Math.round((Date.now() - at) / 1000)) : 0,
     };
   } catch {
-    return {
-      active: false,
-      stale: true,
-      pid: null,
-      command: null,
-      startedAt: null,
-      elapsedSec: 0,
-    };
+    return { ...empty, stale: true };
   }
 }
 
@@ -80,38 +106,38 @@ export function acquireJobLock(
   vault: string,
   command: string,
 ): AcquiredJobLock | null {
-  const dir = lockDir(vault);
-  fs.mkdirSync(getMetaDir(vault), { recursive: true });
-
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      fs.mkdirSync(dir);
-      fs.writeFileSync(
-        ownerPath(vault),
-        JSON.stringify({ pid: process.pid, command, at: Date.now() }),
-        "utf8",
-      );
-      let released = false;
-      return {
-        release() {
-          if (released) return;
-          released = true;
-          try {
-            fs.rmSync(dir, { recursive: true, force: true });
-          } catch {}
-        },
-      };
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException)?.code !== "EEXIST") throw err;
-      const status = readJobLock(vault);
-      if (status.active) return null;
-      // Remove stale lock and retry once
+  fs.mkdirSync(vault, { recursive: true });
+  const dir = assertInsideVault(vault, lockDir(vault));
+  fs.mkdirSync(path.dirname(dir), { recursive: true });
+  const token = randomUUID();
+  const owner = { pid: process.pid, token, command, at: Date.now() };
+  const name = `owner-${token}.json`;
+  const staging = fs.mkdtempSync(path.join(path.dirname(dir), ".job-lock-"));
+  try {
+    fs.writeFileSync(path.join(staging, name), JSON.stringify(owner), "utf8");
+    for (let attempt = 0; attempt < 2; attempt++) {
       try {
-        fs.rmSync(dir, { recursive: true, force: true });
-      } catch {
-        return null;
+        // Publish a complete lock; rename cannot replace a nonempty lock directory.
+        fs.renameSync(staging, dir);
+        return { release: () => { removeLock(path.join(dir, name), owner); } };
+      } catch (err) {
+        const code = (err as NodeJS.ErrnoException).code;
+        if (code === "ENOENT") continue;
+        if (code !== "EEXIST" && code !== "ENOTEMPTY") throw err;
+        let file: string | undefined;
+        try {
+          file = findOwnerFile(dir);
+        } catch (readErr) {
+          if ((readErr as NodeJS.ErrnoException).code === "ENOENT") continue;
+          throw readErr;
+        }
+        if (!file) continue;
+        const previous = readOwner(file);
+        if (!previous || !removeLock(file, previous, true)) return null;
       }
     }
+    return null;
+  } finally {
+    fs.rmSync(staging, { recursive: true, force: true });
   }
-  return null;
 }

@@ -108,11 +108,13 @@ function readConfigFile(configPath: string): unknown {
   }
 }
 
+export type ConfigOverrides = Partial<VaultMemConfig> & { configPath?: string };
+
 export function loadConfig(
-  overrides?: Partial<VaultMemConfig> & { configPath?: string },
+  overrides: ConfigOverrides = {},
+  { includeEnvApiKeys = true } = {},
 ): VaultMemConfig {
-  const allOverrides = (overrides ?? {}) as Partial<VaultMemConfig> & { configPath?: string };
-  const { configPath: overridePath, ...restOverrides } = allOverrides;
+  const { configPath: overridePath, ...restOverrides } = overrides;
   const configPath = path.resolve(expandTilde(overridePath ?? resolveConfigPath()));
 
   const fileConfig = VaultMemConfigSchema.parse(readConfigFile(configPath));
@@ -139,7 +141,7 @@ export function loadConfig(
   if (env.VAULT_MEM_LLM_MODEL !== undefined && env.VAULT_MEM_LLM_MODEL.trim() !== "") {
     (candidate.llm as Record<string, unknown>).model = env.VAULT_MEM_LLM_MODEL.trim();
   }
-  if (env.VAULT_MEM_LLM_API_KEY !== undefined && env.VAULT_MEM_LLM_API_KEY.trim() !== "") {
+  if (includeEnvApiKeys && env.VAULT_MEM_LLM_API_KEY !== undefined && env.VAULT_MEM_LLM_API_KEY.trim() !== "") {
     (candidate.llm as Record<string, unknown>).apiKey = env.VAULT_MEM_LLM_API_KEY.trim();
   }
   const embedEnabled = parseEnvBool(env.VAULT_MEM_EMBED_ENABLED);
@@ -152,7 +154,7 @@ export function loadConfig(
   if (env.VAULT_MEM_EMBED_MODEL !== undefined && env.VAULT_MEM_EMBED_MODEL.trim() !== "") {
     (candidate.embed as Record<string, unknown>).model = env.VAULT_MEM_EMBED_MODEL.trim();
   }
-  if (env.VAULT_MEM_EMBED_API_KEY !== undefined && env.VAULT_MEM_EMBED_API_KEY.trim() !== "") {
+  if (includeEnvApiKeys && env.VAULT_MEM_EMBED_API_KEY !== undefined && env.VAULT_MEM_EMBED_API_KEY.trim() !== "") {
     (candidate.embed as Record<string, unknown>).apiKey = env.VAULT_MEM_EMBED_API_KEY.trim();
   }
 
@@ -185,14 +187,28 @@ export function loadConfig(
     };
   }
 
-  return VaultMemConfigSchema.parse(merged);
+  const cfg = VaultMemConfigSchema.parse(merged);
+  cfg.vault = path.resolve(expandTilde(cfg.vault));
+  cfg.ingestors.markdownDirs = cfg.ingestors.markdownDirs.map(expandTilde);
+  return cfg;
 }
 
 export function saveConfig(cfg: VaultMemConfig, configPath?: string): string {
   const target = path.resolve(expandTilde(configPath ?? resolveConfigPath()));
   const parsed = VaultMemConfigSchema.parse(cfg);
   fs.mkdirSync(path.dirname(target), { recursive: true });
-  fs.writeFileSync(target, `${JSON.stringify(parsed, null, 2)}\n`, "utf8");
+  if (fs.lstatSync(target, { throwIfNoEntry: false })?.isSymbolicLink()) {
+    throw new Error(`Config target is a symbolic link: ${target}`);
+  }
+  const { O_WRONLY, O_CREAT, O_NOFOLLOW } = fs.constants;
+  const fd = fs.openSync(target, O_WRONLY | O_CREAT | O_NOFOLLOW, 0o600);
+  try {
+    fs.fchmodSync(fd, 0o600);
+    fs.ftruncateSync(fd, 0);
+    fs.writeFileSync(fd, `${JSON.stringify(parsed, null, 2)}\n`, "utf8");
+  } finally {
+    fs.closeSync(fd);
+  }
   return target;
 }
 

@@ -32,7 +32,8 @@ if (!template.includes(marker)) {
 const html = template.replace(marker, () => `<script>${uiJs}</script>`);
 fs.writeFileSync(path.join(DIST, "dashboard.html"), html, "utf8");
 
-// 2. MCP server bundle
+// 2. MCP server bundle with shebang banner
+const mcpShelfHeader = "#!/usr/bin/env node\n";
 await esbuild.build({
   entryPoints: [MCP_ENTRY],
   bundle: true,
@@ -42,11 +43,14 @@ await esbuild.build({
   target: ["node22"],
   external: ["node:*"],
   banner: {
-    js: 'import{createRequire}from"module";const require=createRequire(import.meta.url);',
+    js: mcpShelfHeader + 'import{createRequire}from"module";const require=createRequire(import.meta.url);',
   },
 });
+// Make mcp-server.mjs executable
+fs.chmodSync(path.join(DIST, "mcp-server.mjs"), 0o755);
 
-// 3. Standalone loopback web server bundle
+// 3. Standalone loopback web server bundle with shebang banner
+const webShelfHeader = "#!/usr/bin/env node\n";
 await esbuild.build({
   entryPoints: [WEB_ENTRY],
   bundle: true,
@@ -56,16 +60,42 @@ await esbuild.build({
   target: ["node22"],
   external: ["node:*"],
   banner: {
-    js: 'import{createRequire}from"module";const require=createRequire(import.meta.url);',
+    js: webShelfHeader + 'import{createRequire}from"module";const require=createRequire(import.meta.url);',
   },
 });
+// Make web-server.mjs executable
+fs.chmodSync(path.join(DIST, "web-server.mjs"), 0o755);
 
-// 4. Unified plugin manifests (Claude Code + Antigravity from one source)
+// 4. Make plugins truly self-contained: copy mcp-server.mjs and dashboard.html into both
 const claudeDir = path.join(DIST, "plugins", "claude");
 const agyDir = path.join(DIST, "plugins", "antigravity");
+const claudeDistDir = path.join(claudeDir, "dist");
+const agyDistDir = path.join(agyDir, "dist");
 fs.mkdirSync(path.join(claudeDir, ".claude-plugin"), { recursive: true });
-fs.mkdirSync(agyDir, { recursive: true });
+fs.mkdirSync(claudeDistDir, { recursive: true });
+fs.mkdirSync(agyDistDir, { recursive: true });
 
+// Copy mcp-server.mjs to both plugin dist dirs
+fs.copyFileSync(
+  path.join(DIST, "mcp-server.mjs"),
+  path.join(claudeDistDir, "mcp-server.mjs"),
+);
+fs.copyFileSync(
+  path.join(DIST, "mcp-server.mjs"),
+  path.join(agyDistDir, "mcp-server.mjs"),
+);
+
+// Copy dashboard.html to both plugin dist dirs
+fs.copyFileSync(
+  path.join(DIST, "dashboard.html"),
+  path.join(claudeDistDir, "dashboard.html"),
+);
+fs.copyFileSync(
+  path.join(DIST, "dashboard.html"),
+  path.join(agyDistDir, "dashboard.html"),
+);
+
+// 4a. Claude Code plugin manifests
 fs.writeFileSync(
   path.join(claudeDir, ".claude-plugin", "plugin.json"),
   JSON.stringify(
@@ -80,6 +110,7 @@ fs.writeFileSync(
   ),
   "utf8",
 );
+// Use ${CLAUDE_PLUGIN_ROOT}/dist/mcp-server.mjs as the arg
 fs.writeFileSync(
   path.join(claudeDir, ".mcp.json"),
   JSON.stringify(
@@ -87,7 +118,7 @@ fs.writeFileSync(
       mcpServers: {
         "vault-mem-monitor": {
           command: "node",
-          args: ["--no-warnings", "./dist/mcp-server.mjs"],
+          args: ["--no-warnings", "${CLAUDE_PLUGIN_ROOT}/dist/mcp-server.mjs"],
         },
       },
     },

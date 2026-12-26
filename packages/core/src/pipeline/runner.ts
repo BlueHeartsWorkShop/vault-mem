@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { VaultMemConfig } from "../config.js";
-import { formatFrontmatter, parseFrontmatter, safeWikiPath } from "../vault.js";
+import { assertInsideVault, formatFrontmatter, parseFrontmatter, safeWikiPath } from "../vault.js";
 import { compile } from "./compile.js";
 import { markScheduleRun, readStatus, recordEvent } from "./events.js";
 import { lint } from "./lint.js";
@@ -20,7 +20,7 @@ export function dueJobs(
 
   const nightHour = cfg.pipeline.nightHour;
   if (
-    vaultStatus.schedule.nightly.day !== today &&
+    (vaultStatus.schedule.nightly.day !== today || !vaultStatus.schedule.nightly.ok) &&
     hour >= nightHour &&
     hour < nightHour + 6
   ) {
@@ -30,7 +30,7 @@ export function dueJobs(
   const weekHour = cfg.pipeline.weekHour;
   if (
     now.getDay() === 0 &&
-    vaultStatus.schedule.weekly.day !== today &&
+    (vaultStatus.schedule.weekly.day !== today || !vaultStatus.schedule.weekly.ok) &&
     hour >= weekHour &&
     hour < weekHour + 6
   ) {
@@ -47,20 +47,17 @@ export async function runNightly(cfg: VaultMemConfig): Promise<{ ok: boolean; me
   try {
     await promote(cfg);
     await compile(cfg);
-    await sync(cfg);
-    if (cfg.pipeline.gitAutoCommit) {
-      gitCommit(cfg, `nightly: ${new Date().toLocaleDateString("sv-SE")}`);
-    }
-    markScheduleRun(cfg.vault, "nightly", true);
+    const { git } = await sync(cfg);
+    if (git.error) throw new Error(git.error);
     recordEvent(cfg.vault, {
       level: "info",
       job: "nightly",
       message: "nightly completed",
     });
+    markScheduleRun(cfg.vault, "nightly", true);
     return { ok: true, message: "nightly completed" };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    markScheduleRun(cfg.vault, "nightly", false, message);
     recordEvent(cfg.vault, {
       level: "error",
       job: "nightly",
@@ -80,18 +77,18 @@ export async function runWeekly(cfg: VaultMemConfig): Promise<{ ok: boolean; mes
   try {
     lint(cfg, { writeReport: true });
     if (cfg.pipeline.gitAutoCommit) {
-      gitCommit(cfg, `weekly: ${new Date().toLocaleDateString("sv-SE")}`);
+      const git = gitCommit(cfg, `weekly: ${new Date().toLocaleDateString("sv-SE")}`);
+      if (git.error) throw new Error(git.error);
     }
-    markScheduleRun(cfg.vault, "weekly", true);
     recordEvent(cfg.vault, {
       level: "info",
       job: "weekly",
       message: "weekly completed",
     });
+    markScheduleRun(cfg.vault, "weekly", true);
     return { ok: true, message: "weekly completed" };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    markScheduleRun(cfg.vault, "weekly", false, message);
     recordEvent(cfg.vault, {
       level: "error",
       job: "weekly",
@@ -103,18 +100,19 @@ export async function runWeekly(cfg: VaultMemConfig): Promise<{ ok: boolean; mes
   }
 }
 
-export async function runTick(cfg: VaultMemConfig): Promise<string[]> {
+export async function runTick(cfg: VaultMemConfig): Promise<{
+  ok: boolean;
+  ran: string[];
+  errors: string[];
+}> {
   const ran: string[] = [];
+  const errors: string[] = [];
   for (const job of dueJobs(new Date(), cfg)) {
-    if (job === "nightly") {
-      await runNightly(cfg);
-      ran.push("nightly");
-    } else if (job === "weekly") {
-      await runWeekly(cfg);
-      ran.push("weekly");
-    }
+    const result = await (job === "nightly" ? runNightly(cfg) : runWeekly(cfg));
+    if (result.ok) ran.push(job);
+    else errors.push(`${job}: ${result.message}`);
   }
-  return ran;
+  return { ok: errors.length === 0, ran, errors };
 }
 
 export function supersedePage(
@@ -124,7 +122,7 @@ export function supersedePage(
 ): { ok: boolean; path?: string; error?: string } {
   const safe = safeWikiPath(rel);
   if (!safe) return { ok: false, error: `Invalid wiki path: ${rel}` };
-  const abs = path.join(cfg.vault, safe);
+  const abs = assertInsideVault(cfg.vault, path.join(cfg.vault, safe));
   if (!fs.existsSync(abs)) {
     return { ok: false, error: `File not found: ${safe}` };
   }

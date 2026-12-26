@@ -13,13 +13,44 @@ import {
 
 const APP_URI = "ui://vault-mem/dashboard.html";
 const APP_MIME = "text/html;profile=mcp-app";
-const DEFAULT_HTML_PATH = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "dashboard.html",
-);
+
+// Safe fallback paths for dashboard.html (same logic as web-server.ts)
+function resolveDefaultHtmlPath(): string {
+  // 1. VAULT_MEM_MONITOR_HTML env var
+  if (process.env.VAULT_MEM_MONITOR_HTML) return process.env.VAULT_MEM_MONITOR_HTML;
+  // 2. Next to mcp-server.ts (packages/monitor/src/)
+  const srcDir = path.dirname(fileURLToPath(import.meta.url));
+  const candidate = path.resolve(srcDir, "dashboard.html");
+  if (fs.existsSync(candidate)) return candidate;
+  // 3. Fallback: next to monitor/dist/dashboard.html
+  const distCandidate = path.resolve(srcDir, "../dist/dashboard.html");
+  if (fs.existsSync(distCandidate)) return distCandidate;
+  // 4. Fallback: relative to project root
+  const rootCandidate = path.resolve(srcDir, "../../monitor/dist/dashboard.html");
+  if (fs.existsSync(rootCandidate)) return rootCandidate;
+  // Fall back to the computed path even if it doesn't exist (will be handled by caller)
+  return path.resolve(srcDir, "dashboard.html");
+}
+
+const DEFAULT_HTML_PATH = resolveDefaultHtmlPath();
 
 function readDashboardHtml(): string {
-  const target = process.env.VAULT_MEM_MONITOR_HTML || DEFAULT_HTML_PATH;
+  let target = process.env.VAULT_MEM_MONITOR_HTML || DEFAULT_HTML_PATH;
+  if (!fs.existsSync(target)) {
+    // Last resort: try common locations
+    const candidates = [
+      process.env.VAULT_MEM_MONITOR_HTML,
+      path.resolve(path.dirname(fileURLToPath(import.meta.url)), "dashboard.html"),
+      path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../dist/dashboard.html"),
+      path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../monitor/dist/dashboard.html"),
+    ];
+    for (const c of candidates) {
+      if (c && fs.existsSync(c)) {
+        target = c;
+        break;
+      }
+    }
+  }
   return fs.readFileSync(target, "utf8");
 }
 

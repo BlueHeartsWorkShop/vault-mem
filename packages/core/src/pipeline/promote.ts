@@ -4,17 +4,19 @@ import { getMetaDir, type VaultMemConfig } from "../config.js";
 import { createIngestors, type IngestedTurn } from "../ingestors/index.js";
 import { createLlmProvider, type LlmProvider } from "../providers/index.js";
 import { redact } from "../redact.js";
-import { formatFrontmatter, slugify } from "../vault.js";
+import { assertInsideVault, formatFrontmatter, slugify } from "../vault.js";
 import { recordEvent } from "./events.js";
 
 export interface PipelineState {
   lastPromotedAt?: string;
   promotedIds?: string[];
+  watermarkIds?: string[];
   compiledSources?: Record<string, string>;
 }
 
 export function readPipelineState(vault: string): PipelineState {
-  const file = path.join(getMetaDir(vault), "state.json");
+  if (!fs.existsSync(vault)) return {};
+  const file = assertInsideVault(vault, path.join(getMetaDir(vault), "state.json"));
   if (!fs.existsSync(file)) return {};
   try {
     return JSON.parse(fs.readFileSync(file, "utf8")) as PipelineState;
@@ -24,9 +26,10 @@ export function readPipelineState(vault: string): PipelineState {
 }
 
 export function writePipelineState(vault: string, state: PipelineState): void {
-  fs.mkdirSync(getMetaDir(vault), { recursive: true });
+  const file = assertInsideVault(vault, path.join(getMetaDir(vault), "state.json"));
+  fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(
-    path.join(getMetaDir(vault), "state.json"),
+    file,
     `${JSON.stringify(state, null, 2)}\n`,
     "utf8",
   );
@@ -37,14 +40,20 @@ export function collectPendingTurns(
   customTurns?: IngestedTurn[],
 ): IngestedTurn[] {
   const state = readPipelineState(cfg.vault);
-  const seen = new Set(state.promotedIds ?? []);
+  const seen = new Set([...(state.promotedIds ?? []), ...(state.watermarkIds ?? [])]);
+  const watermark = Date.parse(state.lastPromotedAt ?? "");
+  // Ingestors use an exclusive cutoff. Re-read the boundary and deduplicate by ID.
+  const since = Number.isFinite(watermark) ? new Date(watermark - 1).toISOString() : undefined;
   const rawTurns =
     customTurns ??
-    createIngestors(cfg).flatMap((ing) =>
-      ing.readTurns(state.lastPromotedAt, cfg.pipeline.maxTurnsPerBatch),
-    );
+    createIngestors(cfg).flatMap((ing) => ing.readTurns(since, Infinity));
   return rawTurns
-    .filter((t) => !seen.has(t.id))
+    .filter((t) => {
+      if (seen.has(t.id)) return false;
+      seen.add(t.id);
+      return true;
+    })
+    .sort((a, b) => (Date.parse(a.timestamp) || 0) - (Date.parse(b.timestamp) || 0))
     .slice(0, cfg.pipeline.maxTurnsPerBatch);
 }
 
@@ -64,15 +73,16 @@ export async function promote(
   options: PromoteOptions = {},
 ): Promise<PromoteResult> {
   const turns = collectPendingTurns(cfg, options.turns);
-  if (turns.length === 0) {
-    return { processed: 0, written: [] };
+  if (options.dryRun || turns.length === 0) {
+    return { processed: turns.length, written: [] };
   }
 
   const llm = options.llm ?? createLlmProvider(cfg);
   const state = readPipelineState(cfg.vault);
   const seen = new Set(state.promotedIds ?? []);
   const written: string[] = [];
-  const sessionsDir = path.join(cfg.vault, "raw", "sessions");
+  fs.mkdirSync(cfg.vault, { recursive: true });
+  const sessionsDir = assertInsideVault(cfg.vault, path.join(cfg.vault, "raw", "sessions"));
   fs.mkdirSync(sessionsDir, { recursive: true });
 
   const grouped = new Map<string, IngestedTurn[]>();
@@ -92,7 +102,8 @@ export async function promote(
       )
       .join("\n\n---\n\n");
 
-    const prompt = `Extract durable technical knowledge, architectural decisions, setup steps, and root-cause fixes from these session turns for project "${project}". Skip greetings, chatter, and secrets.`;
+    const cleanProject = redact(project);
+    const prompt = `Extract durable technical knowledge, architectural decisions, setup steps, and root-cause fixes from these session turns for project "${cleanProject}". Skip greetings, chatter, and secrets.`;
     const schema = {
       type: "object",
       properties: {
@@ -116,7 +127,7 @@ export async function promote(
               ? "기술적 결정·설정·트러블슈팅만 간결한 JSON으로 추출하세요."
               : "Extract only durable engineering knowledge as concise JSON.",
         },
-        { role: "user", content: `${prompt}\n\n${digest}` },
+        { role: "user", content: `${prompt}\n\n${redact(digest)}` },
       ],
       schema,
     );
@@ -127,38 +138,40 @@ export async function promote(
     if (cleanNotes.length === 0) continue;
 
     const day = new Date().toLocaleDateString("sv-SE");
-    const slug = slugify(`${project}-${result.title || "session-notes"}`);
+    const slug = slugify(`${cleanProject}-${redact(result.title || "session-notes")}`);
     const rel = `raw/sessions/${day}-${slug}.md`;
-    const abs = path.join(cfg.vault, rel);
+    const abs = assertInsideVault(cfg.vault, path.join(cfg.vault, rel));
     const fm = formatFrontmatter({
       title: redact(result.title || `${project} notes`),
-      project,
+      project: cleanProject,
       date: day,
       summary: result.summary ? redact(result.summary) : undefined,
       source: "promote",
     });
     const body = cleanNotes.map((n) => `- ${n}`).join("\n");
 
-    if (!options.dryRun) {
-      fs.writeFileSync(abs, `${fm}\n${body}\n`, "utf8");
-      written.push(rel);
-    } else {
-      written.push(rel);
-    }
+    fs.writeFileSync(abs, `${fm}\n${body}\n`, "utf8");
+    written.push(rel);
   }
 
   for (const t of turns) seen.add(t.id);
-  if (!options.dryRun) {
-    state.promotedIds = [...seen].slice(-2000);
-    state.lastPromotedAt = new Date().toISOString();
-    writePipelineState(cfg.vault, state);
-    recordEvent(cfg.vault, {
-      level: "info",
-      job: "promote",
-      message: `promote completed (${turns.length} turns -> ${written.length} files)`,
-      data: { processed: turns.length, written: written.length },
-    });
+  state.promotedIds = [...seen].slice(-2000);
+  const previous = Date.parse(state.lastPromotedAt ?? "");
+  const last = Date.parse(turns[turns.length - 1].timestamp);
+  if (Number.isFinite(last) && (!Number.isFinite(previous) || last >= previous)) {
+    state.lastPromotedAt = turns[turns.length - 1].timestamp;
+    state.watermarkIds = [
+      ...(last === previous ? state.watermarkIds ?? [] : []),
+      ...turns.filter((t) => Date.parse(t.timestamp) === last).map((t) => t.id),
+    ];
   }
+  writePipelineState(cfg.vault, state);
+  recordEvent(cfg.vault, {
+    level: "info",
+    job: "promote",
+    message: `promote completed (${turns.length} turns -> ${written.length} files)`,
+    data: { processed: turns.length, written: written.length },
+  });
 
   return { processed: turns.length, written };
 }

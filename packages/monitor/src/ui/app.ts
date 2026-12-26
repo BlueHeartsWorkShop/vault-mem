@@ -1,3 +1,5 @@
+import { App } from "@modelcontextprotocol/ext-apps";
+
 interface MonitorStatus {
   generatedAt: string;
   locale: "en" | "ko";
@@ -21,6 +23,42 @@ const root = document.getElementById("app") as HTMLElement;
 let lastActionMessage = "";
 let searchResults: Array<{ title: string; rel: string; score: number; text: string }> = [];
 let searchMeta = "";
+
+// MCP App iframe mode support (v2.2.0 API)
+let mcpApp: App | null = null;
+let mcpAppMode = false; // true = running inside MCP App iframe, false = standalone loopback web server
+
+async function detectMcpAppMode(): Promise<boolean> {
+  if (window.parent !== window) {
+    try {
+      const app = new App({ name: "vault-mem-monitor", version: "0.1.0" });
+      const timeout = new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error("MCP App timeout")), 800),
+      );
+      await Promise.race([app.connect(), timeout]);
+      mcpApp = app;
+      mcpAppMode = true;
+      return true;
+    } catch {
+      mcpApp = null;
+    }
+  }
+  mcpAppMode = false;
+  return false;
+}
+
+const modeReady = detectMcpAppMode();
+
+// Helper: call a server tool via MCP App
+async function callMcpServerTool(
+  name: "app_get_status" | "app_run_action" | "app_search",
+  args: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  await modeReady;
+  if (!mcpAppMode || !mcpApp) throw new Error("MCP App not available");
+  const result = await mcpApp.callServerTool({ name, arguments: args });
+  return (result.structuredContent ?? {}) as Record<string, unknown>;
+}
 
 function fmtTime(iso: string, locale: string): string {
   const d = new Date(iso);
@@ -178,11 +216,15 @@ function render(status: MonitorStatus): void {
 }
 
 async function fetchStatus(): Promise<MonitorStatus> {
+  if (mcpAppMode) {
+    return (await callMcpServerTool("app_get_status", {})) as unknown as MonitorStatus;
+  }
   const res = await fetch("/api/status");
   return (await res.json()) as MonitorStatus;
 }
 
 async function refresh(): Promise<void> {
+  await modeReady;
   try {
     const status = await fetchStatus();
     render(status);
@@ -192,8 +234,17 @@ async function refresh(): Promise<void> {
 }
 
 async function runAction(action: string): Promise<void> {
+  await modeReady;
   lastActionMessage = `Running ${action}...`;
   await refresh();
+  if (mcpAppMode) {
+    const result = (await callMcpServerTool("app_run_action", { action })) as {
+      message?: string;
+    };
+    lastActionMessage = result.message || `${action} finished`;
+    await refresh();
+    return;
+  }
   const res = await fetch("/api/action", {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -205,16 +256,22 @@ async function runAction(action: string): Promise<void> {
 }
 
 async function runSearch(query: string): Promise<void> {
-  const res = await fetch("/api/search", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ query, k: 5 }),
-  });
-  const data = (await res.json()) as {
+  await modeReady;
+  let data: {
     ok: boolean;
     error?: string;
     response?: { mode: string; results: Array<{ title: string; rel: string; score: number; text: string }> };
   };
+  if (mcpAppMode) {
+    data = (await callMcpServerTool("app_search", { query, k: 5 })) as typeof data;
+  } else {
+    const res = await fetch("/api/search", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ query, k: 5 }),
+    });
+    data = (await res.json()) as typeof data;
+  }
   if (data.ok && data.response) {
     searchMeta = `${data.response.mode} · ${data.response.results.length} results`;
     searchResults = data.response.results;

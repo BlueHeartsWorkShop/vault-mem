@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import {
+  assertInsideVault,
   compile,
   createEmbedProvider,
   expandTilde,
@@ -76,12 +77,12 @@ const cmd = positional[0] ?? "help";
 const configPath = typeof flags.config === "string" ? flags.config : undefined;
 const vaultFlag = typeof flags.vault === "string" ? flags.vault : undefined;
 
-const cfg = loadConfig({
+const configOverrides = {
   ...(configPath ? { configPath } : {}),
   ...(vaultFlag ? { vault: vaultFlag } : {}),
-});
-const vaultPath = path.resolve(expandTilde(cfg.vault));
-const resolvedCfg = { ...cfg, vault: vaultPath };
+};
+const resolvedCfg = loadConfig(configOverrides, { includeEnvApiKeys: cmd !== "init" });
+const vaultPath = resolvedCfg.vault;
 
 switch (cmd) {
   case "help":
@@ -136,6 +137,10 @@ switch (cmd) {
     console.log(
       `${cmd}: ${res.index.total} pages, ${res.index.indexed} indexed, ${res.index.totalChunks} chunks (${res.index.mode})`,
     );
+    if (res.git.error) {
+      console.error(res.git.error);
+      process.exitCode = 1;
+    }
     break;
   }
 
@@ -172,8 +177,12 @@ switch (cmd) {
   }
 
   case "tick": {
-    const ran = await runTick(resolvedCfg);
-    console.log(ran.length ? `tick ran: ${ran.join(", ")}` : "tick: nothing due");
+    const { ok, ran, errors } = await runTick(resolvedCfg);
+    if (ran.length || ok) console.log(ran.length ? `tick ran: ${ran.join(", ")}` : "tick: nothing due");
+    if (!ok) {
+      console.error(errors.join("\n"));
+      process.exitCode = 1;
+    }
     break;
   }
 
@@ -204,12 +213,12 @@ switch (cmd) {
   }
 
   case "mcp":
-    await startVaultMcpServer();
+    await startVaultMcpServer(configOverrides);
     break;
 
   case "context": {
-    const idx = path.join(vaultPath, "index.md");
-    const rec = path.join(vaultPath, "recent-mem.md");
+    const idx = fs.existsSync(vaultPath) ? assertInsideVault(vaultPath, path.join(vaultPath, "index.md")) : "";
+    const rec = fs.existsSync(vaultPath) ? assertInsideVault(vaultPath, path.join(vaultPath, "recent-mem.md")) : "";
     const snippet = [
       fs.existsSync(idx) ? fs.readFileSync(idx, "utf8").split("\n").slice(0, 40).join("\n") : "",
       fs.existsSync(rec) ? fs.readFileSync(rec, "utf8").split("\n").slice(0, 20).join("\n") : "",
@@ -239,7 +248,11 @@ switch (cmd) {
         label: resolvedCfg.scheduler.label,
         intervalSeconds: resolvedCfg.scheduler.intervalSeconds,
         command: process.execPath,
-        args: ["--no-warnings", process.argv[1], "tick"],
+        args: [
+          "--no-warnings", process.argv[1], "tick",
+          ...(configPath ? ["--config", path.resolve(expandTilde(configPath))] : []),
+          ...(vaultFlag ? ["--vault", vaultPath] : []),
+        ],
       });
       console.log(r.message);
       if (!r.ok) process.exit(1);

@@ -21,7 +21,7 @@ export function buildMcpEntry(): Record<string, unknown> {
 
 export function resolveAgentConfigPath(target: SetupTarget): string {
   const home = os.homedir();
-  if (target === "claude") return path.join(home, ".claude", "mcp.json");
+  if (target === "claude") return path.join(home, ".claude.json");
   if (target === "antigravity") {
     return path.join(home, ".gemini", "antigravity", "mcp_config.json");
   }
@@ -40,14 +40,34 @@ export function setupAgent(
     return { target, configPath, dryRun: true, entry, written: false };
   }
 
+  // Read existing config without destroying it on parse failure
   let data: Record<string, unknown> = {};
   if (fs.existsSync(configPath)) {
     try {
       data = JSON.parse(fs.readFileSync(configPath, "utf8")) as Record<string, unknown>;
+    } catch (err) {
+      // Do NOT overwrite the user's file on JSON parse failure.
+      // Throw a clear error so the user can fix their config manually.
+      throw new Error(
+        `Failed to parse JSON at config path "${configPath}": ${err instanceof Error ? err.message : err}. ` +
+          "No user MCP config was modified. Please fix the JSON and retry.",
+      );
+    }
+  } else {
+    // Config does not exist yet; start with empty data
+    data = {};
+  }
+
+  // Create a backup of the existing config before overwriting (if not dryRun)
+  if (!dryRun && fs.existsSync(configPath)) {
+    const bakPath = configPath + ".bak";
+    try {
+      fs.copyFileSync(configPath, bakPath);
     } catch {
-      data = {};
+      // Backup failed; continue but warn the user
     }
   }
+
   const servers =
     data.mcpServers && typeof data.mcpServers === "object"
       ? (data.mcpServers as Record<string, unknown>)

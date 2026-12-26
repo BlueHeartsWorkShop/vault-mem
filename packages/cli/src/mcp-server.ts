@@ -4,15 +4,17 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import {
+  assertInsideVault,
   createEmbedProvider,
-  expandTilde,
+  formatFrontmatter,
   loadConfig,
   redact,
   search,
   slugify,
+  type ConfigOverrides,
 } from "@vault-mem/core";
 
-export function createVaultMcpServer(): McpServer {
+export function createVaultMcpServer(configOverrides?: ConfigOverrides): McpServer {
   const server = new McpServer({
     name: "vault-mem",
     version: "0.1.0",
@@ -30,8 +32,8 @@ export function createVaultMcpServer(): McpServer {
       },
     },
     async ({ query, k = 5 }) => {
-      const cfg = loadConfig();
-      const vault = path.resolve(expandTilde(cfg.vault));
+      const cfg = loadConfig(configOverrides);
+      const vault = cfg.vault;
       const embedProvider = createEmbedProvider(cfg);
       const r = await search(vault, query, {
         k,
@@ -68,10 +70,13 @@ export function createVaultMcpServer(): McpServer {
       },
     },
     async ({ filter = "" }) => {
-      const cfg = loadConfig();
-      const vault = path.resolve(expandTilde(cfg.vault));
-      const idxPath = path.join(vault, "index.md");
-      const recPath = path.join(vault, "recent-mem.md");
+      const cfg = loadConfig(configOverrides);
+      const vault = cfg.vault;
+      if (!fs.lstatSync(vault, { throwIfNoEntry: false })) {
+        return { content: [{ type: "text", text: "(index.md missing)\n\n---" }] };
+      }
+      const idxPath = assertInsideVault(vault, path.join(vault, "index.md"));
+      const recPath = assertInsideVault(vault, path.join(vault, "recent-mem.md"));
       const idx = fs.existsSync(idxPath)
         ? fs.readFileSync(idxPath, "utf8")
         : "(index.md missing)";
@@ -102,13 +107,14 @@ export function createVaultMcpServer(): McpServer {
       },
     },
     async ({ title, project = "general", content }) => {
-      const cfg = loadConfig();
-      const vault = path.resolve(expandTilde(cfg.vault));
+      const cfg = loadConfig(configOverrides);
+      const vault = cfg.vault;
       const day = new Date().toLocaleDateString("sv-SE");
-      const rel = `raw/remote/${day}-${slugify(title)}.md`;
-      const abs = path.join(vault, rel);
-      fs.mkdirSync(path.dirname(abs), { recursive: true });
       const cleanTitle = redact(title).trim();
+      const rel = `raw/remote/${day}-${slugify(cleanTitle)}.md`;
+      fs.mkdirSync(vault, { recursive: true });
+      const abs = assertInsideVault(vault, path.join(vault, rel));
+      fs.mkdirSync(path.dirname(abs), { recursive: true });
       const cleanBody = redact(content).trim();
       if (fs.existsSync(abs)) {
         const prev = fs.readFileSync(abs, "utf8").replace(/\n*$/, "\n");
@@ -116,7 +122,7 @@ export function createVaultMcpServer(): McpServer {
       } else {
         fs.writeFileSync(
           abs,
-          `---\ntitle: ${cleanTitle}\nproject: ${project}\ndate: ${day}\nsource: vault_note\n---\n\n${cleanBody}\n`,
+          `${formatFrontmatter({ title: cleanTitle, project: redact(project).trim(), date: day, source: "vault_note" })}\n${cleanBody}\n`,
           "utf8",
         );
       }
@@ -127,8 +133,8 @@ export function createVaultMcpServer(): McpServer {
   return server;
 }
 
-export async function startVaultMcpServer(): Promise<void> {
-  const server = createVaultMcpServer();
+export async function startVaultMcpServer(configOverrides?: ConfigOverrides): Promise<void> {
+  const server = createVaultMcpServer(configOverrides);
   await server.connect(new StdioServerTransport());
 }
 

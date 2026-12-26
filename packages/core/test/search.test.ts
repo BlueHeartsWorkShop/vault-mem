@@ -39,6 +39,29 @@ describe("search & db migrations", () => {
     }
   });
 
+  it("discards an embedding when the chunk rowid is reused while the request is pending", async () => {
+    const vault = makeVault();
+    try {
+      const page = path.join(vault, "wiki/howto/versioned.md");
+      fs.writeFileSync(page, "# First version\n\nOld content.");
+      const result = await buildIndex(vault, {
+        embed: {
+          enabled: true,
+          model: "mock-embed-v1",
+          embedFn: async () => {
+            fs.writeFileSync(page, "# Second version\n\nNew content.");
+            await buildIndex(vault);
+            return [[1, 0]];
+          },
+        },
+      });
+      expect(result.embedded).toBe(0);
+      expect(getDbStats(vault).embeddedChunks).toBe(0);
+    } finally {
+      fs.rmSync(vault, { recursive: true, force: true });
+    }
+  });
+
   it("supports hybrid search, qcache, and superseded penalty", async () => {
     const vault = makeVault();
     try {

@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { getMetaDir } from "../config.js";
+import { assertInsideVault } from "../vault.js";
 
 const MAX_EVENTS = 500;
 
@@ -51,7 +52,6 @@ function defaultRunRecord(): JobRunRecord {
 }
 
 export function readStatus(vault: string): RuntimeStatus {
-  const file = statusPath(vault);
   const fallback: RuntimeStatus = {
     updatedAt: new Date(0).toISOString(),
     lastJob: null,
@@ -62,6 +62,8 @@ export function readStatus(vault: string): RuntimeStatus {
       weekly: defaultRunRecord(),
     },
   };
+  if (!fs.existsSync(vault)) return fallback;
+  const file = assertInsideVault(vault, statusPath(vault));
   if (!fs.existsSync(file)) return fallback;
   try {
     const raw = JSON.parse(fs.readFileSync(file, "utf8")) as Partial<RuntimeStatus>;
@@ -81,9 +83,11 @@ export function readStatus(vault: string): RuntimeStatus {
 }
 
 export function writeStatus(vault: string, status: RuntimeStatus): void {
-  fs.mkdirSync(getMetaDir(vault), { recursive: true });
+  fs.mkdirSync(vault, { recursive: true });
+  const file = assertInsideVault(vault, statusPath(vault));
+  fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(
-    statusPath(vault),
+    file,
     `${JSON.stringify(status, null, 2)}\n`,
     "utf8",
   );
@@ -101,8 +105,9 @@ export function recordEvent(
     ...(event.data ? { data: event.data } : {}),
   };
 
-  fs.mkdirSync(getMetaDir(vault), { recursive: true });
-  const file = eventsPath(vault);
+  fs.mkdirSync(vault, { recursive: true });
+  const file = assertInsideVault(vault, eventsPath(vault));
+  fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.appendFileSync(file, `${JSON.stringify(entry)}\n`, "utf8");
 
   // Rotate if over MAX_EVENTS
@@ -139,7 +144,8 @@ export function recordEvent(
 }
 
 export function readEvents(vault: string, limit = 50): PipelineEvent[] {
-  const file = eventsPath(vault);
+  if (!fs.existsSync(vault)) return [];
+  const file = assertInsideVault(vault, eventsPath(vault));
   if (!fs.existsSync(file)) return [];
   try {
     const lines = fs.readFileSync(file, "utf8").split(/\r?\n/).filter(Boolean);

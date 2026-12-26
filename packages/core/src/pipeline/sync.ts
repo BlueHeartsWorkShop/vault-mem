@@ -4,6 +4,8 @@ import path from "node:path";
 import type { VaultMemConfig } from "../config.js";
 import { createEmbedProvider, type EmbedProvider } from "../providers/index.js";
 import { buildIndex, type BuildIndexResult } from "../search.js";
+import { redact } from "../redact.js";
+import { assertInsideVault } from "../vault.js";
 import { recordEvent } from "./events.js";
 import { collectPendingTurns } from "./promote.js";
 
@@ -14,6 +16,7 @@ export function gitCommit(
   if (!fs.existsSync(path.join(cfg.vault, ".git"))) {
     return { committed: false, pushed: false };
   }
+  let committed = false;
   try {
     execFileSync("git", ["-C", cfg.vault, "add", "-A"], { stdio: "ignore" });
     const status = execFileSync(
@@ -21,21 +24,21 @@ export function gitCommit(
       ["-C", cfg.vault, "status", "--porcelain"],
       { encoding: "utf8" },
     ).trim();
-    if (!status) {
-      return { committed: false, pushed: false };
+    if (status) {
+      execFileSync("git", ["-C", cfg.vault, "commit", "-q", "-m", message], {
+        stdio: "ignore",
+      });
+      committed = true;
     }
-    execFileSync("git", ["-C", cfg.vault, "commit", "-q", "-m", message], {
-      stdio: "ignore",
-    });
     let pushed = false;
     if (cfg.pipeline.gitAutoPush) {
       execFileSync("git", ["-C", cfg.vault, "push", "-q"], { stdio: "ignore" });
       pushed = true;
     }
-    return { committed: true, pushed };
+    return { committed, pushed };
   } catch (err) {
     return {
-      committed: false,
+      committed,
       pushed: false,
       error: err instanceof Error ? err.message : String(err),
     };
@@ -54,12 +57,12 @@ export function exportRecentSnapshot(cfg: VaultMemConfig): string {
     lines.push("No pending session turns.");
   } else {
     for (const t of turns) {
-      const snippet = t.userText.replace(/\s+/g, " ").slice(0, 140);
-      lines.push(`- [${t.project}] ${t.timestamp.slice(0, 16)} (${t.source}) — ${snippet}`);
+      const snippet = redact(t.userText).replace(/\s+/g, " ").slice(0, 140);
+      lines.push(`- [${redact(t.project)}] ${t.timestamp.slice(0, 16)} (${t.source}) — ${snippet}`);
     }
   }
   const content = `${lines.join("\n")}\n`;
-  fs.writeFileSync(path.join(cfg.vault, "recent-mem.md"), content, "utf8");
+  fs.writeFileSync(assertInsideVault(cfg.vault, path.join(cfg.vault, "recent-mem.md")), content, "utf8");
   return content;
 }
 
@@ -100,9 +103,9 @@ export async function sync(
     : { committed: false, pushed: false };
 
   recordEvent(cfg.vault, {
-    level: "info",
+    level: git.error ? "error" : "info",
     job: "sync",
-    message: `sync completed (${indexResult.total} pages, ${indexResult.indexed} indexed, ${indexResult.totalChunks} chunks)`,
+    message: git.error ?? `sync completed (${indexResult.total} pages, ${indexResult.indexed} indexed, ${indexResult.totalChunks} chunks)`,
     data: { ...indexResult },
   });
 

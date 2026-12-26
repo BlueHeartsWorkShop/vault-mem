@@ -22,7 +22,7 @@ describe("config", () => {
   it("returns neutral defaults when config file is missing", () => {
     const dir = makeTmp();
     const cfg = loadConfig({ configPath: path.join(dir, "missing.json") });
-    expect(cfg.vault).toBe("~/vault-mem");
+    expect(cfg.vault).toBe(path.join(os.homedir(), "vault-mem"));
     expect(cfg.locale).toBe("en");
     expect(cfg.embed.enabled).toBe(false);
     expect(cfg.scheduler.label).toBe("dev.vault-mem.tick");

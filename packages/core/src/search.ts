@@ -181,6 +181,8 @@ interface PageRow {
 
 interface PendingChunkRow {
   id: number | bigint;
+  rel: string;
+  hash: string | null;
   title: string | null;
   heading: string | null;
   text: string | null;
@@ -338,7 +340,8 @@ export async function buildIndex(
       }
 
       const pending = db
-        .prepare("SELECT id, title, heading, text FROM chunks WHERE vec IS NULL")
+        .prepare(`SELECT c.id, c.rel, p.hash, c.title, c.heading, c.text
+          FROM chunks c JOIN pages p ON p.rel = c.rel WHERE c.vec IS NULL`)
         .all() as unknown as PendingChunkRow[];
 
       if (pending.length > 0) {
@@ -359,7 +362,9 @@ export async function buildIndex(
               );
             }
             const updateChunk = db.prepare(
-              "UPDATE chunks SET vec = ?, model = ? WHERE id = ?",
+              `UPDATE chunks SET vec = ?, model = ?
+               WHERE id = ? AND rel = ? AND title IS ? AND heading IS ? AND text IS ? AND vec IS NULL
+                 AND EXISTS (SELECT 1 FROM pages WHERE rel = chunks.rel AND hash IS ?)`,
             );
             db.exec("BEGIN");
             try {
@@ -373,9 +378,14 @@ export async function buildIndex(
                     ? rawVec
                     : Float32Array.from(rawVec as number[]);
                 if (vec.length === 0) throw new Error("embedding returned an empty vector");
-                dim = vec.length;
-                updateChunk.run(toBlob(vec), embedCfg.model, batch[j].id);
-                embedded++;
+                const row = batch[j];
+                const update = updateChunk.run(
+                  toBlob(vec), embedCfg.model, row.id, row.rel, row.title, row.heading, row.text, row.hash,
+                );
+                if (update.changes) {
+                  dim = vec.length;
+                  embedded++;
+                }
               }
               db.exec("COMMIT");
             } catch (err) {

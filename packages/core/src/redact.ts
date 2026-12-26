@@ -9,33 +9,57 @@ export interface RedactOptions {
 
 const REDACTED = "[REDACTED]";
 
-function escapeRegex(s: string): string {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+// Match the glob from right to left without regex backtracking.
+function matchesGlob(rel: string, pattern: string, anchored: boolean): boolean {
+  let next = new Uint8Array(rel.length + 1);
+  let current = new Uint8Array(rel.length + 1);
+  for (let i = 0; i <= rel.length; i++) {
+    next[i] = Number(i === rel.length || rel[i] === "/");
+  }
+
+  const tokens = pattern.match(/\*\*\/|\*\*|[\s\S]/g) ?? [];
+  for (const token of tokens.reverse()) {
+    let slashMatched = false;
+    for (let i = rel.length; i >= 0; i--) {
+      const ch = rel[i];
+      if (token === "**/") {
+        if (ch === "/" && next[i + 1]) slashMatched = true;
+        current[i] = Number(next[i] || slashMatched);
+      } else if (token === "**" || token === "*") {
+        current[i] = next[i] || (ch && (token === "**" || ch !== "/") ? current[i + 1] : 0);
+      } else {
+        current[i] = ch && (token === "?" ? ch !== "/" : token === ch) ? next[i + 1] : 0;
+      }
+    }
+    [next, current] = [current, next];
+  }
+
+  if (next[0]) return true;
+  if (anchored) return false;
+  for (let i = 1; i < rel.length; i++) {
+    if (rel[i - 1] === "/" && next[i]) return true;
+  }
+  return false;
 }
 
-function globToRegexSource(pattern: string): string {
+function redactPem(input: string): string {
+  const markers = input.matchAll(/-----(BEGIN|END) [A-Z0-9 ]{0,64}PRIVATE KEY-----/g);
   let out = "";
-  for (let i = 0; i < pattern.length; i++) {
-    const ch = pattern[i];
-    if (ch === "*") {
-      if (pattern[i + 1] === "*") {
-        i++;
-        if (pattern[i + 1] === "/") {
-          i++;
-          out += "(?:.*/)?";
-        } else {
-          out += ".*";
-        }
-      } else {
-        out += "[^/]*";
-      }
-    } else if (ch === "?") {
-      out += "[^/]";
-    } else {
-      out += escapeRegex(ch);
+  let cursor = 0;
+  let bodyStart = 0;
+  for (const marker of markers) {
+    if (bodyStart) {
+      cursor = marker[1] === "END"
+        ? marker.index + marker[0].length
+        : Math.min(bodyStart + 4096, marker.index);
+      bodyStart = 0;
+    }
+    if (marker[1] === "BEGIN") {
+      out += input.slice(cursor, marker.index) + REDACTED;
+      bodyStart = marker.index + marker[0].length;
     }
   }
-  return out;
+  return out + input.slice(bodyStart ? bodyStart + 4096 : cursor);
 }
 
 export function redact(
@@ -47,11 +71,9 @@ export function redact(
       ? options
       : Boolean(options?.pii ?? options?.redactPii ?? false);
 
-  let out = input;
-
-  // PEM private key blocks (multiline, must run before other token rules).
+  let out = redactPem(input);
   out = out.replace(
-    /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g,
+    /\bPuTTY-User-Key-File-[^\r\n]*(?:\r?\n(?:[A-Za-z][A-Za-z -]*: [^\r\n]*|[A-Za-z0-9+/=]+)(?=\r?\n|$)){0,256}/g,
     REDACTED,
   );
 
@@ -63,7 +85,7 @@ export function redact(
 
   // URL basic auth: scheme://user:pass@host
   out = out.replace(
-    /([a-zA-Z][a-zA-Z0-9+.-]*:\/\/)([^/\s:@]+):([^/\s@]+)@/g,
+    /(?<![A-Za-z0-9+.-])([a-zA-Z][a-zA-Z0-9+.-]*:\/\/)([^/\s:@]+):([^/\s@]+)@/g,
     `$1${REDACTED}@`,
   );
 
@@ -80,8 +102,16 @@ export function redact(
   out = out.replace(/\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{10,}\b/g, REDACTED);
   out = out.replace(/\bgithub_pat_[A-Za-z0-9_]{10,}\b/g, REDACTED);
 
+  // npm tokens
+  out = out.replace(/\bnpm_[A-Za-z0-9]{36,}/g, REDACTED);
+
   // AWS access keys
   out = out.replace(/\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g, REDACTED);
+
+  out = out.replace(
+    /(\bAWS_SECRET_ACCESS_KEY\s*[:=]\s*)['"]?[A-Za-z0-9/+=]{20,}['"]?/gi,
+    `$1${REDACTED}`,
+  );
 
   // Google API keys
   out = out.replace(/\bAIza[0-9A-Za-z_-]{35}\b/g, REDACTED);
@@ -117,9 +147,10 @@ export function redact(
 }
 
 export function loadIgnorePatterns(vault: string): string[] {
-  const file = path.join(expandTilde(vault), ".vaultmemignore");
+  const root = expandTilde(vault);
+  const file = path.join(root, ".vaultmemignore");
   try {
-    if (!fs.existsSync(file)) return [];
+    if (fs.lstatSync(root).isSymbolicLink() || !fs.lstatSync(file).isFile()) return [];
     const raw = fs.readFileSync(file, "utf8");
     return raw
       .split(/\r?\n/)
@@ -139,30 +170,11 @@ export function isIgnored(relPath: string, patterns: string[]): boolean {
     if (!trimmed || trimmed.startsWith("#")) continue;
     if (trimmed.startsWith("!")) continue;
 
-    const dirOnly = trimmed.endsWith("/");
     let pattern = trimmed.replace(/\\/g, "/").replace(/\/+$/, "");
-    if (!pattern) continue;
-
+    if (!pattern || pattern.length > 1024) continue;
     const anchored = pattern.startsWith("/") || pattern.includes("/");
     pattern = pattern.replace(/^\/+/, "");
-    const body = globToRegexSource(pattern);
-
-    if (dirOnly) {
-      const rx = anchored
-        ? new RegExp(`^${body}(?:/|$)`)
-        : new RegExp(`(?:^|/)${body}(?:/|$)`);
-      if (rx.test(rel)) return true;
-      continue;
-    }
-
-    if (anchored) {
-      if (new RegExp(`^${body}$`).test(rel)) return true;
-      // Also match if the pattern names a directory with ignored children.
-      if (new RegExp(`^${body}/`).test(rel)) return true;
-    } else {
-      if (new RegExp(`(?:^|/)${body}$`).test(rel)) return true;
-      if (new RegExp(`(?:^|/)${body}/`).test(rel)) return true;
-    }
+    if (matchesGlob(rel, pattern, anchored)) return true;
   }
 
   return false;

@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import type { Dirent } from "node:fs";
 import path from "node:path";
 import { expandTilde } from "./config.js";
@@ -102,6 +102,31 @@ export function safeWikiPath(rel: string): string | null {
   return normalized;
 }
 
+function isInside(root: string, target: string): boolean {
+  const rel = path.relative(root, target);
+  return rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+}
+
+export function assertInsideVault(vaultDir: string, targetPath: string): string {
+  const vault = path.resolve(vaultDir);
+  const target = path.resolve(targetPath);
+  if (!isInside(vault, target)) throw new Error(`Path escapes vault: ${target}`);
+  if (lstatSync(vault).isSymbolicLink()) throw new Error(`Vault is a symbolic link: ${vault}`);
+
+  const root = realpathSync(vault);
+  const segments = path.relative(vault, target).split(path.sep).filter(Boolean);
+  let ancestor = root;
+  for (const [index, segment] of segments.entries()) {
+    const next = path.join(ancestor, segment);
+    const stat = lstatSync(next, { throwIfNoEntry: false });
+    if (!stat) return path.join(ancestor, ...segments.slice(index));
+    if (stat.isSymbolicLink()) throw new Error(`Path is a symbolic link: ${next}`);
+    ancestor = realpathSync(next);
+    if (!isInside(root, ancestor)) throw new Error(`Path escapes vault: ${target}`);
+  }
+  return ancestor;
+}
+
 export function walkMarkdown(
   rootDir: string,
   baseDir?: string,
@@ -110,6 +135,12 @@ export function walkMarkdown(
   const root = path.resolve(rootDir);
   const base = path.resolve(baseDir ?? rootDir);
   const results: string[] = [];
+  let realRoot: string;
+  try {
+    realRoot = assertInsideVault(isInside(base, root) ? base : root, root);
+  } catch {
+    return results;
+  }
 
   const walk = (dir: string): void => {
     let entries: Dirent[];
@@ -119,10 +150,15 @@ export function walkMarkdown(
       return;
     }
     for (const entry of entries) {
-      if (entry.name.startsWith(".")) continue;
+      if (entry.name.startsWith(".") || entry.isSymbolicLink()) continue;
       const full = path.join(dir, entry.name);
       const rel = path.relative(base, full).split(path.sep).join("/");
       if (isIgnored(rel, ignorePatterns)) continue;
+      try {
+        if (!isInside(realRoot, realpathSync(full))) continue;
+      } catch {
+        continue;
+      }
       if (entry.isDirectory()) {
         walk(full);
       } else if (entry.isFile() && entry.name.toLowerCase().endsWith(".md")) {
@@ -172,10 +208,13 @@ export function initVault(vaultDir: string, options?: InitVaultOptions): InitVau
   const messages = getMessages(options?.locale ?? "en");
   const created: string[] = [];
 
+  if (lstatSync(vault, { throwIfNoEntry: false })?.isSymbolicLink()) {
+    throw new Error(`Vault is a symbolic link: ${vault}`);
+  }
   mkdirSync(vault, { recursive: true });
 
   for (const dir of VAULT_DIRS) {
-    const full = path.join(vault, dir);
+    const full = assertInsideVault(vault, path.join(vault, dir));
     if (!existsSync(full)) {
       mkdirSync(full, { recursive: true });
       created.push(dir);
@@ -190,15 +229,15 @@ export function initVault(vaultDir: string, options?: InitVaultOptions): InitVau
   ];
 
   for (const [name, content] of files) {
-    const full = path.join(vault, name);
+    const full = assertInsideVault(vault, path.join(vault, name));
     if (!existsSync(full)) {
-      writeFileSync(full, content, "utf8");
+      writeFileSync(full, content, { encoding: "utf8", flag: "wx" });
       created.push(name);
     }
   }
 
   let gitInitialized = false;
-  if (options?.initGit && !existsSync(path.join(vault, ".git"))) {
+  if (options?.initGit && !existsSync(assertInsideVault(vault, path.join(vault, ".git")))) {
     let result = spawnSync("git", ["init", "-b", "main"], {
       cwd: vault,
       stdio: "ignore",

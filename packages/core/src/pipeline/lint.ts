@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { VaultMemConfig } from "../config.js";
 import { loadIgnorePatterns } from "../redact.js";
-import { parseFrontmatter, walkMarkdown } from "../vault.js";
+import { assertInsideVault, parseFrontmatter, walkMarkdown } from "../vault.js";
 import { recordEvent } from "./events.js";
 
 export interface LintReport {
@@ -55,7 +55,7 @@ export function lint(
   if (options.writeReport) {
     const day = new Date().toLocaleDateString("sv-SE");
     const rel = `outputs/reports/${day}-lint.md`;
-    const abs = path.join(cfg.vault, rel);
+    const abs = assertInsideVault(cfg.vault, path.join(cfg.vault, rel));
     fs.mkdirSync(path.dirname(abs), { recursive: true });
     const lines = [
       `# Vault Lint Report (${day})`,

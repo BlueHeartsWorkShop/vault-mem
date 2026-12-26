@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { validateScheduleLabel } from "./types.js";
 import type {
   ScheduleInstallOptions,
   SchedulerAdapter,
@@ -25,25 +26,25 @@ function unitDir(): string {
   return path.join(xdg || path.join(os.homedir(), ".config"), "systemd", "user");
 }
 
-function sanitizeUnit(label: string): string {
-  return label.replace(/[^a-zA-Z0-9._-]/g, "-");
-}
-
 export class SystemdScheduler implements SchedulerAdapter {
   readonly backend = "systemd" as const;
 
   async install(options: ScheduleInstallOptions): Promise<{ ok: boolean; message: string }> {
-    const unit = sanitizeUnit(options.label);
+    const unit = validateScheduleLabel(options.label);
+    const argv = [options.command, ...options.args];
+    if (argv.some((arg) => /[\r\n]/.test(arg))) {
+      throw new Error("Scheduler command and arguments must be single-line strings");
+    }
     const dir = unitDir();
     fs.mkdirSync(dir, { recursive: true });
-    const execStart = [options.command, ...options.args]
-      .map((a) => (/\s/.test(a) ? `"${a.replace(/"/g, '\\"')}"` : a))
+    const execStart = argv
+      .map((arg) => `"${arg.replace(/["\\]/g, "\\$&").replace(/%/g, "%%")}"`)
       .join(" ");
     const minutes = Math.max(1, Math.round(options.intervalSeconds / 60));
 
     fs.writeFileSync(
       path.join(dir, `${unit}.service`),
-      `[Unit]\nDescription=vault-mem scheduled tick\n\n[Service]\nType=oneshot\nExecStart=${execStart}\n`,
+      `[Unit]\nDescription=vault-mem scheduled tick\n\n[Service]\nType=oneshot\nExecStart=:${execStart}\n`,
       "utf8",
     );
     fs.writeFileSync(
@@ -53,7 +54,7 @@ export class SystemdScheduler implements SchedulerAdapter {
     );
 
     await run("systemctl", ["--user", "daemon-reload"]);
-    const res = await run("systemctl", ["--user", "enable", "--now", `${unit}.timer`]);
+    const res = await run("systemctl", ["--user", "enable", "--now", "--", `${unit}.timer`]);
     return {
       ok: res.ok,
       message: res.ok
@@ -63,9 +64,9 @@ export class SystemdScheduler implements SchedulerAdapter {
   }
 
   async uninstall(label: string): Promise<{ ok: boolean; message: string }> {
-    const unit = sanitizeUnit(label);
+    const unit = validateScheduleLabel(label);
     const dir = unitDir();
-    await run("systemctl", ["--user", "disable", "--now", `${unit}.timer`]);
+    await run("systemctl", ["--user", "disable", "--now", "--", `${unit}.timer`]);
     for (const ext of [".service", ".timer"]) {
       const f = path.join(dir, `${unit}${ext}`);
       if (fs.existsSync(f)) fs.unlinkSync(f);
@@ -75,8 +76,8 @@ export class SystemdScheduler implements SchedulerAdapter {
   }
 
   async status(label: string): Promise<SchedulerStatus> {
-    const unit = sanitizeUnit(label);
-    const res = await run("systemctl", ["--user", "is-active", `${unit}.timer`]);
+    const unit = validateScheduleLabel(label);
+    const res = await run("systemctl", ["--user", "is-active", "--", `${unit}.timer`]);
     const state = res.stdout.trim() || "inactive";
     return {
       platform: process.platform,

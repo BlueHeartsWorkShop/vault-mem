@@ -10,7 +10,7 @@ use regex::Regex;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
-use std::io::{self, BufRead, Write};
+use std::io::{self, BufRead, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -73,8 +73,9 @@ fn resolve_vault(cfg: &Value) -> PathBuf {
     home_dir().join("vault-mem")
 }
 
-fn resolve_embed_config(cfg: &Value) -> (bool, String, String, Option<String>, f64) {
+fn resolve_embed_config(cfg: &Value) -> (bool, bool, String, String, Option<String>, f64) {
     let embed = cfg.get("embed");
+    let ollama = embed.and_then(|e| e.get("provider")).and_then(Value::as_str) == Some("ollama");
     let enabled = std::env::var("VAULT_MEM_EMBED_ENABLED")
         .ok()
         .map(|v| matches!(v.trim().to_lowercase().as_str(), "1" | "true" | "yes" | "on"))
@@ -109,7 +110,7 @@ fn resolve_embed_config(cfg: &Value) -> (bool, String, String, Option<String>, f
         .and_then(|v| v.as_f64())
         .unwrap_or(DEFAULT_MIN_SIMILARITY);
 
-    (enabled, url.trim_end_matches('/').to_string(), model, api_key, min_sim)
+    (enabled, ollama, url.trim_end_matches('/').to_string(), model, api_key, min_sim)
 }
 
 fn now_ms() -> i64 {
@@ -221,25 +222,33 @@ fn from_blob(b: &[u8]) -> Vec<f32> {
         .collect()
 }
 
-fn embed_text(url: &str, model: &str, api_key: Option<&str>, input: &str) -> Result<Vec<f32>, String> {
+fn embed_text(ollama: bool, url: &str, model: &str, api_key: Option<&str>, input: &str) -> Result<Vec<f32>, String> {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(30)))
         .build()
         .into();
-    let endpoint = format!("{}/embeddings", url.trim_end_matches('/'));
+    let endpoint = if ollama {
+        let base = url.strip_suffix("/v1").or_else(|| url.strip_suffix("/V1")).unwrap_or(url);
+        format!("{base}/api/embed")
+    } else {
+        format!("{url}/embeddings")
+    };
     let mut req = agent.post(&endpoint);
-    if let Some(key) = api_key {
+    if let Some(key) = api_key.filter(|_| !ollama) {
         req = req.header("Authorization", &format!("Bearer {key}"));
     }
     let mut res = req
         .send_json(json!({ "model": model, "input": [input] }))
         .map_err(|e| format!("embed error: {e}"))?;
     let v: Value = res.body_mut().read_json().map_err(|e| format!("embed parse: {e}"))?;
-    let arr = v
-        .get("data")
-        .and_then(|d| d.get(0))
-        .and_then(|d| d.get("embedding"))
-        .and_then(|e| e.as_array())
+    let embedding = if ollama {
+        v.pointer("/embeddings/0")
+    } else {
+        v.pointer("/data/0/embedding")
+    };
+    let arr = embedding
+        .and_then(Value::as_array)
+        .filter(|arr| !arr.is_empty())
         .ok_or_else(|| "embed: missing embedding array".to_string())?;
     let mut vec: Vec<f32> = arr.iter().map(|x| x.as_f64().unwrap_or(0.0) as f32).collect();
     let norm = vec.iter().map(|x| x * x).sum::<f32>().sqrt();
@@ -263,7 +272,7 @@ fn open_db(vault: &Path) -> Result<Connection, String> {
 
 fn run_search(vault: &Path, cfg: &Value, query: &str, k: usize) -> Result<Value, String> {
     let db = open_db(vault)?;
-    let (embed_enabled, embed_url, embed_model, api_key, min_sim) = resolve_embed_config(cfg);
+    let (embed_enabled, ollama, embed_url, embed_model, api_key, min_sim) = resolve_embed_config(cfg);
 
     let mut ranked: HashMap<i64, f64> = HashMap::new();
     let mut add_rank = |ids: &[i64]| {
@@ -303,10 +312,11 @@ fn run_search(vault: &Path, cfg: &Value, query: &str, k: usize) -> Result<Value,
     let mut vector_used = false;
     let mut vector_error: Option<String> = None;
     let mut sims: HashMap<i64, f64> = HashMap::new();
+    let mut best_sim = 0.0_f64;
 
     if embed_enabled {
         let mut stmt = db
-            .prepare("SELECT id, vec FROM chunks WHERE vec IS NOT NULL AND model = ?")
+            .prepare("SELECT id, vec FROM chunks WHERE vec IS NOT NULL AND (model IS NULL OR model = '' OR model = ?)")
             .map_err(|e| e.to_string())?;
         let rows: Vec<(i64, Vec<u8>)> = stmt
             .query_map(params![embed_model], |r| Ok((r.get(0)?, r.get(1)?)))
@@ -326,7 +336,7 @@ fn run_search(vault: &Path, cfg: &Value, query: &str, k: usize) -> Result<Value,
 
             let q_res = match cached {
                 Some(b) => Ok(from_blob(&b)),
-                None => embed_text(&embed_url, &embed_model, api_key.as_deref(), query).map(|v| {
+                None => embed_text(ollama, &embed_url, &embed_model, api_key.as_deref(), &key).map(|v| {
                     let _ = db.execute(
                         "INSERT OR REPLACE INTO qcache (model, query, vec, at) VALUES (?, ?, ?, ?)",
                         params![embed_model, key, to_blob(&v), now_ms()],
@@ -343,10 +353,24 @@ fn run_search(vault: &Path, cfg: &Value, query: &str, k: usize) -> Result<Value,
                 Ok(qv) => {
                     let mut scored: Vec<(i64, f64)> = rows
                         .into_iter()
-                        .map(|(id, blob)| {
+                        .filter_map(|(id, blob)| {
                             let v = from_blob(&blob);
-                            let dot = v.iter().zip(qv.iter()).map(|(a, b)| (*a as f64) * (*b as f64)).sum::<f64>();
-                            (id, dot)
+                            if v.len() != qv.len() || v.is_empty() {
+                                return None;
+                            }
+                            let mut dot = 0.0;
+                            let mut v_norm = 0.0;
+                            let mut q_norm = 0.0;
+                            for (&a, &b) in v.iter().zip(&qv) {
+                                let (a, b) = (f64::from(a), f64::from(b));
+                                dot += a * b;
+                                v_norm += a * a;
+                                q_norm += b * b;
+                            }
+                            let norm = (v_norm * q_norm).sqrt();
+                            let sim = if norm == 0.0 { 0.0 } else { dot / norm };
+                            best_sim = best_sim.max(sim);
+                            (sim >= min_sim).then_some((id, sim))
                         })
                         .collect();
                     scored.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
@@ -363,29 +387,33 @@ fn run_search(vault: &Path, cfg: &Value, query: &str, k: usize) -> Result<Value,
     }
 
     for (id, score) in ranked.iter_mut() {
-        let status: Option<String> = db
-            .query_row("SELECT status FROM chunks WHERE id = ?", params![*id], |r| r.get(0))
+        let status = db
+            .query_row("SELECT status FROM chunks WHERE id = ?", params![*id], |r| {
+                r.get::<_, Option<String>>(0)
+            })
             .optional()
-            .unwrap_or(None);
-        if let Some(st) = status {
-            let low = st.to_lowercase();
-            if low == "superseded" || low == "deprecated" {
-                *score *= SUPERSEDED_PENALTY;
-            }
+            .map_err(|e| e.to_string())?
+            .flatten()
+            .unwrap_or_default();
+        if matches!(status.trim().to_ascii_lowercase().as_str(), "superseded" | "deprecated") {
+            *score *= SUPERSEDED_PENALTY;
         }
     }
 
     let mut sorted: Vec<(i64, f64)> = ranked.into_iter().collect();
-    sorted.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+    sorted.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
     sorted.truncate(k);
 
     let mut results = Vec::new();
     for (id, score) in sorted {
-        let row: Option<(String, String, String, String, String, String)> = db
+        let row = db
             .query_row(
                 "SELECT rel, title, heading, text, status, superseded_by FROM chunks WHERE id = ?",
                 params![id],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)),
+                |r| {
+                    let text = |index| r.get::<_, Option<String>>(index).map(Option::unwrap_or_default);
+                    Ok((text(0)?, text(1)?, text(2)?, text(3)?, text(4)?, text(5)?))
+                },
             )
             .optional()
             .map_err(|e| e.to_string())?;
@@ -410,17 +438,12 @@ fn run_search(vault: &Path, cfg: &Value, query: &str, k: usize) -> Result<Value,
         }
     }
 
-    let best_sim = sims.values().copied().reduce(f64::max);
-    let weak = if vector_used {
-        best_sim.unwrap_or(0.0) < min_sim
-    } else {
-        keyword_hits == 0
-    };
+    let weak = keyword_hits == 0 && sims.is_empty();
 
     let mut out = json!({
         "mode": if vector_used { "hybrid" } else { "keyword" },
         "keywordHits": keyword_hits,
-        "bestSimilarity": best_sim.map(|s| (s * 1000.0).round() / 1000.0),
+        "bestSimilarity": vector_used.then(|| (best_sim * 1000.0).round() / 1000.0),
         "weak": weak,
         "results": results,
     });
@@ -434,25 +457,33 @@ fn handle_mcp(vault: &Path, cfg: &Value) {
     let stdin = io::stdin();
     let mut stdout = io::stdout();
     for line in stdin.lock().lines().map_while(Result::ok) {
-        if line.trim().is_empty() {
-            continue;
-        }
-        let Ok(req) = serde_json::from_str::<Value>(&line) else {
+        let req = match serde_json::from_str::<Value>(&line) {
+            Ok(req) => req,
+            Err(_) => {
+                let resp = json!({
+                    "jsonrpc": "2.0", "id": null,
+                    "error": { "code": -32700, "message": "Parse error" }
+                });
+                let _ = writeln!(stdout, "{resp}");
+                let _ = stdout.flush();
+                continue;
+            }
+        };
+        let Some(id) = req.get("id") else {
             continue;
         };
-        let id = req.get("id").cloned();
         let method = req.get("method").and_then(|m| m.as_str()).unwrap_or("");
         let resp = match method {
             "initialize" => json!({
                 "jsonrpc": "2.0",
                 "id": id,
                 "result": {
-                    "protocolVersion": "2024-11-05",
+                    "protocolVersion": req.pointer("/params/protocolVersion").and_then(Value::as_str).unwrap_or("2024-11-05"),
                     "capabilities": { "tools": {} },
                     "serverInfo": { "name": "vault-mem-mcp", "version": VERSION }
                 }
             }),
-            "notifications/initialized" => continue,
+            "ping" => json!({ "jsonrpc": "2.0", "id": id, "result": {} }),
             "tools/list" => json!({
                 "jsonrpc": "2.0",
                 "id": id,
@@ -474,10 +505,19 @@ fn handle_mcp(vault: &Path, cfg: &Value) {
                 }
             }),
             "tools/call" => {
-                let args = req.pointer("/params/arguments").cloned().unwrap_or_else(|| json!({}));
-                let query = args.get("query").and_then(|v| v.as_str()).unwrap_or("");
-                let k = args.get("k").and_then(|v| v.as_u64()).unwrap_or(5) as usize;
-                match run_search(vault, cfg, query, k) {
+                let query = req.pointer("/params/arguments/query").and_then(Value::as_str)
+                    .unwrap_or_default().trim();
+                let k = req.pointer("/params/arguments/k")
+                    .and_then(Value::as_f64)
+                    .map_or(5, |k| k.clamp(1.0, 15.0) as usize);
+                let result = if req.pointer("/params/name").and_then(Value::as_str) != Some("vault_search") {
+                    Err("Unknown tool".into())
+                } else if query.is_empty() {
+                    Err("vault_search requires a non-empty query".into())
+                } else {
+                    run_search(vault, cfg, query, k)
+                };
+                match result {
                     Ok(res) => json!({
                         "jsonrpc": "2.0",
                         "id": id,
@@ -506,6 +546,46 @@ fn handle_mcp(vault: &Path, cfg: &Value) {
     }
 }
 
+fn context_snippet(vault: &Path) -> String {
+    const LIMIT: usize = 32 * 1024;
+    const SEPARATOR: &str = "\n\n---\n\n";
+    let Ok(root) = vault.canonicalize() else {
+        return String::new();
+    };
+    let mut snippet = String::new();
+    for (name, lines) in [("index.md", 40), ("recent-mem.md", 20)] {
+        let Ok(target) = root.join(name).canonicalize() else {
+            continue;
+        };
+        if !target.starts_with(&root) || !target.is_file() {
+            continue;
+        }
+        let separator = if snippet.is_empty() { "" } else { SEPARATOR };
+        let remaining = LIMIT.saturating_sub(snippet.len() + separator.len());
+        if remaining == 0 {
+            break;
+        }
+        let Ok(file) = std::fs::File::open(target) else {
+            continue;
+        };
+        let mut bytes = Vec::new();
+        if file.take(remaining as u64).read_to_end(&mut bytes).is_err() {
+            continue;
+        }
+        let text = String::from_utf8_lossy(&bytes);
+        let mut prefix = text.len().min(remaining);
+        while !text.is_char_boundary(prefix) {
+            prefix -= 1;
+        }
+        let context = text[..prefix].lines().take(lines).collect::<Vec<_>>().join("\n");
+        if !context.is_empty() {
+            snippet.push_str(separator);
+            snippet.push_str(&context);
+        }
+    }
+    snippet
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let cfg = read_config();
@@ -514,10 +594,17 @@ fn main() {
     match args.first().map(String::as_str) {
         None | Some("mcp") => handle_mcp(&vault, &cfg),
         Some("search") => {
-            let query = args.get(1).map(String::as_str).unwrap_or("");
+            let mut i = 1;
+            while i < args.len() && !args[i].starts_with("--") {
+                i += 1;
+            }
+            let query = args[1..i].join(" ");
+            if query.trim().is_empty() {
+                eprintln!("Usage: vault-mem-mcp search <query> [--k N] [--json]");
+                std::process::exit(1);
+            }
             let mut k = 5usize;
             let mut as_json = false;
-            let mut i = 2;
             while i < args.len() {
                 if args[i] == "--k" {
                     k = args.get(i + 1).and_then(|s| s.parse().ok()).unwrap_or(5);
@@ -529,7 +616,7 @@ fn main() {
                     i += 1;
                 }
             }
-            match run_search(&vault, &cfg, query, k) {
+            match run_search(&vault, &cfg, &query, k) {
                 Ok(res) => {
                     if as_json {
                         println!("{}", serde_json::to_string_pretty(&res).unwrap());
@@ -554,10 +641,7 @@ fn main() {
             }
         }
         Some("context") => {
-            let idx = std::fs::read_to_string(vault.join("index.md")).unwrap_or_default();
-            let rec = std::fs::read_to_string(vault.join("recent-mem.md")).unwrap_or_default();
-            let snippet = [idx, rec].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n\n---\n\n");
-            println!("{}", json!({ "additionalContext": snippet }));
+            println!("{}", json!({ "additionalContext": context_snippet(&vault) }));
         }
         Some(other) => {
             eprintln!("Unknown command: {other}\nUsage: vault-mem-mcp [mcp | search <query> [--k N] [--json] | context]");

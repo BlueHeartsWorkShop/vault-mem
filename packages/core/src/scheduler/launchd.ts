@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { validateScheduleLabel } from "./types.js";
 import type {
   ScheduleInstallOptions,
   SchedulerAdapter,
@@ -32,7 +33,7 @@ export class LaunchdScheduler implements SchedulerAdapter {
   readonly backend = "launchd" as const;
 
   private plistPath(label: string): string {
-    return path.join(os.homedir(), "Library", "LaunchAgents", `${label}.plist`);
+    return path.join(os.homedir(), "Library", "LaunchAgents", `${validateScheduleLabel(label)}.plist`);
   }
 
   private get uid(): number {
@@ -83,6 +84,7 @@ ${programArgs}
   }
 
   async status(label: string): Promise<SchedulerStatus> {
+    validateScheduleLabel(label);
     const res = await run("launchctl", ["print", `gui/${this.uid}/${label}`]);
     const text = `${res.stdout}\n${res.stderr}`;
     if (!res.ok && !text.includes(label)) {

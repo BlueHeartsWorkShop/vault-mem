@@ -22,3 +22,10 @@ export interface SchedulerAdapter {
   uninstall(label: string): Promise<{ ok: boolean; message: string }>;
   status(label: string): Promise<SchedulerStatus>;
 }
+
+export function validateScheduleLabel(label: string): string {
+  if (!/^[A-Za-z0-9._-]+$/.test(label) || /[\r\n]/.test(label)) {
+    throw new Error(`Invalid scheduler label: ${JSON.stringify(label)}`);
+  }
+  return label;
+}
