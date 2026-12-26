@@ -150,7 +150,7 @@ fs.writeFileSync(
       mcpServers: {
         "vault-mem-monitor": {
           command: "node",
-          args: ["--no-warnings", "./dist/mcp-server.mjs"],
+          args: ["--no-warnings", "${PLUGIN_ROOT}/dist/mcp-server.mjs"],
         },
       },
     },

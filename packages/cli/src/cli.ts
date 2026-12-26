@@ -278,12 +278,14 @@ async function main(): Promise<void> {
     const sub = positional[1] ?? "status";
     const scheduler = getScheduler();
     if (sub === "install") {
+      const resolvedExecPath = fs.existsSync(process.execPath) ? fs.realpathSync(process.execPath) : process.execPath;
+      const resolvedCliPath = fs.existsSync(process.argv[1]) ? fs.realpathSync(process.argv[1]) : process.argv[1];
       const r = await scheduler.install({
         label: resolvedCfg.scheduler.label,
         intervalSeconds: resolvedCfg.scheduler.intervalSeconds,
-        command: process.execPath,
+        command: resolvedExecPath,
         args: [
-          "--no-warnings", process.argv[1], "tick",
+          "--no-warnings", resolvedCliPath, "tick",
           ...(configPath ? ["--config", path.resolve(expandTilde(configPath))] : []),
           ...(vaultFlag ? ["--vault", vaultPath] : []),
         ],
