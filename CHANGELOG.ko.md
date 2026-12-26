@@ -6,6 +6,17 @@ vault-mem의 주요 변경 사항을 기록합니다. [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-12-27
+
+### 추가
+
+- Antigravity MCP App 사이드 패널(`aux_pane`)·전역 사이드바(`global`) 진입점, `assets/logo.svg` 플러그인 아이콘, `suggestedPrompts`, `author` 메타데이터를 추가해 경고 없이 네이티브로 표시되도록 개선했습니다.
+- Antigravity 호스트 테마 연동(`applyDocumentTheme`·`applyHostStyleVariables`), 헤더·섹션 SVG 아이콘, 상태별 헬스 배너, 모델·스케줄 칩, 카테고리 분포 바·범례, 미컴파일 접이식 목록, 이벤트/Git 커밋 탭 로그, 자동 폴링을 갖춘 대시보드 UI로 전면 개편했습니다.
+
+### 변경
+
+- Antigravity `mcp_config.json` 서버 키를 `"monitor"`로 단축해 strict 검증 경고를 해소하고, `open_vault_monitor`·`vault_status_snapshot` 응답에 `structuredContent`를 포함했습니다.
+
 ## [0.1.3] - 2026-12-27
 
 ### 변경
@@ -49,7 +60,8 @@ vault-mem의 주요 변경 사항을 기록합니다. [Keep a Changelog](https:/
 - 볼트 경로 및 SQLite 심볼릭 링크 검사를 추가하고, 비밀값 마스킹 범위를 넓혔으며, Monitor의 Host 및 Origin 검사를 강화했습니다. ([`fcf30f2`](https://github.com/BlueHeartsWorkShop/vault-mem/commit/fcf30f2), [`ce37180`](https://github.com/BlueHeartsWorkShop/vault-mem/commit/ce37180))
 - 선택적 Monitor API 토큰 인증을 추가하고, 자동 Git 커밋을 선택된 볼트 경로로 제한했으며, 파이프라인에서 파일 이름이 겹칠 때 기존 노트를 보호합니다. ([`9034d84`](https://github.com/BlueHeartsWorkShop/vault-mem/commit/9034d84))
 
-[Unreleased]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.1.3...HEAD
+[Unreleased]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.1.4...HEAD
+[0.1.4]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.1.0...v0.1.1

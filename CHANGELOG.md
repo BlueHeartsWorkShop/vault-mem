@@ -6,6 +6,17 @@ This file records notable changes to vault-mem. It follows [Keep a Changelog](ht
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-12-27
+
+### Added
+
+- Antigravity MCP App side panel (`aux_pane`) and global sidebar (`global`) entrypoints, `assets/logo.svg` plugin icon, `suggestedPrompts`, and `author` metadata so Vault Mem Monitor appears natively in Antigravity with zero strict validation warnings.
+- Rich Monitor dashboard UI with host theme integration (`applyDocumentTheme` & `applyHostStyleVariables`), brand & section SVG icons, colored pipeline health banner, model & schedule chips, category distribution bar & legend, expandable uncompiled backlog list, tabbed activity log (`Events` / `Git Commits`), and adaptive auto-refresh polling.
+
+### Changed
+
+- Shortened the Antigravity `mcp_config.json` server key to `"monitor"` to satisfy strict tool-name prefix limits, and included `structuredContent` in `open_vault_monitor` and `vault_status_snapshot` responses.
+
 ## [0.1.3] - 2026-12-27
 
 ### Changed
@@ -49,7 +60,8 @@ This file records notable changes to vault-mem. It follows [Keep a Changelog](ht
 - Added vault path and SQLite symlink checks, expanded secret redaction, and hardened Monitor host and origin checks. ([`fcf30f2`](https://github.com/BlueHeartsWorkShop/vault-mem/commit/fcf30f2), [`ce37180`](https://github.com/BlueHeartsWorkShop/vault-mem/commit/ce37180))
 - Added optional Monitor API token authentication, restricted automatic Git commits to selected vault paths, and protected existing notes against pipeline filename collisions. ([`9034d84`](https://github.com/BlueHeartsWorkShop/vault-mem/commit/9034d84))
 
-[Unreleased]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.1.3...HEAD
+[Unreleased]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.1.4...HEAD
+[0.1.4]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.1.0...v0.1.1

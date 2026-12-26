@@ -72,9 +72,17 @@ const claudeDir = path.join(DIST, "plugins", "claude");
 const agyDir = path.join(DIST, "plugins", "antigravity");
 const claudeDistDir = path.join(claudeDir, "dist");
 const agyDistDir = path.join(agyDir, "dist");
+const agyAssetsDir = path.join(agyDir, "assets");
 fs.mkdirSync(path.join(claudeDir, ".claude-plugin"), { recursive: true });
 fs.mkdirSync(claudeDistDir, { recursive: true });
 fs.mkdirSync(agyDistDir, { recursive: true });
+fs.mkdirSync(agyAssetsDir, { recursive: true });
+
+// Copy plugin logo for Antigravity
+fs.copyFileSync(
+  path.join(PKG_ROOT, "assets", "logo.svg"),
+  path.join(agyAssetsDir, "logo.svg"),
+);
 
 // Copy mcp-server.mjs to both plugin dist dirs
 fs.copyFileSync(
@@ -102,7 +110,7 @@ fs.writeFileSync(
   JSON.stringify(
     {
       name: "vault-mem-monitor",
-      version: "0.1.3",
+      version: "0.1.4",
       description: "Unified vault-mem Monitor MCP App dashboard.",
       license: "MIT",
     },
@@ -134,9 +142,17 @@ fs.writeFileSync(
     {
       name: "vault-mem-monitor",
       displayName: "Vault Mem Monitor",
-      version: "0.1.3",
+      version: "0.1.4",
       description: "Unified vault-mem Monitor MCP App dashboard.",
       keywords: ["vault-mem", "obsidian", "rag", "monitor", "mcp-app"],
+      logo: "assets/logo.svg",
+      suggestedPrompts: [
+        "Show current vault-mem health, backlog, and search index status",
+        "Open Vault Mem Monitor in the side panel",
+      ],
+      author: {
+        name: "BlueHeartsWorkShop",
+      },
     },
     null,
     2,
@@ -148,7 +164,7 @@ fs.writeFileSync(
   JSON.stringify(
     {
       mcpServers: {
-        "vault-mem-monitor": {
+        monitor: {
           command: "node",
           args: ["--no-warnings", "${PLUGIN_ROOT}/dist/mcp-server.mjs"],
         },

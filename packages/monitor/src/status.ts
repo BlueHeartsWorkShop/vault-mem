@@ -35,7 +35,7 @@ export interface VaultMonitorGitStatus {
   isRepo: boolean;
   branch: string;
   dirtyCount: number;
-  commits: Array<{ hash: string; subject: string }>;
+  commits: Array<{ hash: string; date?: string; subject: string }>;
 }
 
 export interface VaultMonitorStats {
@@ -44,6 +44,7 @@ export interface VaultMonitorStats {
   categories: Record<string, number>;
   rawTotal: number;
   uncompiledCount: number;
+  uncompiledSample: string[];
   pendingTurns: number;
 }
 
@@ -54,6 +55,7 @@ export interface VaultMonitorStatus {
   health: "ok" | "warn" | "error";
   llm: ProviderHealth;
   embed: ProviderHealth | null;
+  models: { llm: string; embed: string | null };
   scheduler: SchedulerStatus;
   jobLock: JobLockStatus;
   runtime: RuntimeStatus;
@@ -93,8 +95,8 @@ async function readGitStatus(vaultPath: string): Promise<VaultMonitorGitStatus> 
       vaultPath,
       "log",
       "-n",
-      "5",
-      "--pretty=format:%h%x09%s",
+      "10",
+      "--pretty=format:%h%x09%cI%x09%s",
     ]),
   ]);
   const dirtyCount = dirtyRes.stdout
@@ -105,8 +107,8 @@ async function readGitStatus(vaultPath: string): Promise<VaultMonitorGitStatus> 
         .split(/\r?\n/)
         .filter(Boolean)
         .map((line) => {
-          const [hash = "", ...rest] = line.split("\t");
-          return { hash, subject: rest.join("\t") };
+          const [hash = "", date = "", ...rest] = line.split("\t");
+          return { hash, date, subject: rest.join("\t") };
         })
     : [];
   return {
@@ -144,8 +146,11 @@ function readVaultStats(cfg: VaultMemConfig, vaultPath: string): VaultMonitorSta
 
   const rawFiles = walkMarkdown(path.join(vaultPath, "raw"), vaultPath, ignore);
   let uncompiledCount = 0;
+  let uncompiledSample: string[] = [];
   try {
-    uncompiledCount = listUncompiledSources({ ...cfg, vault: vaultPath }).length;
+    const uncompiled = listUncompiledSources({ ...cfg, vault: vaultPath });
+    uncompiledCount = uncompiled.length;
+    uncompiledSample = uncompiled.slice(0, 12);
   } catch {}
   let pendingTurns = 0;
   try {
@@ -158,6 +163,7 @@ function readVaultStats(cfg: VaultMemConfig, vaultPath: string): VaultMonitorSta
     categories,
     rawTotal: rawFiles.length,
     uncompiledCount,
+    uncompiledSample,
     pendingTurns,
   };
 }
@@ -200,6 +206,10 @@ export async function getVaultStatus(
     health,
     llm,
     embed,
+    models: {
+      llm: llmProvider.model,
+      embed: embedProvider ? embedProvider.model : null,
+    },
     scheduler,
     jobLock,
     runtime,

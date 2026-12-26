@@ -57,7 +57,7 @@ function readDashboardHtml(): string {
 export function createMonitorMcpServer(): McpServer {
   const server = new McpServer({
     name: "vault-mem-monitor",
-    version: "0.1.3",
+    version: "0.1.4",
   });
 
   server.registerResource(
@@ -68,7 +68,10 @@ export function createMonitorMcpServer(): McpServer {
       description:
         "Interactive dashboard for vault-mem health, backlog, search.db stats, actions, hybrid search tester, and structured events.",
       mimeType: APP_MIME,
-      _meta: { ui: { prefersBorder: false } },
+      _meta: {
+        ui: { prefersBorder: false },
+        "com.google.antigravity/ui": { scrollable: false },
+      },
     },
     async (uri) => ({
       contents: [
@@ -76,7 +79,10 @@ export function createMonitorMcpServer(): McpServer {
           uri: uri.href,
           mimeType: APP_MIME,
           text: readDashboardHtml(),
-          _meta: { ui: { prefersBorder: false } },
+          _meta: {
+            ui: { prefersBorder: false },
+            "com.google.antigravity/ui": { scrollable: false },
+          },
         },
       ],
     }),
@@ -85,15 +91,26 @@ export function createMonitorMcpServer(): McpServer {
   server.registerTool(
     "open_vault_monitor",
     {
-      title: "Open Vault Monitor",
+      title: "Vault Mem Monitor",
       description:
-        "Open the live vault-mem Monitor dashboard (MCP App) and return a concise Markdown status summary.",
+        "Open the live vault-mem Monitor dashboard (MCP App) in the side panel or full page and return a concise Markdown status summary.",
       inputSchema: {},
-      _meta: { ui: { resourceUri: APP_URI } },
+      _meta: {
+        ui: { resourceUri: APP_URI },
+        "com.google.antigravity/ui": {
+          entrypoints: [
+            { type: "aux_pane", title: "Vault Mem Monitor" },
+            { type: "global", title: "Vault Mem Monitor" },
+          ],
+        },
+      },
     },
     async () => {
       const status = await getVaultStatus();
-      return { content: [{ type: "text", text: formatMarkdownSummary(status) }] };
+      return {
+        content: [{ type: "text", text: formatMarkdownSummary(status) }],
+        structuredContent: status as unknown as Record<string, unknown>,
+      };
     },
   );
 
@@ -108,7 +125,10 @@ export function createMonitorMcpServer(): McpServer {
     },
     async () => {
       const status = await getVaultStatus();
-      return { content: [{ type: "text", text: formatMarkdownSummary(status) }] };
+      return {
+        content: [{ type: "text", text: formatMarkdownSummary(status) }],
+        structuredContent: status as unknown as Record<string, unknown>,
+      };
     },
   );
 

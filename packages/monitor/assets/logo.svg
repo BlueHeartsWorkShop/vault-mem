@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="Vault Mem Monitor">
+  <title>Vault Mem Monitor</title>
+  <style>
+    .bg-card { fill: #f1f5f9; stroke: #cbd5e1; stroke-width: 4; }
+    .edge { stroke: #64748b; stroke-width: 5; stroke-linecap: round; }
+    .n-main { fill: #2563eb; }
+    .n-sub { fill: #16a34a; }
+    .n-alt { fill: #7c3aed; }
+    .pulse { fill: #16a34a; stroke: #ffffff; stroke-width: 3; }
+    @media (prefers-color-scheme: dark) {
+      .bg-card { fill: #1e293b; stroke: #334155; }
+      .edge { stroke: #94a3b8; }
+      .n-main { fill: #60a5fa; }
+      .n-sub { fill: #4ade80; }
+      .n-alt { fill: #c084fc; }
+      .pulse { fill: #4ade80; stroke: #0f172a; }
+    }
+  </style>
+  <rect class="bg-card" x="14" y="18" width="100" height="92" rx="20"/>
+  <line class="edge" x1="42" y1="78" x2="64" y2="48"/>
+  <line class="edge" x1="64" y1="48" x2="88" y2="74"/>
+  <line class="edge" x1="42" y1="78" x2="88" y2="74"/>
+  <circle class="n-main" cx="64" cy="48" r="12"/>
+  <circle class="n-sub" cx="42" cy="78" r="9"/>
+  <circle class="n-alt" cx="88" cy="74" r="9"/>
+  <circle class="pulse" cx="102" cy="30" r="10"/>
+</svg>

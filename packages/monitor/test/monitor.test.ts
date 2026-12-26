@@ -56,4 +56,35 @@ describe("@blueheartsworkshop/vault-mem-monitor", () => {
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it("emits Antigravity plugin metadata with UI entrypoints, logo, and short server key", () => {
+    const agyDir = path.resolve(
+      path.dirname(fileURLToPath(new URL(import.meta.url))),
+      "../dist/plugins/antigravity",
+    );
+    const pluginJson = JSON.parse(
+      fs.readFileSync(path.join(agyDir, "plugin.json"), "utf8"),
+    ) as {
+      logo?: string;
+      suggestedPrompts?: string[];
+      author?: { name?: string };
+    };
+    expect(pluginJson.logo).toBe("assets/logo.svg");
+    expect(pluginJson.author?.name).toBe("BlueHeartsWorkShop");
+    expect(pluginJson.suggestedPrompts?.length).toBeGreaterThan(0);
+    expect(fs.existsSync(path.join(agyDir, "assets", "logo.svg"))).toBe(true);
+
+    const mcpConfig = JSON.parse(
+      fs.readFileSync(path.join(agyDir, "mcp_config.json"), "utf8"),
+    ) as { mcpServers: Record<string, unknown> };
+    expect(mcpConfig.mcpServers).toHaveProperty("monitor");
+
+    const serverBundle = fs.readFileSync(
+      path.join(agyDir, "dist", "mcp-server.mjs"),
+      "utf8",
+    );
+    expect(serverBundle).toContain("com.google.antigravity/ui");
+    expect(serverBundle).toContain("aux_pane");
+    expect(serverBundle).toContain("global");
+  });
 });
