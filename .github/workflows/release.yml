@@ -48,7 +48,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          pattern: vault-mem-mcp-**
+          pattern: vault-mem-mcp-*
           path: artifacts
       - uses: softprops/action-gh-release@v2
         with:
@@ -59,7 +59,7 @@ jobs:
             artifacts/vault-mem-mcp-aarch64-apple-darwin/vault-mem-mcp-aarch64-apple-darwin.tar.gz
             artifacts/vault-mem-mcp-x86_64-pc-windows-msvc/vault-mem-mcp-x86_64-pc-windows-msvc.zip
           draft: false
-          prerelease: false
+          prerelease: ${{ contains(github.ref_name, '-') }}
 
   publish-npm:
     needs: [build-rust]
@@ -76,10 +76,17 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
       - run: pnpm test
-      - run: pnpm -r publish --access public --no-git-checks
+      - name: Verify npm tarballs
+        run: pnpm -r exec pnpm pack --dry-run
+      - name: Publish to npm
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        if: ${{ env.NODE_AUTH_TOKEN != '' }}
+        run: |
+          if [ -z "$NODE_AUTH_TOKEN" ]; then
+            echo "NPM_TOKEN is not set; skipping npm publish."
+            exit 0
+          fi
+          pnpm -r publish --access public --no-git-checks
 
   publish-crates:
     needs: [build-rust]
@@ -87,7 +94,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - run: cargo publish --manifest-path crates/vault-mem-cli/Cargo.toml
+      - name: Verify crate package
+        run: cargo publish --dry-run --manifest-path crates/vault-mem-cli/Cargo.toml
+      - name: Publish to crates.io
         env:
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
-        if: ${{ env.CARGO_REGISTRY_TOKEN != '' }}
+        run: |
+          if [ -z "$CARGO_REGISTRY_TOKEN" ]; then
+            echo "CARGO_REGISTRY_TOKEN is not set; skipping crates.io publish."
+            exit 0
+          fi
+          cargo publish --manifest-path crates/vault-mem-cli/Cargo.toml
