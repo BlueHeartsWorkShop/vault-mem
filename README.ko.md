@@ -1,34 +1,101 @@
 # vault-mem
 
-로컬 우선 LLM 위키 & 하이브리드 메모리 라이브러리입니다. Obsidian 호환 마크다운 볼트, SQLite FTS5 + 벡터 하이브리드 검색, MCP 서버, 통합 모니터 대시보드(`@blueheart0/vault-mem-monitor`), Rust 네이티브 CLI(`vault-mem-mcp`)를 단일 모노레포로 제공합니다.
+[![npm](https://img.shields.io/npm/v/@blueheart0/vault-mem?logo=npm)](https://www.npmjs.com/package/@blueheart0/vault-mem)
+[![CI](https://github.com/blueheart0/vault-mem/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/blueheart0/vault-mem/actions/workflows/ci.yml)
+[![Release](https://github.com/blueheart0/vault-mem/actions/workflows/release.yml/badge.svg)](https://github.com/blueheart0/vault-mem/actions/workflows/release.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
 
-[English README](README.md)
+[English](./README.md) · [시작하기](#시작하기) · [CLI 및 MCP](#cli-및-mcp) · [설정](#설정) · [아키텍처](#아키텍처) · [변경 이력](./CHANGELOG.ko.md)
+
+vault-mem을 사용하면 사람과 AI 어시스턴트가 프로젝트 지식을 검색할 수 있습니다. 의사결정, 문제 해결 기록, 운영 절차를 Obsidian 호환 Markdown 볼트에 저장하고 터미널이나 Model Context Protocol(MCP) 클라이언트에서 찾아보세요. SQLite 키워드 검색은 로컬에서 동작하며, 임베딩을 연결하면 하이브리드 검색을 사용할 수 있습니다.
+
+## 시작하기
+
+### npm으로 설치
+
+Node.js 22.13.0 이상이 필요합니다. npm CLI에는 stdio MCP 서버와 로컬 웹 Monitor가 포함됩니다.
+
+```sh
+npm install -g @blueheart0/vault-mem
+vault-mem init --locale ko
+```
+
+볼트(기본 경로 `~/vault-mem`)에 `wiki/getting-started.md` 파일을 만드세요. 제목과 함께 “프로젝트 의사결정은 이 볼트에 기록합니다.”처럼 검색할 문장을 적습니다. 볼트를 인덱싱하고 작성한 노트를 검색합니다.
+
+```sh
+vault-mem index
+vault-mem search "프로젝트 의사결정"
+```
+
+### 네이티브 바이너리 사용
+
+[GitHub Releases](https://github.com/blueheart0/vault-mem/releases)에서 운영체제에 맞는 압축 파일을 내려받아 푼 뒤, 실행 파일을 `PATH`에 등록된 디렉터리에 넣으세요. 미리 빌드한 바이너리는 Rust 도구 체인 없이 실행할 수 있습니다.
+
+| 플랫폼 | 릴리스 압축 파일 |
+| --- | --- |
+| macOS (Apple Silicon) | `vault-mem-mcp-aarch64-apple-darwin.tar.gz` |
+| Linux (x86_64) | `vault-mem-mcp-x86_64-unknown-linux-gnu.tar.gz` |
+| Windows (x86_64) | `vault-mem-mcp-x86_64-pc-windows-msvc.zip` |
+
+Rust stable을 사용한다면 저장소를 체크아웃한 뒤 `cargo build --release --manifest-path crates/vault-mem-cli/Cargo.toml`로 빌드하세요. 실행 파일은 `crates/vault-mem-cli/target/release/`에 생성되며, 이름은 `vault-mem-mcp`(Windows에서는 `vault-mem-mcp.exe`)입니다. 크레이트가 crates.io에 게시되면 `cargo install vault-mem-cli --locked`로 설치할 수 있습니다.
+
+네이티브 바이너리는 `vault-mem index`가 만든 `.vault-mem/search.db`를 그대로 사용합니다. 인덱싱을 마쳤다면 `vault-mem-mcp search "프로젝트 의사결정"`을 실행해 보세요.
+
+## CLI 및 MCP
+
+- **터미널.** 명령 목록은 `vault-mem help`로 확인할 수 있습니다. `vault-mem monitor --port 4173`을 실행하면 [로컬 대시보드](http://127.0.0.1:4173)를 열 수 있습니다.
+- **npm MCP 서버.** 클라이언트 실행 명령을 `vault-mem`, 인수를 `mcp`로 설정하세요. `vault_search`는 검색, `vault_index`는 볼트의 인덱스와 최근 맥락 조회, `vault_note`는 수신함에 노트 저장을 담당합니다. Claude, Antigravity, Cursor에 연결하려면 `vault-mem setup claude --dry-run`으로 설정을 미리 확인하세요. 다른 클라이언트의 경우 `antigravity` 또는 `cursor`를 지정하고, 파일에 설정을 쓰려면 `--dry-run`을 빼고 실행합니다.
+- **네이티브 MCP 서버.** 클라이언트 실행 명령을 `vault-mem-mcp`, 인수를 `mcp`로 설정하면 stdio를 통해 `vault_search`를 사용할 수 있습니다.
+- **Monitor MCP App.** 별도의 Monitor 서버는 MCP Apps를 지원하는 클라이언트에서 `open_vault_monitor`와 `vault_status_snapshot`을 제공합니다.
 
 ## 주요 기능
 
-- **0-config 키워드 검색**: 임베딩 모델이 없어도 SQLite FTS5(`WAL` + `PRAGMA user_version` 마이그레이션)로 즉시 동작합니다. OpenAI 호환 또는 Ollama 임베딩 엔드포인트를 연결하면 자동으로 RRF 하이브리드 검색으로 확장됩니다.
-- **다국어 토크나이저**: 영문, 한국어(조사·어미 스테밍 + 음절 바이그램), CJK 스크립트를 자동 분리해 인덱싱합니다.
-- **프로바이더·수집기 플러그인화**: OpenAI 호환 API(`Bearer` 인증 지원), Ollama, Claude Code `.jsonl`, Antigravity 세션 로그, 일반 마크다운 폴더 수집기를 설정으로 켜고 끌 수 있습니다.
-- **크로스 플랫폼 스케줄러**: macOS(`launchd`), Linux(`systemd --user`), Windows(`schtasks`) 어댑터를 제공합니다.
-- **통합 Vault Monitor (`@blueheart0/vault-mem-monitor`)**: 단일 소스에서 MCP App 번들(`dashboard.html` + Claude/Antigravity 매니페스트)와 `127.0.0.1` 전용 로컬 웹 대시보드를 함께 빌드합니다.
-- **보안 마스킹**: API 키, GitHub/AWS/Google/Slack 토큰, JWT, PEM 개인 키, Bearer 헤더, URL 기본 인증 및 `.vaultmemignore`를 지원합니다.
+- **다국어 검색.** SQLite FTS5와 라틴 문자, 한국어, CJK 문자용 토크나이저로 Markdown을 인덱싱합니다. OpenAI 호환 또는 Ollama 임베딩을 연결하면 키워드 검색과 벡터 검색 결과를 Reciprocal Rank Fusion으로 결합합니다.
+- **지식 처리 파이프라인.** Claude Code와 Antigravity의 세션 데이터 또는 설정에 지정한 Markdown 디렉터리에서 자료를 수집합니다. 설정한 LLM을 사용해 원본 노트를 위키 페이지로 정리합니다. macOS의 launchd, Linux의 systemd 사용자 타이머, Windows의 작업 스케줄러로 작업을 예약할 수 있습니다.
+- **볼트 모니터링.** 로컬 웹 Monitor 또는 호환 MCP App 호스트에서 볼트 상태, 처리 대기 항목, 검색 결과, 최근 이벤트를 확인할 수 있습니다.
+- **데이터 보호.** 생성한 노트의 일반적인 자격 증명 패턴을 마스킹하고 `.vaultmemignore`에 지정한 파일을 인덱싱에서 제외합니다. 웹 Monitor는 루프백에서만 실행됩니다. 자세한 내용은 [보안 정책](./SECURITY.md)을 참고하세요.
 
-## 빠른 시작 (3분)
+## 설정
 
-```bash
-pnpm install
-pnpm build
-node packages/cli/dist/cli.mjs init --vault ~/vault-mem --locale ko
-node packages/cli/dist/cli.mjs index
-node packages/cli/dist/cli.mjs search "아키텍처 결정"
-node packages/cli/dist/cli.mjs monitor --port 4173
-```
+CLI는 `--config`, `VAULT_MEM_CONFIG`, `$XDG_CONFIG_HOME/vault-mem/config.json` 순서로 설정 파일을 찾습니다. 기본 경로는 `~/.config/vault-mem/config.json`입니다. `--vault` 또는 `VAULT_MEM_VAULT`로 사용할 볼트를 지정할 수 있습니다. 네이티브 바이너리도 `VAULT_MEM_CONFIG`, `XDG_CONFIG_HOME`, `VAULT_MEM_VAULT`로 설정 파일과 볼트의 위치를 확인합니다. 자세한 내용은 [설정 레퍼런스](./docs/configuration.ko.md)를 참고하세요.
+
+## 아키텍처
+
+원본은 Markdown에 저장합니다. TypeScript 코어가 SQLite 검색 인덱스를 만들고, TypeScript CLI와 Monitor, 네이티브 바이너리가 이 인덱스를 사용해 볼트를 검색합니다.
+
+| 패키지 | 소스 | 역할 |
+| --- | --- | --- |
+| [`@blueheart0/vault-mem`](https://www.npmjs.com/package/@blueheart0/vault-mem) | [`packages/cli`](./packages/cli) | CLI, stdio MCP 서버, 에이전트 설정 |
+| [`@blueheart0/vault-mem-core`](https://www.npmjs.com/package/@blueheart0/vault-mem-core) | [`packages/core`](./packages/core) | 검색, 수집, 파이프라인을 위한 TypeScript SDK |
+| [`@blueheart0/vault-mem-monitor`](https://www.npmjs.com/package/@blueheart0/vault-mem-monitor) | [`packages/monitor`](./packages/monitor) | MCP App 및 로컬 웹 대시보드 |
+| `vault-mem-cli` | [`crates/vault-mem-cli`](./crates/vault-mem-cli) | Rust 네이티브 검색 CLI 및 stdio MCP 서버(`vault-mem-mcp`) |
 
 ## 문서
 
-- [설정 레퍼런스](docs/configuration.md)
-- [기존 llm-wiki에서 마이그레이션](docs/migration-from-llm-wiki.md)
+- [시작하기](./docs/getting-started.ko.md)
+- [CLI 및 MCP](./docs/cli-and-mcp.ko.md)
+- [설정](./docs/configuration.ko.md)
+- [아키텍처](./docs/architecture.ko.md)
+- [릴리스](./docs/releasing.ko.md)
+
+릴리스 내역, 개발 지침, 취약점 제보 방법은 [변경 이력](./CHANGELOG.ko.md), [기여 안내](./CONTRIBUTING.md), [보안 정책](./SECURITY.md)을 참고하세요.
+
+## 개발
+
+저장소 루트에서 명령을 실행하세요. TypeScript 워크스페이스에는 Node.js 22.13.0 이상과 pnpm 10을, 네이티브 바이너리에는 Rust stable을 사용합니다.
+
+```sh
+pnpm install
+pnpm build
+pnpm typecheck
+pnpm test
+```
+
+```sh
+cargo test --manifest-path crates/vault-mem-cli/Cargo.toml
+cargo build --release --manifest-path crates/vault-mem-cli/Cargo.toml
+```
 
 ## 라이선스
 
-MIT
+[MIT](./LICENSE)

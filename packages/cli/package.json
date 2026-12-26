@@ -11,7 +11,11 @@
   "bin": {
     "vault-mem": "./dist/cli.mjs"
   },
-  "files": ["dist", "README.md", "LICENSE"],
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
   "engines": {
     "node": ">=22.13.0"
   },
@@ -38,6 +42,18 @@
   "keywords": [
     "cli",
     "mcp",
-    "sqlite"
+    "sqlite",
+    "mcp-server",
+    "obsidian",
+    "claude-code",
+    "ai-memory",
+    "llm",
+    "wiki",
+    "local-first",
+    "fts5",
+    "rag",
+    "vector-search",
+    "hybrid-search",
+    "knowledge-base"
   ]
 }

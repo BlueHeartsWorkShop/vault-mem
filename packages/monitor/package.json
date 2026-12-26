@@ -16,7 +16,11 @@
       "import": "./dist/index.js"
     }
   },
-  "files": ["dist", "README.md", "LICENSE"],
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
   "engines": {
     "node": ">=22.13.0"
   },
@@ -43,6 +47,14 @@
   "keywords": [
     "monitor",
     "dashboard",
-    "mcp"
+    "mcp",
+    "mcp-app",
+    "obsidian",
+    "wiki",
+    "ai-memory",
+    "local-first",
+    "sqlite",
+    "vault-mem",
+    "claude-code"
   ]
 }

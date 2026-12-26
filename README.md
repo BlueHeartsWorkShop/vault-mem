@@ -1,43 +1,101 @@
 # vault-mem
 
-Local-first LLM wiki & hybrid memory library (Obsidian-compatible Markdown vault + SQLite FTS5 & vector search + MCP server + unified Monitor dashboard).
+[![npm](https://img.shields.io/npm/v/@blueheart0/vault-mem?logo=npm)](https://www.npmjs.com/package/@blueheart0/vault-mem)
+[![CI](https://github.com/blueheart0/vault-mem/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/blueheart0/vault-mem/actions/workflows/ci.yml)
+[![Release](https://github.com/blueheart0/vault-mem/actions/workflows/release.yml/badge.svg)](https://github.com/blueheart0/vault-mem/actions/workflows/release.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
 
-[한국어 문서](README.ko.md)
+[한국어](./README.ko.md) · [Getting Started](#getting-started) · [CLI & MCP](#cli--mcp) · [Configuration](#configuration) · [Architecture](#architecture) · [Changelog](./CHANGELOG.md)
 
-## Features
+vault-mem makes project knowledge searchable by people and AI assistants. Keep decisions, fixes, and runbooks in an Obsidian-compatible Markdown vault, then retrieve them from the terminal or a Model Context Protocol (MCP) client. SQLite keyword search runs locally, and you can add embeddings for hybrid search.
 
-- **Zero-config keyword search**: Works out of the box with SQLite FTS5 (`WAL` + versioned migrations). Add any OpenAI-compatible or Ollama embedding endpoint for hybrid RRF search.
-- **Multilingual tokenizer**: Auto-detects Latin, Korean (particle stemming + syllable bigrams), and CJK scripts.
-- **Pluggable providers & ingestors**: OpenAI-compatible APIs (with Bearer auth), Ollama, Claude Code `.jsonl`, Antigravity transcripts, and arbitrary Markdown directories.
-- **Cross-platform scheduler**: Adapters for macOS (`launchd`), Linux (`systemd --user`), and Windows (`schtasks`).
-- **Unified Vault Monitor (`@blueheart0/vault-mem-monitor`)**: Single source builds both MCP App (`dashboard.html` + Claude/Antigravity manifests) and a loopback-only local web dashboard (`127.0.0.1`).
-- **Native Rust CLI/MCP (`crates/vault-mem-cli`)**: Fast companion binary reading the exact same `.vault-mem/search.db`.
-- **Secret redaction**: Built-in scrubbing for API keys, GitHub/AWS/Google/Slack tokens, JWTs, PEM keys, Bearer headers, and `.vaultmemignore`.
+## Getting Started
 
-## Quickstart (3 minutes)
+### Install with npm
 
-```bash
-pnpm install
-pnpm build
-node packages/cli/dist/cli.mjs init --vault ~/vault-mem --locale en
-node packages/cli/dist/cli.mjs index
-node packages/cli/dist/cli.mjs search "architecture decision"
-node packages/cli/dist/cli.mjs monitor --port 4173
+Use Node.js 22.13.0 or later. The npm CLI includes a stdio MCP server and the local web Monitor.
+
+```sh
+npm install -g @blueheart0/vault-mem
+vault-mem init --locale en
 ```
 
-## Architecture
+Create a file named `wiki/getting-started.md` inside your vault (by default, `~/vault-mem`). Give it a heading and a sentence such as “Project decisions live in this vault.” Then index the vault and search for the note.
 
+```sh
+vault-mem index
+vault-mem search "project decisions"
 ```
-packages/core     → @blueheart0/vault-mem-core (TypeScript SDK, DB, search, providers, ingestors, scheduler, pipeline)
-packages/cli      → @blueheart0/vault-mem (CLI, stdio MCP server, setup wizard)
-packages/monitor  → @blueheart0/vault-mem-monitor (MCP App + loopback web UI + Claude/Antigravity plugin bundles)
-crates/vault-mem-cli → Rust native fast CLI & MCP server (vault-mem-mcp)
-```
+
+### Use the native companion
+
+Download the archive for your platform from [GitHub Releases](https://github.com/blueheart0/vault-mem/releases), extract it, and put the executable on your `PATH`. The prebuilt binary runs without a Rust toolchain.
+
+| Platform | Release archive |
+| --- | --- |
+| macOS (Apple Silicon) | `vault-mem-mcp-aarch64-apple-darwin.tar.gz` |
+| Linux (x86_64) | `vault-mem-mcp-x86_64-unknown-linux-gnu.tar.gz` |
+| Windows (x86_64) | `vault-mem-mcp-x86_64-pc-windows-msvc.zip` |
+
+With stable Rust, build from a checkout with `cargo build --release --manifest-path crates/vault-mem-cli/Cargo.toml`. The executable is `vault-mem-mcp` (or `vault-mem-mcp.exe` on Windows) in `crates/vault-mem-cli/target/release/`. Once the crate is published to crates.io, you can install it with `cargo install vault-mem-cli --locked`.
+
+The native companion searches the same `.vault-mem/search.db` that `vault-mem index` builds. After indexing, try `vault-mem-mcp search "project decisions"`.
+
+## CLI & MCP
+
+- **Terminal.** Run `vault-mem help` for commands or `vault-mem monitor --port 4173` and open [the local dashboard](http://127.0.0.1:4173).
+- **npm MCP server.** Set your client's command to `vault-mem` with the argument `mcp`. It exposes `vault_search` to search, `vault_index` to read the vault's index and recent context, and `vault_note` to save a note to the inbox. For Claude, Antigravity, or Cursor, preview the setup with `vault-mem setup claude --dry-run`. Use `antigravity` or `cursor` for the other clients, and omit `--dry-run` to write the configuration.
+- **Native MCP server.** Set your client's command to `vault-mem-mcp` with the argument `mcp` to expose `vault_search` over stdio.
+- **Monitor MCP App.** The separate Monitor server exposes `open_vault_monitor` and `vault_status_snapshot` for clients that support MCP Apps.
+
+## Key Features
+
+- **Multilingual search.** Index Markdown with SQLite FTS5 and tokenization for Latin text, Korean, and CJK scripts. Optional OpenAI-compatible or Ollama embeddings add vector search with reciprocal rank fusion.
+- **Knowledge pipeline.** Collect Claude Code and Antigravity session data or configured Markdown directories. Use a configured LLM to turn source notes into wiki pages. Schedule jobs with launchd on macOS, systemd user timers on Linux, or Task Scheduler on Windows.
+- **Vault visibility.** Inspect vault health, processing backlog, search results, and recent events in the local web Monitor or a compatible MCP App host.
+- **Data safeguards.** Redact common credential patterns in generated notes, exclude files from indexing with `.vaultmemignore`, and keep the web Monitor on loopback. See the [security policy](./SECURITY.md).
 
 ## Configuration
 
-See [docs/configuration.md](docs/configuration.md) for XDG config paths, environment variable overrides, and provider schemas.
+The CLI resolves the configuration file from `--config`, `VAULT_MEM_CONFIG`, or `$XDG_CONFIG_HOME/vault-mem/config.json`, in that order. The default is `~/.config/vault-mem/config.json`. Use `--vault` or `VAULT_MEM_VAULT` to select a vault. The native companion also uses `VAULT_MEM_CONFIG`, `XDG_CONFIG_HOME`, and `VAULT_MEM_VAULT` to find the configuration and vault. See the [configuration reference](./docs/configuration.md).
+
+## Architecture
+
+Markdown is the source of truth. The TypeScript core builds the SQLite search index, and the TypeScript CLI, Monitor, and native companion use it to search the vault.
+
+| Package | Source | Role |
+| --- | --- | --- |
+| [`@blueheart0/vault-mem`](https://www.npmjs.com/package/@blueheart0/vault-mem) | [`packages/cli`](./packages/cli) | CLI, stdio MCP server, and agent setup |
+| [`@blueheart0/vault-mem-core`](https://www.npmjs.com/package/@blueheart0/vault-mem-core) | [`packages/core`](./packages/core) | TypeScript SDK for search, ingestion, and pipelines |
+| [`@blueheart0/vault-mem-monitor`](https://www.npmjs.com/package/@blueheart0/vault-mem-monitor) | [`packages/monitor`](./packages/monitor) | MCP App and local web dashboard |
+| `vault-mem-cli` | [`crates/vault-mem-cli`](./crates/vault-mem-cli) | Native Rust search CLI and stdio MCP server (`vault-mem-mcp`) |
+
+## Documentation
+
+- [Getting Started](./docs/getting-started.md)
+- [CLI & MCP](./docs/cli-and-mcp.md)
+- [Configuration](./docs/configuration.md)
+- [Architecture](./docs/architecture.md)
+- [Releasing](./docs/releasing.md)
+
+See the [Changelog](./CHANGELOG.md), [Contributing guide](./CONTRIBUTING.md), and [Security policy](./SECURITY.md) for release history, development guidelines, and vulnerability reporting.
+
+## Development
+
+From the repository root, use Node.js 22.13.0 or later and pnpm 10 for the TypeScript workspace. Use stable Rust for the native companion.
+
+```sh
+pnpm install
+pnpm build
+pnpm typecheck
+pnpm test
+```
+
+```sh
+cargo test --manifest-path crates/vault-mem-cli/Cargo.toml
+cargo build --release --manifest-path crates/vault-mem-cli/Cargo.toml
+```
 
 ## License
 
-MIT
+[MIT](./LICENSE)
