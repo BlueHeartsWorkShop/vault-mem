@@ -468,6 +468,8 @@ export interface SearchOptions {
   tokenizer?: TokenizerMode;
   minSimilarity?: number;
   embed?: EmbedOptions;
+  includeSuperseded?: boolean;
+  followSuperseded?: boolean;
 }
 
 export interface SearchResult {
@@ -478,6 +480,7 @@ export interface SearchResult {
   score: number;
   status: string;
   supersededBy: string;
+  followedFrom?: string;
 }
 
 export interface SearchResponse {
@@ -650,7 +653,58 @@ export async function search(
       return { id, result };
     });
     scored.sort((a, b) => b.result.score - a.result.score || a.id - b.id);
-    const results = scored.map((entry) => entry.result);
+
+    const isStale = (status: string): boolean => {
+      const s = status.trim().toLowerCase();
+      return s === "superseded" || s === "deprecated";
+    };
+
+    const resolveReplacement = (targetRef: string): ChunkRow | undefined => {
+      const cleaned = targetRef.trim().replace(/^\.\/+/, "");
+      if (!cleaned) return undefined;
+      const withMd = cleaned.endsWith(".md") ? cleaned : `${cleaned}.md`;
+      const baseName = path.posix.basename(withMd);
+      return db
+        .prepare(
+          `SELECT id, rel, title, heading, text, status, superseded_by
+           FROM chunks
+           WHERE lower(coalesce(status, 'active')) NOT IN ('superseded', 'deprecated')
+             AND (rel = ? OR rel = ? OR rel = ? OR rel LIKE ?)
+           ORDER BY id ASC
+           LIMIT 1`,
+        )
+        .get(cleaned, withMd, `wiki/${withMd}`, `%/${baseName}`) as unknown as ChunkRow | undefined;
+    };
+
+    const includeSuperseded = options.includeSuperseded !== false;
+    const followSuperseded = options.followSuperseded !== false;
+    const candidateLimit = Math.max(k * 2, 16);
+    const seenRels = new Set(scored.slice(0, candidateLimit).map((e) => e.result.rel));
+    const finalResults: SearchResult[] = [];
+
+    for (const entry of scored) {
+      const item = entry.result;
+      const stale = isStale(item.status);
+      if (stale && followSuperseded && item.supersededBy && finalResults.length < candidateLimit) {
+        const rep = resolveReplacement(item.supersededBy);
+        if (rep && rep.rel && !seenRels.has(rep.rel)) {
+          seenRels.add(rep.rel);
+          finalResults.push({
+            rel: rep.rel,
+            title: rep.title ?? "",
+            heading: rep.heading ?? "",
+            text: rep.text ?? "",
+            score: item.score + 0.0001,
+            status: String(rep.status ?? "active").trim() || "active",
+            supersededBy: rep.superseded_by ?? "",
+            followedFrom: item.rel,
+          });
+        }
+      }
+      if (!stale || includeSuperseded) {
+        finalResults.push(item);
+      }
+    }
 
     const weak = keywordHits === 0 && vectorHits.length === 0;
     const response: SearchResponse = {
@@ -658,7 +712,7 @@ export async function search(
       keywordHits,
       bestSimilarity,
       weak,
-      results: results.slice(0, k),
+      results: finalResults.slice(0, k),
     };
     if (vectorError !== undefined) response.vectorError = vectorError;
     if (modelMismatch) response.modelMismatch = true;

@@ -193,6 +193,49 @@ describe("redteam - pipeline file preservation", () => {
     await compile(cfg, { llm });
     expect(fs.readFileSync(target, "utf8")).toBe(prior);
   });
+
+  it("compile auto-marks superseded decisions and ignores unsafe supersede targets", async () => {
+    const dir = makeTmp();
+    const cfg = loadConfig({ configPath: path.join(dir, "config.json") });
+    cfg.vault = path.join(dir, "vault");
+    fs.mkdirSync(path.join(cfg.vault, "raw"), { recursive: true });
+    fs.mkdirSync(path.join(cfg.vault, "wiki", "decisions"), { recursive: true });
+    fs.writeFileSync(path.join(cfg.vault, "raw", "update.md"), "---\ntitle: Switch Cache\n---\nMove from Memcached to Valkey\n");
+    const oldDecision = path.join(cfg.vault, "wiki", "decisions", "use-memcached.md");
+    fs.writeFileSync(oldDecision, "---\ntitle: Use Memcached\nstatus: active\nsummary: Legacy cache choice\n---\nUse Memcached.\n");
+
+    let seenPrompt = "";
+    const llm = {
+      chatJson: async (messages: Array<{ role: string; content: string }>) => {
+        seenPrompt = messages.map((m) => m.content).join("\n");
+        return {
+          pages: [
+            {
+              category: "decisions",
+              title: "Use Valkey",
+              summary: "Replace Memcached with Valkey",
+              markdown: "Use Valkey for caching.",
+              supersedes: [
+                "wiki/decisions/use-memcached.md",
+                "../../etc/passwd",
+                "wiki/decisions/does-not-exist.md",
+              ],
+            },
+          ],
+        };
+      },
+    } as unknown as LlmProvider;
+
+    const result = await compile(cfg, { llm });
+    expect(seenPrompt).toContain("<existing_decisions>");
+    expect(seenPrompt).toContain("wiki/decisions/use-memcached.md");
+    expect(result.superseded).toEqual(["wiki/decisions/use-memcached.md"]);
+
+    const updatedOld = fs.readFileSync(oldDecision, "utf8");
+    expect(updatedOld).toContain("status: superseded");
+    expect(updatedOld).toContain("superseded_by: wiki/decisions/use-valkey.md");
+    expect(updatedOld).toContain("Use Memcached.");
+  });
 });
 
 describe("redteam - redact", () => {

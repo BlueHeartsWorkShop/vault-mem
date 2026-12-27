@@ -29,14 +29,19 @@ export function createVaultMcpServer(configOverrides?: ConfigOverrides): McpServ
       inputSchema: {
         query: z.string().min(1).describe("Natural-language question or keywords."),
         k: z.number().int().min(1).max(15).optional().describe("Max results (default 5)."),
+        includeSuperseded: z
+          .boolean()
+          .optional()
+          .describe("Include superseded/deprecated notes (default true; active replacements are auto-followed)."),
       },
     },
-    async ({ query, k = 5 }) => {
+    async ({ query, k = 5, includeSuperseded }) => {
       const cfg = loadConfig(configOverrides);
       const vault = cfg.vault;
       const embedProvider = createEmbedProvider(cfg);
       const r = await search(vault, query, {
         k,
+        includeSuperseded,
         tokenizer: cfg.tokenizer,
         minSimilarity: cfg.embed.minSimilarity,
         embed: embedProvider
@@ -51,10 +56,17 @@ export function createVaultMcpServer(configOverrides?: ConfigOverrides): McpServ
         r.bestSimilarity !== null ? `, best similarity ${r.bestSimilarity}` : ""
       })`;
       const body = r.results
-        .map(
-          (x) =>
-            `### ${x.title}${x.heading ? ` > ${x.heading}` : ""} (${x.rel})\n${x.text}`,
-        )
+        .map((x) => {
+          const st = x.status.trim().toLowerCase();
+          const staleTag =
+            st === "superseded" || st === "deprecated"
+              ? x.supersededBy
+                ? ` [${st.toUpperCase()} -> ${x.supersededBy}]`
+                : ` [${st.toUpperCase()}]`
+              : "";
+          const replacesTag = x.followedFrom ? ` [REPLACES ${x.followedFrom}]` : "";
+          return `### ${x.title}${x.heading ? ` > ${x.heading}` : ""} (${x.rel})${staleTag}${replacesTag}\n${x.text}`;
+        })
         .join("\n\n");
       return { content: [{ type: "text", text: `${head}\n\n${body}`.trim() }] };
     },

@@ -314,7 +314,7 @@ fn open_db(vault: &Path) -> Result<Connection, String> {
     Ok(db)
 }
 
-fn run_search(vault: &Path, cfg: &Value, query: &str, k: usize) -> Result<Value, String> {
+fn run_search(vault: &Path, cfg: &Value, query: &str, k: usize, include_superseded: bool) -> Result<Value, String> {
     let db = open_db(vault)?;
     let (embed_enabled, ollama, embed_url, embed_model, api_key, min_sim) = resolve_embed_config(cfg);
 
@@ -446,10 +446,11 @@ fn run_search(vault: &Path, cfg: &Value, query: &str, k: usize) -> Result<Value,
 
     let mut sorted: Vec<(i64, f64)> = ranked.into_iter().collect();
     sorted.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-    sorted.truncate(k);
 
-    let mut results = Vec::new();
-    for (id, score) in sorted {
+    let candidate_limit = (k * 2).max(16);
+    let mut rows = Vec::new();
+    let mut seen_rels: HashSet<String> = HashSet::new();
+    for (id, score) in sorted.into_iter().take(candidate_limit) {
         let row = db
             .query_row(
                 "SELECT rel, title, heading, text, status, superseded_by FROM chunks WHERE id = ?",
@@ -462,25 +463,74 @@ fn run_search(vault: &Path, cfg: &Value, query: &str, k: usize) -> Result<Value,
             .optional()
             .map_err(|e| e.to_string())?;
         if let Some((rel, title, heading, text, status, superseded_by)) = row {
-            let mut item = json!({
-                "rel": rel,
-                "title": title,
-                "heading": heading,
-                "text": text,
-                "score": (score * 10000.0).round() / 10000.0,
-            });
-            if let Some(sim) = sims.get(&id) {
-                item["similarity"] = json!((sim * 1000.0).round() / 1000.0);
-            }
-            if status != "active" && !status.is_empty() {
-                item["status"] = json!(status);
-            }
-            if !superseded_by.is_empty() {
-                item["supersededBy"] = json!(superseded_by);
-            }
-            results.push(item);
+            seen_rels.insert(rel.clone());
+            rows.push((id, score, rel, title, heading, text, status, superseded_by));
         }
     }
+
+    let mut results = Vec::new();
+    for (id, score, rel, title, heading, text, status, superseded_by) in rows {
+        let is_stale = matches!(status.trim().to_ascii_lowercase().as_str(), "superseded" | "deprecated");
+        if is_stale && !superseded_by.trim().is_empty() && results.len() < candidate_limit {
+            let cleaned = superseded_by.trim().trim_start_matches("./");
+            let with_md = if cleaned.ends_with(".md") {
+                cleaned.to_string()
+            } else {
+                format!("{cleaned}.md")
+            };
+            let base = with_md.rsplit('/').next().unwrap_or(&with_md);
+            let like_pat = format!("%/{base}");
+            let wiki_pref = format!("wiki/{with_md}");
+            let rep = db
+                .query_row(
+                    "SELECT rel, title, heading, text, status, superseded_by FROM chunks \
+                     WHERE lower(coalesce(status, 'active')) NOT IN ('superseded', 'deprecated') \
+                       AND (rel = ? OR rel = ? OR rel = ? OR rel LIKE ?) \
+                     ORDER BY id ASC LIMIT 1",
+                    params![cleaned, with_md, wiki_pref, like_pat],
+                    |r| {
+                        let t = |idx| r.get::<_, Option<String>>(idx).map(Option::unwrap_or_default);
+                        Ok((t(0)?, t(1)?, t(2)?, t(3)?, t(4)?, t(5)?))
+                    },
+                )
+                .optional()
+                .map_err(|e| e.to_string())?;
+            if let Some((r_rel, r_title, r_heading, r_text, _r_status, _r_sup)) = rep {
+                if !r_rel.is_empty() && seen_rels.insert(r_rel.clone()) {
+                    let rep_score = ((score + 0.0001) * 10000.0).round() / 10000.0;
+                    results.push(json!({
+                        "rel": r_rel,
+                        "title": r_title,
+                        "heading": r_heading,
+                        "text": r_text,
+                        "score": rep_score,
+                        "followedFrom": rel,
+                    }));
+                }
+            }
+        }
+        if is_stale && !include_superseded {
+            continue;
+        }
+        let mut item = json!({
+            "rel": rel,
+            "title": title,
+            "heading": heading,
+            "text": text,
+            "score": (score * 10000.0).round() / 10000.0,
+        });
+        if let Some(sim) = sims.get(&id) {
+            item["similarity"] = json!((sim * 1000.0).round() / 1000.0);
+        }
+        if status != "active" && !status.is_empty() {
+            item["status"] = json!(status);
+        }
+        if !superseded_by.is_empty() {
+            item["supersededBy"] = json!(superseded_by);
+        }
+        results.push(item);
+    }
+    results.truncate(k);
 
     let weak = keyword_hits == 0 && sims.is_empty();
 
@@ -540,7 +590,8 @@ fn handle_mcp(vault: &Path, cfg: &Value) {
                                 "type": "object",
                                 "properties": {
                                     "query": { "type": "string" },
-                                    "k": { "type": "integer", "minimum": 1, "maximum": 15 }
+                                    "k": { "type": "integer", "minimum": 1, "maximum": 15 },
+                                    "includeSuperseded": { "type": "boolean" }
                                 },
                                 "required": ["query"]
                             }
@@ -554,12 +605,16 @@ fn handle_mcp(vault: &Path, cfg: &Value) {
                 let k = req.pointer("/params/arguments/k")
                     .and_then(Value::as_f64)
                     .map_or(5, |k| k.clamp(1.0, 15.0) as usize);
+                let include_superseded = req
+                    .pointer("/params/arguments/includeSuperseded")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(true);
                 let result = if req.pointer("/params/name").and_then(Value::as_str) != Some("vault_search") {
                     Err("Unknown tool".into())
                 } else if query.is_empty() {
                     Err("vault_search requires a non-empty query".into())
                 } else {
-                    run_search(vault, cfg, query, k)
+                    run_search(vault, cfg, query, k, include_superseded)
                 };
                 match result {
                     Ok(res) => json!({
@@ -677,6 +732,7 @@ fn main() {
             }
             let mut k = 5usize;
             let mut as_json = false;
+            let mut include_superseded = true;
             while i < args.len() {
                 if args[i] == "--k" {
                     k = args.get(i + 1).and_then(|s| s.parse().ok()).unwrap_or(5);
@@ -684,11 +740,14 @@ fn main() {
                 } else if args[i] == "--json" {
                     as_json = true;
                     i += 1;
+                } else if args[i] == "--exclude-superseded" {
+                    include_superseded = false;
+                    i += 1;
                 } else {
                     i += 1;
                 }
             }
-            match run_search(&vault, &cfg, &query, k) {
+            match run_search(&vault, &cfg, &query, k, include_superseded) {
                 Ok(res) => {
                     if as_json {
                         println!("{}", serde_json::to_string_pretty(&res).unwrap());
@@ -697,10 +756,27 @@ fn main() {
                         let list = res["results"].as_array().cloned().unwrap_or_default();
                         println!("({mode} search, {} results)", list.len());
                         for item in list {
+                            let st = item["status"].as_str().unwrap_or("");
+                            let sup_by = item["supersededBy"].as_str().unwrap_or("");
+                            let stale_tag = if matches!(st.to_ascii_lowercase().as_str(), "superseded" | "deprecated") {
+                                if !sup_by.is_empty() {
+                                    format!(" [{} -> {}]", st.to_ascii_uppercase(), sup_by)
+                                } else {
+                                    format!(" [{}]", st.to_ascii_uppercase())
+                                }
+                            } else {
+                                String::new()
+                            };
+                            let replaces_tag = item["followedFrom"]
+                                .as_str()
+                                .map(|f| format!(" [REPLACES {f}]"))
+                                .unwrap_or_default();
                             println!(
-                                "\n### {} ({})\n{}",
+                                "\n### {} ({}){}{}\n{}",
                                 item["title"].as_str().unwrap_or(""),
                                 item["rel"].as_str().unwrap_or(""),
+                                stale_tag,
+                                replaces_tag,
                                 item["text"].as_str().unwrap_or("")
                             );
                         }

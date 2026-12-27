@@ -37,7 +37,7 @@ import { setupAgent, type SetupTarget } from "./setup.js";
 // Flags that never take a value, so `install --dry-run <dir>` keeps <dir> positional.
 const BOOLEAN_FLAGS = new Set([
   "dry-run", "json", "no-schedule", "no-global", "no-sync", "no-git",
-  "keep-config", "remove-vault", "remove-global", "pull-ollama",
+  "keep-config", "remove-vault", "remove-global", "pull-ollama", "exclude-superseded",
 ]);
 
 function parseFlags(argv: string[]): { positional: string[]; flags: Record<string, string | boolean> } {
@@ -75,7 +75,7 @@ Remove cleanly (vault Markdown files are kept by default):
 
 Usage:
   vault-mem init [<dir> | --vault <dir>] [--locale en|ko]
-  vault-mem search <query> [--k 5] [--json]
+  vault-mem search <query> [--k 5] [--exclude-superseded] [--json]
   vault-mem index
   vault-mem sync
   vault-mem promote [--dry-run]
@@ -187,6 +187,7 @@ async function main(): Promise<void> {
     const embedProvider = createEmbedProvider(resolvedCfg);
     const res = await search(vaultPath, query, {
       k: Number.isFinite(k) ? k : 5,
+      includeSuperseded: flags["exclude-superseded"] !== true,
       tokenizer: resolvedCfg.tokenizer,
       minSimilarity: resolvedCfg.embed.minSimilarity,
       embed: embedProvider
@@ -202,7 +203,15 @@ async function main(): Promise<void> {
     } else {
       console.log(`(${res.mode} search, ${res.results.length} results)`);
       for (const r of res.results) {
-        console.log(`\n### ${r.title}${r.heading ? ` > ${r.heading}` : ""} (${r.rel}) [score ${r.score}]`);
+        const st = r.status.trim().toLowerCase();
+        const staleTag =
+          st === "superseded" || st === "deprecated"
+            ? r.supersededBy
+              ? ` [${st.toUpperCase()} -> ${r.supersededBy}]`
+              : ` [${st.toUpperCase()}]`
+            : "";
+        const replacesTag = r.followedFrom ? ` [REPLACES ${r.followedFrom}]` : "";
+        console.log(`\n### ${r.title}${r.heading ? ` > ${r.heading}` : ""} (${r.rel})${staleTag}${replacesTag} [score ${r.score}]`);
         console.log(r.text.slice(0, 320));
       }
     }

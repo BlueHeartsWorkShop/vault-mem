@@ -104,4 +104,37 @@ describe("search & db migrations", () => {
       fs.rmSync(vault, { recursive: true, force: true });
     }
   });
+
+  it("auto-follows superseded_by replacement and supports includeSuperseded: false", async () => {
+    const vault = makeVault();
+    try {
+      fs.writeFileSync(
+        path.join(vault, "wiki/decisions/old-cache.md"),
+        `---\ntitle: Cache Backend\nstatus: superseded\nsuperseded_by: wiki/decisions/new-cache.md\n---\n\n## Summary\nUse Memcached for legacy caching.\n`,
+        "utf8",
+      );
+      fs.writeFileSync(
+        path.join(vault, "wiki/decisions/new-cache.md"),
+        `---\ntitle: Cache Backend v2\nstatus: active\n---\n\n## Summary\nSwitched to Valkey with persistence.\n`,
+        "utf8",
+      );
+
+      await buildIndex(vault);
+
+      // Query only matches the old note ("Memcached"), yet auto-follow surfaces the active replacement first.
+      const rDefault = await search(vault, "Memcached");
+      expect(rDefault.results[0].rel).toBe("wiki/decisions/new-cache.md");
+      expect(rDefault.results[0].followedFrom).toBe("wiki/decisions/old-cache.md");
+      expect(rDefault.results[1].rel).toBe("wiki/decisions/old-cache.md");
+      expect(rDefault.results[1].status).toBe("superseded");
+
+      // With includeSuperseded: false, stale note is omitted while its active replacement is still returned.
+      const rFiltered = await search(vault, "Memcached", { includeSuperseded: false });
+      expect(rFiltered.results).toHaveLength(1);
+      expect(rFiltered.results[0].rel).toBe("wiki/decisions/new-cache.md");
+      expect(rFiltered.results[0].followedFrom).toBe("wiki/decisions/old-cache.md");
+    } finally {
+      fs.rmSync(vault, { recursive: true, force: true });
+    }
+  });
 });
