@@ -1,90 +1,82 @@
 # @blueheartsworkshop/vault-mem-monitor
 
 [![npm version](https://img.shields.io/npm/v/@blueheartsworkshop/vault-mem-monitor)](https://www.npmjs.com/package/@blueheartsworkshop/vault-mem-monitor)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](../../LICENSE)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 
 [한국어](./README.ko.md) · [View on GitHub](https://github.com/BlueHeartsWorkShop/vault-mem/tree/main/packages/monitor)
 
-A monitor for vault-mem with one dashboard, available as an MCP App or as a local web page. It shows provider health, the scheduler and job lock, vault and `search.db` statistics, Git status and recent events. It can also run maintenance actions and test searches.
+A local status dashboard for vault-mem. It reports provider health, scheduler and job-lock state, vault and `search.db` statistics, Git state, and recent events. It also supports maintenance actions and search tests in the dashboard or MCP App.
 
-## Web dashboard
+## Install
 
-Requires Node.js 22.13.0 or newer. The simplest way to start it is through the [`vault-mem` CLI](../cli/README.md):
-
-```sh
-npm install -g @blueheartsworkshop/vault-mem
-vault-mem monitor --port 4173
-```
-
-Open `http://127.0.0.1:4173`. The server accepts loopback addresses only and rejects requests with a non-loopback `Host` or `Origin` header.
-
-## MCP App
+Requires Node.js 22.13.0 or newer.
 
 ```sh
 npm install @blueheartsworkshop/vault-mem-monitor
 ```
 
-Point your MCP client at the bundled stdio server, using an absolute path:
-
-```json
-{
-  "mcpServers": {
-    "vault-mem-monitor": {
-      "command": "node",
-      "args": ["--no-warnings", "/path/to/project/node_modules/@blueheartsworkshop/vault-mem-monitor/dist/mcp-server.mjs"]
-    }
-  }
-}
-```
-
-| Tool | Purpose |
-| --- | --- |
-| `open_vault_monitor` | Open the dashboard and return a Markdown status summary. |
-| `vault_status_snapshot` | Show an inline status card and return a Markdown summary. |
-
-The server also has app-only tools (`app_get_status`, `app_run_action`, `app_search`) used by the dashboard itself. The dashboard needs a client with MCP Apps support. The server reads the vault-mem config file and environment variables.
-
-## Plugin bundles
-
-The package includes self-contained plugin folders:
-
-| Client | Folder inside the package |
-| --- | --- |
-| Claude Code | `dist/plugins/claude` |
-| Antigravity | `dist/plugins/antigravity` |
-
-For example, load the Claude Code plugin for one session:
+To start the web dashboard, use the CLI package:
 
 ```sh
-claude --plugin-dir ./node_modules/@blueheartsworkshop/vault-mem-monitor/dist/plugins/claude
+npm install --global @blueheartsworkshop/vault-mem
+vault-mem monitor --port 4173
 ```
+
+Open `http://127.0.0.1:4173`. The web server accepts loopback hosts only and validates loopback `Host` and `Origin` headers.
+
+## MCP App server
+
+Run the bundled stdio server from the package directory:
+
+```sh
+node --no-warnings ./node_modules/@blueheartsworkshop/vault-mem-monitor/dist/mcp-server.mjs
+```
+
+Configure the absolute package path in an MCP client. The public tools are:
+
+- `open_vault_monitor` — open the dashboard UI and return a Markdown status summary.
+- `vault_status_snapshot` — return an inline status card and Markdown summary.
+
+The dashboard uses app-only tools: `app_get_status`, `app_run_action`, and `app_search`. `app_run_action` accepts `sync`, `index`, `lint`, or `nightly`. MCP Apps support is required for the interactive UI.
+
+The server package also includes plugin bundles under:
+
+- `dist/plugins/claude`
+- `dist/plugins/antigravity`
+
+## Library API
+
+```js
+import {
+  createMonitorMcpServer,
+  createMonitorWebServer,
+  getVaultStatus,
+  runMonitorAction,
+  searchMonitorVault,
+  startMonitorWebServer,
+} from "@blueheartsworkshop/vault-mem-monitor";
+
+const status = await getVaultStatus();
+console.log(status.health);
+
+const { server, url } = await startMonitorWebServer({ port: 4173 });
+console.log(url);
+```
+
+`createMonitorWebServer()` creates an HTTP server without starting it, while `startMonitorWebServer()` starts it and returns the server, URL, and selected port. `createMonitorMcpServer()` creates the MCP App server.
 
 ## API token
 
-Set `VAULT_MEM_MONITOR_TOKEN` to require a token on `/api/*`:
+Set `VAULT_MEM_MONITOR_TOKEN` to require a bearer token on web `/api/*` routes:
 
 ```sh
 export VAULT_MEM_MONITOR_TOKEN="$(openssl rand -hex 24)"
 vault-mem monitor
+
+curl -H "Authorization: Bearer $VAULT_MEM_MONITOR_TOKEN" \
+  http://127.0.0.1:4173/api/status
 ```
 
-From another shell with the same variable value:
+The `X-Vault-Mem-Token` header is also accepted.
 
-```sh
-curl -H "Authorization: Bearer $VAULT_MEM_MONITOR_TOKEN" http://127.0.0.1:4173/api/status
-```
-
-The `X-Vault-Mem-Token` header works too. The built-in web page asks for the token when the API answers `401`, keeps it in `sessionStorage` for that tab only, and offers **Clear token** to remove it. The MCP App is not affected.
-
-## Library
-
-```js
-import { startMonitorWebServer } from "@blueheartsworkshop/vault-mem-monitor";
-
-const { url } = await startMonitorWebServer({ port: 4173 });
-console.log(url);
-```
-
-The package also exports `createMonitorWebServer`, `createMonitorMcpServer`, `getVaultStatus`, `runMonitorAction` and `searchMonitorVault`.
-
-[CLI & MCP reference](../../docs/cli-and-mcp.md) · [Configuration](../../docs/configuration.md#monitor-token) · [Architecture](../../docs/architecture.md#monitor)
+[CLI and MCP reference](../../docs/cli-and-mcp.md) · [Configuration](../../docs/configuration.md) · [Architecture](../../docs/architecture.md)

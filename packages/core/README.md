@@ -1,41 +1,40 @@
 # @blueheartsworkshop/vault-mem-core
 
 [![npm version](https://img.shields.io/npm/v/@blueheartsworkshop/vault-mem-core)](https://www.npmjs.com/package/@blueheartsworkshop/vault-mem-core)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](../../LICENSE)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 
 [한국어](./README.ko.md) · [View on GitHub](https://github.com/BlueHeartsWorkShop/vault-mem/tree/main/packages/core)
 
-The TypeScript engine for local Markdown vaults. Build a SQLite FTS5 index, search it by keyword, or combine keyword and vector results with an optional embedding provider.
+The TypeScript engine for building and searching a local Markdown knowledge vault. It provides SQLite FTS5 indexing, optional hybrid vector search, configuration and provider helpers, Markdown vault utilities, secret redaction, and maintenance pipelines.
 
 ## Install
 
-Requires Node.js 22.13.0 or newer. The package exports an ES module with TypeScript declarations.
+Requires Node.js 22.13.0 or newer.
 
 ```sh
 npm install @blueheartsworkshop/vault-mem-core
 ```
 
-## Index and search Markdown
-
-Save as `search.mjs` and run `node search.mjs` from your project directory.
+## Quick example
 
 ```js
-import { writeFile } from "node:fs/promises";
 import { buildIndex, initVault, search } from "@blueheartsworkshop/vault-mem-core";
+import { mkdir, writeFile } from "node:fs/promises";
 
 const { vault } = initVault("./demo-vault");
+await mkdir(`${vault}/wiki/howto`, { recursive: true });
 await writeFile(
   `${vault}/wiki/howto/first-note.md`,
   "# First note\n\nThe search index uses SQLite FTS5.\n",
 );
-await buildIndex(vault);
 
-const { results } = await search(vault, "SQLite", { k: 3 });
-console.log(results.map(({ rel, text }) => ({ rel, text })));
+await buildIndex(vault);
+const response = await search(vault, "SQLite", { k: 3 });
+console.log(response.results);
 ```
 
-The index covers Markdown in `wiki/`. Run `buildIndex()` again after editing pages. This example uses keyword search and runs without an embedding or LLM endpoint.
+`buildIndex()` creates `.vault-mem/search.db` and indexes Markdown under `wiki/`. Run it again after vault pages change. Searches use SQLite FTS5 by default; configure an embedding provider to enable hybrid search.
 
-The package also exports configuration helpers such as `loadConfig()`, provider factories such as `createEmbedProvider()`, secret redaction via `redact()`, and pipeline functions including `sync()`, `promote()`, `compile()`, and `lint()`.
+The package exports configuration and vault helpers, SQLite/database utilities, search and tokenization APIs, provider factories, redaction utilities, scheduler functions, ingestors, and pipeline functions. Import public APIs directly from `@blueheartsworkshop/vault-mem-core`.
 
-[Architecture](../../docs/architecture.md) · [Configuration](../../docs/configuration.md) · [Getting started](../../docs/getting-started.md)
+[Getting started](../../docs/getting-started.md) · [Architecture](../../docs/architecture.md) · [Configuration](../../docs/configuration.md)

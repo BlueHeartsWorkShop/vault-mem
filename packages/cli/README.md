@@ -1,41 +1,70 @@
 # @blueheartsworkshop/vault-mem
 
 [![npm version](https://img.shields.io/npm/v/@blueheartsworkshop/vault-mem)](https://www.npmjs.com/package/@blueheartsworkshop/vault-mem)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](../../LICENSE)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 
 [한국어](./README.ko.md) · [View on GitHub](https://github.com/BlueHeartsWorkShop/vault-mem/tree/main/packages/cli)
 
-The `vault-mem` CLI creates and indexes local Markdown vaults, searches them with SQLite FTS5 and optional vector search, and serves memory tools over stdio MCP.
+The `vault-mem` CLI initializes a local Markdown vault, runs indexing and maintenance pipelines, searches with SQLite FTS5 plus optional embeddings, exposes an MCP stdio server, registers MCP clients, and starts the local dashboard.
 
-## Install and search
+## Install
 
-Requires Node.js 22.13.0 or newer. Run this example from an empty directory. Its separate config file keeps the demo vault and indexing settings together.
+Requires Node.js 22.13.0 or newer.
 
 ```sh
-npm install -g @blueheartsworkshop/vault-mem
+npm install --global @blueheartsworkshop/vault-mem
 vault-mem help
-
-printf '%s\n' '{"ingestors":{"claudeCode":false,"antigravity":false}}' > demo-config.json
-vault-mem init --config ./demo-config.json --vault ./demo-vault --no-git
-printf '# First note\n\nThe search index uses SQLite FTS5.\n' > demo-vault/wiki/howto/first-note.md
-vault-mem index --config ./demo-config.json
-vault-mem search "SQLite" --config ./demo-config.json --k 5
 ```
 
-`index` and `sync` run the same pipeline. By default it reads supported local AI session transcripts to write redacted snippets to `recent-mem.md`. The example disables both ingestors. Run `index` again after changing pages in `wiki/`.
+## Create, index, and search
 
-## Connect an MCP client
+```sh
+vault-mem init ./demo-vault --locale en --no-git
+mkdir -p demo-vault/wiki/howto
+printf '# First note\n\nThe search index uses SQLite FTS5.\n' > demo-vault/wiki/howto/first-note.md
+VAULT_MEM_VAULT="$PWD/demo-vault" vault-mem index
+VAULT_MEM_VAULT="$PWD/demo-vault" vault-mem search "SQLite" --k 5
+```
 
-Set the client command to `vault-mem` with `mcp` as its argument. For the demo vault, add `--config` followed by the absolute path to `demo-config.json` to the client's argument list.
+`index` runs the sync pipeline and rebuilds the SQLite index. `sync` is an alias for the same pipeline. Add `--json` to `search` for structured output.
 
-| Tool | Purpose |
-| --- | --- |
-| `vault_search` | Search indexed pages by query. |
-| `vault_index` | Read the vault overview and recent memory. |
-| `vault_note` | Save a redacted note under `raw/remote/`. |
+## Commands
 
-For the default configuration, preview registration with `vault-mem setup claude --dry-run`, then run it without `--dry-run` to register. The setup command also accepts `antigravity` and `cursor`.
+```text
+vault-mem init [<dir> | --vault <dir>] [--locale en|ko]
+vault-mem search <query> [--k 5] [--json]
+vault-mem index | sync
+vault-mem promote [--dry-run]
+vault-mem compile [--dry-run]
+vault-mem lint [--report]
+vault-mem nightly | weekly | tick
+vault-mem status [--json]
+vault-mem supersede <wiki/path.md> [--by <target>]
+vault-mem mcp
+vault-mem context
+vault-mem setup <claude|antigravity|cursor> [--dry-run]
+vault-mem schedule <install|remove|status>
+vault-mem monitor [--port 4173]
+```
 
-Run `vault-mem monitor --port 4173` for the local web dashboard at `http://127.0.0.1:4173`. To view the demo vault, add `--config ./demo-config.json`.
+Use `--config <path>` with commands that load configuration. `init` accepts `--vault <dir>` or a positional directory.
 
-[Getting started](../../docs/getting-started.md) · [CLI & MCP reference](../../docs/cli-and-mcp.md) · [Configuration](../../docs/configuration.md)
+## MCP
+
+Start the stdio server with:
+
+```sh
+vault-mem mcp
+```
+
+It exposes `vault_search`, `vault_index`, and `vault_note`. Preview client registration with `vault-mem setup claude --dry-run`, `vault-mem setup antigravity --dry-run`, or `vault-mem setup cursor --dry-run`; remove `--dry-run` to write the MCP entry.
+
+## Dashboard
+
+```sh
+vault-mem monitor --port 4173
+```
+
+Open `http://127.0.0.1:4173`. The listener is restricted to loopback hosts.
+
+[Getting started](../../docs/getting-started.md) · [CLI and MCP reference](../../docs/cli-and-mcp.md) · [Configuration](../../docs/configuration.md)
