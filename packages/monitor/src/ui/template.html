@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <meta name="color-scheme" content="light dark" />
-<title>Vault Mem Monitor</title>
+<title></title>
 <style>
 :root {
   color-scheme: light dark;
@@ -83,6 +83,19 @@ body {
 .btn:disabled { opacity: 0.5; cursor: not-allowed; }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 .btn.primary:hover:not(:disabled) { opacity: 0.92; color: #fff; }
+.language-toggle {
+  display: inline-flex; gap: 2px; padding: 2px;
+  border: 1px solid var(--border); border-radius: 999px;
+  background: var(--surface-2);
+}
+.language-toggle .btn {
+  border-radius: 999px; padding: 3px 8px;
+  background: transparent; color: var(--muted); border-color: transparent; box-shadow: none;
+}
+.language-toggle .btn[aria-pressed="true"] {
+  background: var(--surface); color: var(--accent); border-color: var(--border);
+  box-shadow: var(--shadow);
+}
 .card {
   padding: 13px 15px; border: 1px solid var(--border);
   border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow);
@@ -202,15 +215,19 @@ details.backlog ul { margin: 6px 0 0; padding-left: 18px; max-height: 140px; ove
         </svg>
       </div>
       <div>
-        <h1 id="brand-title">Vault Mem Monitor</h1>
-        <p class="sub" id="status-line">Connecting…</p>
+        <h1 id="brand-title"></h1>
+        <p class="sub" id="status-line"></p>
       </div>
     </div>
     <div class="topbar-actions">
-      <span class="badge" id="llm-badge">LLM —</span>
-      <span class="badge" id="sched-badge">Scheduler —</span>
-      <button type="button" class="btn" id="clear-token-btn" hidden>Clear token</button>
-      <button type="button" class="btn" id="refresh-btn">Refresh</button>
+      <span class="badge" id="llm-badge"></span>
+      <span class="badge" id="sched-badge"></span>
+      <button type="button" class="btn" id="clear-token-btn" hidden></button>
+      <button type="button" class="btn" id="refresh-btn"></button>
+      <div class="language-toggle" id="language-toggle" role="group" aria-label="Language">
+        <button type="button" class="btn" data-lang="en" aria-pressed="true">EN</button>
+        <button type="button" class="btn" data-lang="ko" aria-pressed="false">KO</button>
+      </div>
     </div>
   </header>
 
@@ -218,13 +235,13 @@ details.backlog ul { margin: 6px 0 0; padding-left: 18px; max-height: 140px; ove
 
   <section class="card" id="token-card" hidden>
     <div class="section-head">
-      <h2 id="token-heading">API Token</h2>
+      <h2 id="token-heading"></h2>
     </div>
     <p class="muted" id="token-help" style="margin:0 0 8px"></p>
     <div class="alert" id="token-rejected" hidden style="margin-bottom:8px"></div>
     <form class="search-row" id="token-form">
       <input type="password" class="search-input" id="token-input" autocomplete="off" required />
-      <button type="submit" class="btn primary" id="token-submit">Connect</button>
+      <button type="submit" class="btn primary" id="token-submit"></button>
     </form>
   </section>
 
@@ -235,9 +252,9 @@ details.backlog ul { margin: 6px 0 0; padding-left: 18px; max-height: 140px; ove
           <svg class="sec-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
             <path d="M22 12h-4l-3 9L9 3l-3 9H2"/>
           </svg>
-          <span id="sec-health-title">Pipeline &amp; Health</span>
+          <span id="sec-health-title"></span>
         </h2>
-        <span class="badge" id="lock-badge">Idle</span>
+        <span class="badge" id="lock-badge"></span>
       </div>
       <div class="alert info" id="lock-banner" hidden></div>
       <div class="alert" id="last-error-banner" hidden></div>
@@ -251,15 +268,15 @@ details.backlog ul { margin: 6px 0 0; padding-left: 18px; max-height: 140px; ove
           <svg class="sec-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
             <polygon points="5 3 19 12 5 21 5 3"/>
           </svg>
-          <span id="sec-actions-title">Manual Actions</span>
+          <span id="sec-actions-title"></span>
         </h2>
-        <span class="muted" id="sec-actions-sub">Whitelisted commands · job.lock protected</span>
+        <span class="muted" id="sec-actions-sub"></span>
       </div>
       <div class="action-bar">
-        <button type="button" class="btn" data-action="sync" id="btn-sync">sync</button>
-        <button type="button" class="btn" data-action="index" id="btn-index">index</button>
-        <button type="button" class="btn" data-action="lint" id="btn-lint">lint</button>
-        <button type="button" class="btn primary" data-action="nightly" id="btn-nightly">nightly</button>
+        <button type="button" class="btn" data-action="sync" id="btn-sync"></button>
+        <button type="button" class="btn" data-action="index" id="btn-index"></button>
+        <button type="button" class="btn" data-action="lint" id="btn-lint"></button>
+        <button type="button" class="btn primary" data-action="nightly" id="btn-nightly"></button>
       </div>
       <div class="action-out" id="action-out" hidden></div>
     </section>
@@ -270,20 +287,20 @@ details.backlog ul { margin: 6px 0 0; padding-left: 18px; max-height: 140px; ove
           <svg class="sec-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
             <ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/><path d="M3 12c0 1.66 4 3 9 3s9-1.34 9-3"/>
           </svg>
-          <span id="sec-vault-title">Vault · Queue · Search Index</span>
+          <span id="sec-vault-title"></span>
         </h2>
-        <span class="muted" id="git-meta">Git —</span>
+        <span class="muted" id="git-meta"></span>
       </div>
       <div class="stat-grid">
-        <div class="stat"><span class="stat-val" id="st-pages">—</span><span class="stat-lbl" id="st-pages-lbl">Wiki Pages</span></div>
-        <div class="stat"><span class="stat-val" id="st-uncompiled">—</span><span class="stat-lbl" id="st-uncompiled-lbl">Uncompiled</span></div>
-        <div class="stat"><span class="stat-val" id="st-turns">—</span><span class="stat-lbl" id="st-turns-lbl">Pending Turns</span></div>
+        <div class="stat"><span class="stat-val" id="st-pages">—</span><span class="stat-lbl" id="st-pages-lbl"></span></div>
+        <div class="stat"><span class="stat-val" id="st-uncompiled">—</span><span class="stat-lbl" id="st-uncompiled-lbl"></span></div>
+        <div class="stat"><span class="stat-val" id="st-turns">—</span><span class="stat-lbl" id="st-turns-lbl"></span></div>
         <div class="stat"><span class="stat-val" id="st-db">—</span><span class="stat-lbl" id="st-db-lbl">search.db</span></div>
       </div>
       <div class="cat-bar" id="cat-bar"></div>
       <div class="legend" id="cat-legend"></div>
       <details class="backlog" id="uncompiled-details" hidden>
-        <summary id="uncompiled-summary">Uncompiled sources</summary>
+        <summary id="uncompiled-summary"></summary>
         <ul id="uncompiled-list"></ul>
       </details>
     </section>
@@ -294,13 +311,13 @@ details.backlog ul { margin: 6px 0 0; padding-left: 18px; max-height: 140px; ove
           <svg class="sec-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
             <circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>
           </svg>
-          <span id="sec-search-title">Hybrid Search Tester</span>
+          <span id="sec-search-title"></span>
         </h2>
-        <span class="muted" id="search-meta">BM25 + Vector</span>
+        <span class="muted" id="search-meta"></span>
       </div>
       <form class="search-row" id="search-form">
-        <input type="search" class="search-input" id="search-input" placeholder="Search vault..." />
-        <button type="submit" class="btn primary" id="search-btn">Search</button>
+        <input type="search" class="search-input" id="search-input" />
+        <button type="submit" class="btn primary" id="search-btn"></button>
       </form>
       <div class="search-results" id="search-results"></div>
     </section>
@@ -311,21 +328,19 @@ details.backlog ul { margin: 6px 0 0; padding-left: 18px; max-height: 140px; ove
           <svg class="sec-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
             <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>
           </svg>
-          <span id="sec-logs-title">Activity Log</span>
+          <span id="sec-logs-title"></span>
         </h2>
         <div class="tabs" role="tablist">
-          <button type="button" class="tab is-active" data-tab="events" id="tab-events">Events</button>
-          <button type="button" class="tab" data-tab="git" id="tab-git">Git Commits</button>
+          <button type="button" class="tab is-active" data-tab="events" id="tab-events"></button>
+          <button type="button" class="tab" data-tab="git" id="tab-git"></button>
         </div>
       </div>
       <ul class="log-list" id="log-list">
-        <li class="log-item">Loading…</li>
+        <li class="log-item" id="log-loading"></li>
       </ul>
     </section>
 
-    <footer class="foot" id="footer-note">
-      Local vault, search.db, scheduler, and structured pipeline telemetry.
-    </footer>
+    <footer class="foot" id="footer-note"></footer>
   </div>
 </main>
 <!-- APP_SCRIPT -->

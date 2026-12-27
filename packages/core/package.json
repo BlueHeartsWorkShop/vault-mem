@@ -1,7 +1,7 @@
 {
   "name": "@blueheartsworkshop/vault-mem-core",
   "author": "BlueHeartsWorkShop (https://github.com/BlueHeartsWorkShop)",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "Local-first LLM wiki & hybrid memory engine (FTS5 + vector search, secret redaction, pluggable providers & ingestors).",
   "type": "module",
   "license": "MIT",

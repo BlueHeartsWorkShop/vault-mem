@@ -6,6 +6,12 @@ vault-mem의 주요 변경 사항을 기록합니다. [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+## [0.1.5] - 2026-12-27
+
+### 추가
+
+- Vault Mem Monitor 대시보드에 영문/한글(`en`/`ko`) 다국어 지원, 호스트·브라우저 로케일 자동 감지(`localStorage` → `hostContext.locale` → `status.locale` → `navigator.language`), 헤더 **EN / KO** 언어 전환 토글을 추가했습니다.
+
 ## [0.1.4] - 2026-12-27
 
 ### 추가

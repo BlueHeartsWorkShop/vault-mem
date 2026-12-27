@@ -6,6 +6,12 @@ This file records notable changes to vault-mem. It follows [Keep a Changelog](ht
 
 ## [Unreleased]
 
+## [0.1.5] - 2026-12-27
+
+### Added
+
+- Bilingual (`en` / `ko`) internationalization for the Vault Mem Monitor dashboard with automatic host/browser locale detection (`localStorage` -> `hostContext.locale` -> `status.locale` -> `navigator.language`) and a header **EN / KO** toggle button.
+
 ## [0.1.4] - 2026-12-27
 
 ### Added

@@ -34,7 +34,10 @@ describe("@blueheartsworkshop/vault-mem-monitor", () => {
         path.dirname(fileURLToPath(new URL(import.meta.url))),
         "../dist/dashboard.html",
       );
-      expect(fs.existsSync(htmlPath)).toBe(true);
+      const html = fs.readFileSync(htmlPath, "utf8");
+      expect(html).toContain('id="language-toggle" role="group" aria-label="Language"');
+      expect(html).toContain('data-lang="en" aria-pressed="true"');
+      expect(html).toContain('data-lang="ko" aria-pressed="false"');
 
       const { server, url } = await startMonitorWebServer({
         port: 0,

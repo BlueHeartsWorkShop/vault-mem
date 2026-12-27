@@ -5,9 +5,11 @@ import {
 } from "@modelcontextprotocol/ext-apps";
 import { createApiClient, UnauthorizedError } from "./auth.js";
 
+type Locale = "en" | "ko";
+
 interface MonitorStatus {
   generatedAt: string;
-  locale: "en" | "ko";
+  locale: Locale;
   vaultPath: string;
   health: "ok" | "warn" | "error";
   llm: { online: boolean; provider: string; modelReachable: boolean; url: string };
@@ -50,8 +52,27 @@ interface SearchHit {
   text: string;
 }
 
+interface SearchResult {
+  mode: string;
+  results: SearchHit[];
+}
+
+type ActionFeedback =
+  | { action: string; phase: "running" }
+  | { action: string; phase: "done"; message?: string }
+  | { action: string; phase: "failed"; message: string };
+
+type SearchFeedback =
+  | { phase: "searching" }
+  | { phase: "done"; result: SearchResult }
+  | { phase: "failed"; message?: string };
+
 const state: {
   status: MonitorStatus | null;
+  statusError: string | null;
+  actionFeedback: ActionFeedback | null;
+  searchFeedback: SearchFeedback | null;
+  hostLocale: string | undefined;
   loading: boolean;
   actionBusy: boolean;
   searchBusy: boolean;
@@ -62,6 +83,10 @@ const state: {
   mcpAppMode: boolean;
 } = {
   status: null,
+  statusError: null,
+  actionFeedback: null,
+  searchFeedback: null,
+  hostLocale: undefined,
   loading: false,
   actionBusy: false,
   searchBusy: false,
@@ -71,6 +96,21 @@ const state: {
   mcpApp: null,
   mcpAppMode: false,
 };
+
+const localeKey = "vault-mem-monitor-locale";
+let unsavedLocale: Locale | undefined;
+
+function resolveLocale(): Locale {
+  if (unsavedLocale) return unsavedLocale;
+  try {
+    const saved = window.localStorage.getItem(localeKey);
+    if (saved === "en" || saved === "ko") return saved;
+  } catch {
+    // Sandboxed hosts may block localStorage.
+  }
+  if (state.hostLocale) return state.hostLocale.startsWith("ko") ? "ko" : "en";
+  return state.status?.locale ?? (navigator.language.startsWith("ko") ? "ko" : "en");
+}
 
 const api = createApiClient(
   () => window.sessionStorage,
@@ -88,6 +128,7 @@ const els = {
   schedBadge: byId<HTMLElement>("sched-badge"),
   clearTokenBtn: byId<HTMLButtonElement>("clear-token-btn"),
   refreshBtn: byId<HTMLButtonElement>("refresh-btn"),
+  languageToggle: byId<HTMLElement>("language-toggle"),
   errorBox: byId<HTMLElement>("error-box"),
   tokenCard: byId<HTMLElement>("token-card"),
   tokenHeading: byId<HTMLElement>("token-heading"),
@@ -136,8 +177,11 @@ const els = {
   tabEvents: byId<HTMLButtonElement>("tab-events"),
   tabGit: byId<HTMLButtonElement>("tab-git"),
   logList: byId<HTMLElement>("log-list"),
+  logLoading: byId<HTMLElement>("log-loading"),
   footerNote: byId<HTMLElement>("footer-note"),
 };
+
+const languageButtons = els.languageToggle.querySelectorAll<HTMLButtonElement>("[data-lang]");
 
 function clear(node: HTMLElement): void {
   while (node.firstChild) node.removeChild(node.firstChild);
@@ -178,16 +222,20 @@ function fmtShortTime(iso: string | null | undefined, locale: "en" | "ko"): stri
   }).format(d);
 }
 
-function labels(locale: "en" | "ko") {
+function labels(locale: Locale) {
   if (locale === "ko") {
     return {
       title: "Vault Mem 모니터",
+      language: "언어",
+      connecting: "연결 중…",
+      loading: "불러오는 중…",
       refresh: "새로고침",
       clearToken: "토큰 지우기",
       updated: "업데이트",
       autoRefresh: (sec: number) => `${sec}초 자동 갱신`,
       llmOnline: "LLM 온라인",
       llmOffline: "LLM 오프라인",
+      scheduler: "스케줄러",
       schedLoaded: (b: string) => `${b} 활성`,
       schedUnloaded: (b: string) => `${b} 미등록`,
       secHealth: "파이프라인 & 헬스",
@@ -200,6 +248,9 @@ function labels(locale: "en" | "ko") {
       index: "index (색인)",
       lint: "lint (점검)",
       nightly: "nightly (승격·컴파일)",
+      nightlySchedule: "일간",
+      weeklySchedule: "주간",
+      job: "작업",
       idle: "대기 중",
       running: (cmd: string) => `실행 중 · ${cmd}`,
       staleLock: "오래된 락 감지",
@@ -211,18 +262,31 @@ function labels(locale: "en" | "ko") {
       recentError: (ts: string, job: string, msg: string) =>
         `최근 오류${ts ? ` (${ts})` : ""} · ${job}: ${msg}`,
       pagesLbl: (sup: number) => `위키 페이지 (대체 ${sup})`,
+      wikiPages: "위키 페이지",
       uncompiledLbl: "미컴파일 raw",
       turnsLbl: "미승격 세션 턴",
       uncompiledSummary: (total: number, shown: number) =>
         `미컴파일 자료 (${total}건 중 최근 ${shown}건)`,
+      uncompiledSources: "미컴파일 자료",
+      dbStats: (pages: number, chunks: number, vectors: number) =>
+        `페이지 ${pages} · 문단 ${chunks} · 벡터 ${vectors}`,
       noGit: "Git 없음",
+      gitMeta: (branch: string, dirty: number) => `Git ${branch} · 변경 ${dirty}건`,
+      categories: { howto: "사용법", concepts: "개념", projects: "프로젝트", decisions: "결정", queries: "질문", other: "기타" },
       searchPlaceholder: "질문을 입력하세요 (예: 설정, 빌드, 결정 사항)",
       searchBtn: "검색",
+      searchMethod: "BM25 + 벡터",
       searching: "검색 중…",
+      searchHits: (mode: string, count: number) => {
+        const name = mode === "hybrid" ? "하이브리드" : mode === "keyword" ? "키워드" : mode;
+        return `${name} · 결과 ${count}건`;
+      },
+      searchFailed: "검색 실패",
       noResults: "일치하는 문단이 없습니다.",
       tabEvents: "이벤트",
       tabGit: "Git 커밋",
       noLogs: "기록이 없습니다.",
+      logLevels: { info: "정보", warn: "경고", error: "오류" },
       footer: "로컬 볼트, search.db, 스케줄러 및 파이프라인 이벤트를 직접 집계합니다.",
       tokenHeading: "API 토큰",
       tokenHelp: "이 서버는 토큰이 필요합니다 (VAULT_MEM_MONITOR_TOKEN).",
@@ -230,6 +294,8 @@ function labels(locale: "en" | "ko") {
       connect: "연결",
       runningAction: (a: string) => `${a} 실행 중…`,
       failed: "실패",
+      done: "완료",
+      statusError: "상태 조회 오류",
       ok: "정상",
       missing: "연결안됨",
       llmChip: "LLM",
@@ -239,12 +305,16 @@ function labels(locale: "en" | "ko") {
   }
   return {
     title: "Vault Mem Monitor",
+    language: "Language",
+    connecting: "Connecting…",
+    loading: "Loading…",
     refresh: "Refresh",
     clearToken: "Clear token",
     updated: "Updated",
     autoRefresh: (sec: number) => `${sec}s auto-refresh`,
     llmOnline: "LLM Online",
     llmOffline: "LLM Offline",
+    scheduler: "Scheduler",
     schedLoaded: (b: string) => `${b} active`,
     schedUnloaded: (b: string) => `${b} unloaded`,
     secHealth: "Pipeline & Health",
@@ -257,6 +327,9 @@ function labels(locale: "en" | "ko") {
     index: "index (reindex)",
     lint: "lint (check)",
     nightly: "nightly (promote·compile)",
+    nightlySchedule: "nightly",
+    weeklySchedule: "weekly",
+    job: "job",
     idle: "Idle",
     running: (cmd: string) => `Running · ${cmd}`,
     staleLock: "Stale lock",
@@ -268,18 +341,28 @@ function labels(locale: "en" | "ko") {
     recentError: (ts: string, job: string, msg: string) =>
       `Last error${ts ? ` (${ts})` : ""} · ${job}: ${msg}`,
     pagesLbl: (sup: number) => `Wiki pages (${sup} superseded)`,
+    wikiPages: "Wiki Pages",
     uncompiledLbl: "Uncompiled raw",
     turnsLbl: "Pending turns",
     uncompiledSummary: (total: number, shown: number) =>
       `Uncompiled sources (${shown} of ${total})`,
+    uncompiledSources: "Uncompiled sources",
+    dbStats: (pages: number, chunks: number, vectors: number) =>
+      `p:${pages} · c:${chunks} · vec:${vectors}`,
     noGit: "No Git repo",
+    gitMeta: (branch: string, dirty: number) => `Git ${branch} · dirty ${dirty}`,
+    categories: { howto: "howto", concepts: "concepts", projects: "projects", decisions: "decisions", queries: "queries", other: "other" },
     searchPlaceholder: "Ask a question (e.g. setup, build, architecture)...",
     searchBtn: "Search",
+    searchMethod: "BM25 + Vector",
     searching: "Searching…",
+    searchHits: (mode: string, count: number) => `${mode} · ${count} hits`,
+    searchFailed: "Search failed",
     noResults: "No matching chunks found.",
     tabEvents: "Events",
     tabGit: "Git Commits",
     noLogs: "No entries yet.",
+    logLevels: { info: "info", warn: "warn", error: "error" },
     footer: "Local vault, search.db, scheduler, and structured pipeline telemetry.",
     tokenHeading: "API Token",
     tokenHelp: "This server requires a token (VAULT_MEM_MONITOR_TOKEN).",
@@ -287,6 +370,8 @@ function labels(locale: "en" | "ko") {
     connect: "Connect",
     runningAction: (a: string) => `Running ${a}…`,
     failed: "failed",
+    done: "done",
+    statusError: "Status error",
     ok: "OK",
     missing: "missing",
     llmChip: "LLM",
@@ -295,7 +380,14 @@ function labels(locale: "en" | "ko") {
   };
 }
 
+type Labels = ReturnType<typeof labels>;
+
 function applyHostContext(ctx: ReturnType<App["getHostContext"]> | null | undefined): void {
+  const hostLocale = ctx?.locale;
+  if (state.hostLocale !== hostLocale) {
+    state.hostLocale = hostLocale;
+    renderLocale();
+  }
   if (!ctx) return;
   if (ctx.theme) {
     applyDocumentTheme(ctx.theme);
@@ -315,16 +407,14 @@ function updateActionButtons(): void {
   });
 }
 
-function renderLogs(): void {
+function renderLogs(locale = resolveLocale(), t = labels(locale)): void {
   if (!state.status) return;
-  const locale = state.status.locale;
-  const t = labels(locale);
   clear(els.logList);
 
   const items: Array<{ text: string; level: string }> =
     state.tab === "events"
       ? (state.status.events || []).map((ev) => ({
-          text: `[${fmtShortTime(ev.timestamp, locale)}] [${ev.level}] ${ev.job}: ${ev.message}`,
+          text: `[${fmtShortTime(ev.timestamp, locale)}] [${t.logLevels[ev.level as keyof Labels["logLevels"]] ?? ev.level}] ${ev.job}: ${ev.message}`,
           level: ev.level === "error" ? "error" : ev.level === "warn" ? "warn" : "info",
         }))
       : (state.status.git?.commits || []).map((c) => ({
@@ -342,15 +432,8 @@ function renderLogs(): void {
 }
 
 function showTokenPrompt(): void {
-  const locale: "en" | "ko" = navigator.language.startsWith("ko") ? "ko" : "en";
-  const t = labels(locale);
-  els.brandTitle.textContent = t.title;
-  els.tokenHeading.textContent = t.tokenHeading;
-  els.tokenHelp.textContent = t.tokenHelp;
-  els.tokenSubmit.textContent = t.connect;
-  els.tokenInput.placeholder = t.tokenHeading;
+  state.statusError = null;
   els.tokenRejected.hidden = !state.tokenRejected;
-  els.tokenRejected.textContent = t.tokenRejected;
   els.tokenCard.hidden = false;
   els.dashboardBody.hidden = true;
   els.errorBox.hidden = true;
@@ -359,33 +442,36 @@ function showTokenPrompt(): void {
 
 function render(status: MonitorStatus): void {
   state.status = status;
+  state.statusError = null;
   els.tokenCard.hidden = true;
   els.dashboardBody.hidden = false;
   els.errorBox.hidden = true;
 
-  const locale = status.locale;
+  els.clearTokenBtn.hidden = state.mcpAppMode || !api.getToken();
+  renderLocale();
+  updateActionButtons();
+  schedulePoll(status.jobLock.active ? 5000 : 15000);
+}
+
+function renderLocale(): void {
+  const locale = resolveLocale();
   const t = labels(locale);
-  const numFmt = new Intl.NumberFormat(locale === "ko" ? "ko-KR" : "en-US");
-  const lock = status.jobLock;
-  const v = status.vault;
-  const db = status.searchDb;
-  const g = status.git;
+  const localeChanged = document.documentElement.lang !== locale;
 
   document.documentElement.lang = locale;
+  document.title = t.title;
+  els.languageToggle.setAttribute("aria-label", t.language);
+  languageButtons.forEach((btn) => {
+    btn.setAttribute("aria-pressed", String(btn.dataset.lang === locale));
+  });
   els.brandTitle.textContent = t.title;
   els.refreshBtn.textContent = t.refresh;
   els.clearTokenBtn.textContent = t.clearToken;
-  els.clearTokenBtn.hidden = state.mcpAppMode || !api.getToken();
-
-  els.statusLine.textContent = `${t.updated} ${fmtClock(status.generatedAt, locale)} · ${t.autoRefresh(lock.active ? 5 : 15)}`;
-
-  els.llmBadge.textContent = status.llm.online ? t.llmOnline : t.llmOffline;
-  els.llmBadge.className = `badge ${status.llm.online ? "ok" : "danger"}`;
-
-  els.schedBadge.textContent = status.scheduler.loaded
-    ? t.schedLoaded(status.scheduler.backend)
-    : t.schedUnloaded(status.scheduler.backend);
-  els.schedBadge.className = `badge ${status.scheduler.loaded ? "ok" : "warn"}`;
+  els.tokenHeading.textContent = t.tokenHeading;
+  els.tokenHelp.textContent = t.tokenHelp;
+  els.tokenSubmit.textContent = t.connect;
+  els.tokenInput.placeholder = t.tokenHeading;
+  els.tokenRejected.textContent = t.tokenRejected;
 
   els.secHealthTitle.textContent = t.secHealth;
   els.secActionsTitle.textContent = t.secActions;
@@ -403,12 +489,48 @@ function render(status: MonitorStatus): void {
   els.tabGit.textContent = t.tabGit;
   els.footerNote.textContent = t.footer;
 
+  if (state.status) {
+    renderDashboard(state.status, locale, t);
+  } else {
+    els.statusLine.textContent = t.connecting;
+    els.llmBadge.textContent = `${t.llmChip} —`;
+    els.schedBadge.textContent = `${t.scheduler} —`;
+    els.lockBadge.textContent = t.idle;
+    els.gitMeta.textContent = "Git —";
+    els.stPagesLbl.textContent = t.wikiPages;
+    els.stUncompiledLbl.textContent = t.uncompiledLbl;
+    els.stTurnsLbl.textContent = t.turnsLbl;
+    els.uncompiledSummary.textContent = t.uncompiledSources;
+    els.logLoading.textContent = t.loading;
+  }
+  if (state.statusError !== null) {
+    els.errorBox.textContent = `${t.statusError}: ${state.statusError}`;
+  }
+  renderActionFeedback(t);
+  if (localeChanged || !state.searchFeedback) renderSearchFeedback(t);
+}
+
+function renderDashboard(status: MonitorStatus, locale: Locale, t: Labels): void {
+  const numFmt = new Intl.NumberFormat(locale === "ko" ? "ko-KR" : "en-US");
+  const lock = status.jobLock;
+  const v = status.vault;
+  const db = status.searchDb;
+  const g = status.git;
+
+  els.statusLine.textContent = `${t.updated} ${fmtClock(status.generatedAt, locale)} · ${t.autoRefresh(lock.active ? 5 : 15)}`;
+  els.llmBadge.textContent = status.llm.online ? t.llmOnline : t.llmOffline;
+  els.llmBadge.className = `badge ${status.llm.online ? "ok" : "danger"}`;
+  els.schedBadge.textContent = status.scheduler.loaded
+    ? t.schedLoaded(status.scheduler.backend)
+    : t.schedUnloaded(status.scheduler.backend);
+  els.schedBadge.className = `badge ${status.scheduler.loaded ? "ok" : "warn"}`;
+
   els.banner.dataset.health = lock.active ? "running" : status.health;
   if (lock.active) {
-    els.lockBadge.textContent = t.running(lock.command || "job");
+    els.lockBadge.textContent = t.running(lock.command || t.job);
     els.lockBadge.className = "badge running";
     els.lockBanner.hidden = false;
-    els.lockBanner.textContent = t.runningBanner(lock.command || "job", lock.pid, lock.elapsedSec);
+    els.lockBanner.textContent = t.runningBanner(lock.command || t.job, lock.pid, lock.elapsedSec);
   } else if (lock.stale) {
     els.lockBadge.textContent = t.staleLock;
     els.lockBadge.className = "badge warn";
@@ -426,7 +548,7 @@ function render(status: MonitorStatus): void {
     els.lastErrorBanner.hidden = false;
     if (lock.active) {
       els.lastErrorBanner.className = "alert warn";
-      els.lastErrorBanner.textContent = t.prevError(ts, lock.command || "job", le.message);
+      els.lastErrorBanner.textContent = t.prevError(ts, lock.command || t.job, le.message);
     } else {
       els.lastErrorBanner.className = "alert";
       els.lastErrorBanner.textContent = t.recentError(ts, le.job, le.message);
@@ -463,14 +585,14 @@ function render(status: MonitorStatus): void {
     el(
       "span",
       "chip",
-      `nightly: ${sc.nightly.day || "-"} (${sc.nightly.tries}${sc.nightly.lastIso ? `, ${fmtShortTime(sc.nightly.lastIso, locale)}` : ""})`,
+      `${t.nightlySchedule}: ${sc.nightly.day || "-"} (${sc.nightly.tries}${sc.nightly.lastIso ? `, ${fmtShortTime(sc.nightly.lastIso, locale)}` : ""})`,
     ),
   );
   els.schedChips.appendChild(
     el(
       "span",
       "chip",
-      `weekly: ${sc.weekly.day || "-"} (${sc.weekly.tries}${sc.weekly.lastIso ? `, ${fmtShortTime(sc.weekly.lastIso, locale)}` : ""})`,
+      `${t.weeklySchedule}: ${sc.weekly.day || "-"} (${sc.weekly.tries}${sc.weekly.lastIso ? `, ${fmtShortTime(sc.weekly.lastIso, locale)}` : ""})`,
     ),
   );
 
@@ -483,12 +605,12 @@ function render(status: MonitorStatus): void {
   els.stTurns.className = `stat-val ${v.pendingTurns > 20 ? "warn" : ""}`;
   els.stTurnsLbl.textContent = t.turnsLbl;
   els.stDb.textContent = `${(db.bytes / (1024 * 1024)).toFixed(1)} MB`;
-  els.stDbLbl.textContent = `p:${db.pages} · c:${db.chunks} · vec:${db.embeddedChunks}`;
+  els.stDbLbl.textContent = t.dbStats(db.pages, db.chunks, db.embeddedChunks);
 
   els.gitMeta.textContent =
     g.isRepo === false
       ? t.noGit
-      : `Git ${g.branch} · dirty ${g.dirtyCount}`;
+      : t.gitMeta(g.branch, g.dirtyCount);
 
   const cats = v.categories || {};
   const catDefs = [
@@ -498,7 +620,7 @@ function render(status: MonitorStatus): void {
     { key: "decisions", color: "var(--cat-decisions)" },
     { key: "queries", color: "var(--cat-queries)" },
     { key: "other", color: "var(--cat-other)" },
-  ];
+  ] as const;
   clear(els.catBar);
   clear(els.catLegend);
   const total = Math.max(1, v.wikiTotal);
@@ -513,7 +635,7 @@ function render(status: MonitorStatus): void {
     const dot = el("i", "dot");
     dot.style.background = c.color;
     leg.appendChild(dot);
-    leg.appendChild(document.createTextNode(`${c.key} ${count}`));
+    leg.appendChild(document.createTextNode(`${t.categories[c.key]} ${count}`));
     els.catLegend.appendChild(leg);
   }
 
@@ -525,11 +647,10 @@ function render(status: MonitorStatus): void {
     for (const rel of sample) els.uncompiledList.appendChild(el("li", "", rel));
   } else {
     els.uncompiledDetails.hidden = true;
+    els.uncompiledSummary.textContent = t.uncompiledSources;
   }
 
-  renderLogs();
-  updateActionButtons();
-  schedulePoll(lock.active ? 5000 : 15000);
+  renderLogs(locale, t);
 }
 
 function schedulePoll(ms: number): void {
@@ -546,9 +667,9 @@ function schedulePoll(ms: number): void {
 async function detectMcpAppMode(): Promise<boolean> {
   if (window.parent !== window) {
     try {
-      const app = new App({ name: "Vault Mem Monitor", version: "0.1.4" }, {});
+      const app = new App({ name: "Vault Mem Monitor", version: "0.1.5" }, {});
       // Register handlers BEFORE connect() so initial tool payloads & theme updates are never missed.
-      app.onhostcontextchanged = applyHostContext;
+      app.onhostcontextchanged = () => applyHostContext(app.getHostContext());
       app.ontoolinput = () => {};
       app.ontoolresult = (result) => {
         const sc = result?.structuredContent as MonitorStatus | undefined;
@@ -566,12 +687,14 @@ async function detectMcpAppMode(): Promise<boolean> {
       return true;
     } catch {
       state.mcpApp = null;
+      applyHostContext(undefined);
     }
   }
   state.mcpAppMode = false;
   return false;
 }
 
+renderLocale();
 const modeReady = detectMcpAppMode();
 
 async function callMcpServerTool(
@@ -605,7 +728,8 @@ async function loadStatus(): Promise<void> {
       return;
     }
     els.errorBox.hidden = false;
-    els.errorBox.textContent = `Status error: ${err instanceof Error ? err.message : String(err)}`;
+    state.statusError = err instanceof Error ? err.message : String(err);
+    els.errorBox.textContent = `${labels(resolveLocale()).statusError}: ${state.statusError}`;
     schedulePoll(15000);
   } finally {
     state.loading = false;
@@ -613,13 +737,26 @@ async function loadStatus(): Promise<void> {
   }
 }
 
+function renderActionFeedback(t = labels(resolveLocale())): void {
+  const feedback = state.actionFeedback;
+  if (!feedback) return;
+  const { action, phase } = feedback;
+  els.actionOut.hidden = false;
+  if (phase === "running") {
+    els.actionOut.textContent = t.runningAction(action);
+  } else if (phase === "done") {
+    els.actionOut.textContent = `[${action}] ${feedback.message || t.done}`;
+  } else {
+    els.actionOut.textContent = `[${action}] ${t.failed}: ${feedback.message}`;
+  }
+}
+
 async function runAction(action: string): Promise<void> {
   if (state.actionBusy) return;
-  const t = labels(state.status?.locale || "en");
   state.actionBusy = true;
   updateActionButtons();
-  els.actionOut.hidden = false;
-  els.actionOut.textContent = t.runningAction(action);
+  state.actionFeedback = { action, phase: "running" };
+  renderActionFeedback();
   try {
     await modeReady;
     let data: { message?: string };
@@ -633,34 +770,83 @@ async function runAction(action: string): Promise<void> {
       });
       data = (await res.json()) as { message?: string };
     }
-    els.actionOut.textContent = `[${action}] ${data.message || "done"}`;
+    state.actionFeedback = { action, phase: "done", message: data.message };
+    renderActionFeedback();
     await loadStatus();
   } catch (err) {
     if (err instanceof UnauthorizedError) {
       showTokenPrompt();
       return;
     }
-    els.actionOut.textContent = `[${action}] ${t.failed}: ${err instanceof Error ? err.message : String(err)}`;
+    state.actionFeedback = {
+      action,
+      phase: "failed",
+      message: err instanceof Error ? err.message : String(err),
+    };
+    renderActionFeedback();
   } finally {
     state.actionBusy = false;
     updateActionButtons();
   }
 }
 
+function renderSearchFeedback(t = labels(resolveLocale())): void {
+  const feedback = state.searchFeedback;
+  clear(els.searchResults);
+  if (!feedback) {
+    els.searchMeta.textContent = t.searchMethod;
+    return;
+  }
+  if (feedback.phase === "searching") {
+    els.searchMeta.textContent = t.searching;
+    return;
+  }
+  if (feedback.phase === "failed") {
+    els.searchMeta.textContent = feedback.message
+      ? `${t.searchFailed}: ${feedback.message}`
+      : t.searchFailed;
+    return;
+  }
+
+  const { mode, results } = feedback.result;
+  els.searchMeta.textContent = t.searchHits(mode, results.length);
+  if (!results.length) {
+    els.searchResults.appendChild(el("div", "muted", t.noResults));
+    return;
+  }
+  for (const r of results) {
+    const card = el("div", "sr-item");
+    const head = el("div", "sr-head");
+    head.appendChild(
+      el("span", "sr-title", `${r.title || r.rel}${r.heading ? ` > ${r.heading}` : ""}`),
+    );
+    const simText =
+      r.similarity != null
+        ? `${Math.round(r.similarity * 100)}%`
+        : r.score != null
+          ? r.score.toFixed(2)
+          : "—";
+    head.appendChild(el("span", "sr-sim", simText));
+    card.appendChild(head);
+    card.appendChild(el("div", "sr-path", r.rel || ""));
+    card.appendChild(el("div", "sr-text", String(r.text || "").slice(0, 300)));
+    els.searchResults.appendChild(card);
+  }
+}
+
 async function runSearch(query: string): Promise<void> {
   const q = query.trim();
   if (state.searchBusy || !q) return;
-  const t = labels(state.status?.locale || "en");
   state.searchBusy = true;
   els.searchBtn.disabled = true;
-  els.searchMeta.textContent = t.searching;
-  clear(els.searchResults);
+  state.searchFeedback = { phase: "searching" };
+  renderSearchFeedback();
   try {
     await modeReady;
     let data: {
       ok: boolean;
       error?: string;
-      response?: { mode: string; results: SearchHit[] };
+      response?: SearchResult;
     };
     if (state.mcpAppMode) {
       data = (await callMcpServerTool("app_search", { query: q, k: 5 })) as typeof data;
@@ -672,44 +858,35 @@ async function runSearch(query: string): Promise<void> {
       });
       data = (await res.json()) as typeof data;
     }
-    if (!data.ok || !data.response) {
-      els.searchMeta.textContent = data.error || "search failed";
-      return;
-    }
-    els.searchMeta.textContent = `${data.response.mode} · ${data.response.results.length} hits`;
-    if (!data.response.results.length) {
-      els.searchResults.appendChild(el("div", "muted", t.noResults));
-      return;
-    }
-    for (const r of data.response.results) {
-      const card = el("div", "sr-item");
-      const head = el("div", "sr-head");
-      head.appendChild(
-        el("span", "sr-title", `${r.title || r.rel}${r.heading ? ` > ${r.heading}` : ""}`),
-      );
-      const simText =
-        r.similarity != null
-          ? `${Math.round(r.similarity * 100)}%`
-          : r.score != null
-            ? r.score.toFixed(2)
-            : "—";
-      head.appendChild(el("span", "sr-sim", simText));
-      card.appendChild(head);
-      card.appendChild(el("div", "sr-path", r.rel || ""));
-      card.appendChild(el("div", "sr-text", String(r.text || "").slice(0, 300)));
-      els.searchResults.appendChild(card);
-    }
+    state.searchFeedback = data.ok && data.response
+      ? { phase: "done", result: data.response }
+      : { phase: "failed", message: data.error };
   } catch (err) {
     if (err instanceof UnauthorizedError) {
       showTokenPrompt();
       return;
     }
-    els.searchMeta.textContent = `${t.failed}: ${err instanceof Error ? err.message : String(err)}`;
+    state.searchFeedback = { phase: "failed", message: err instanceof Error ? err.message : String(err) };
   } finally {
+    renderSearchFeedback();
     state.searchBusy = false;
     els.searchBtn.disabled = false;
   }
 }
+
+languageButtons.forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const locale = btn.dataset.lang;
+    if (locale !== "en" && locale !== "ko") return;
+    try {
+      window.localStorage.setItem(localeKey, locale);
+      unsavedLocale = undefined;
+    } catch {
+      unsavedLocale = locale;
+    }
+    renderLocale();
+  });
+});
 
 document.querySelectorAll<HTMLButtonElement>("[data-action]").forEach((btn) => {
   btn.addEventListener("click", () => {
