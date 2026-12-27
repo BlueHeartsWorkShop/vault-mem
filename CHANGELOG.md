@@ -6,6 +6,17 @@ This file records notable changes to vault-mem. It follows [Keep a Changelog](ht
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-27
+
+### Added
+
+- One-line install via `npx @blueheartsworkshop/vault-mem install` or `install.sh`, with `--dry-run` preview: registers vault-mem MCP entries for supported agents and sets up the scheduler.
+- Easy uninstall via `vault-mem uninstall` or `uninstall.sh`, with `--dry-run` preview: removes MCP entries, the scheduler, the wrapper, and the CLI while preserving user Markdown notes.
+
+### Changed
+
+- macOS `launchd` job `dev.vault-mem.tick` now invokes the `~/Library/Application Support/vault-mem/vault-mem` wrapper, so macOS Login Items display `vault-mem` instead of `node`.
+
 ## [0.1.6] - 2026-12-27
 
 ### Added
@@ -76,7 +87,10 @@ This file records notable changes to vault-mem. It follows [Keep a Changelog](ht
 - Added vault path and SQLite symlink checks, expanded secret redaction, and hardened Monitor host and origin checks. ([`fcf30f2`](https://github.com/BlueHeartsWorkShop/vault-mem/commit/fcf30f2), [`ce37180`](https://github.com/BlueHeartsWorkShop/vault-mem/commit/ce37180))
 - Added optional Monitor API token authentication, restricted automatic Git commits to selected vault paths, and protected existing notes against pipeline filename collisions. ([`9034d84`](https://github.com/BlueHeartsWorkShop/vault-mem/commit/9034d84))
 
-[Unreleased]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.1.4...HEAD
+[Unreleased]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.1.6...v0.2.0
+[0.1.6]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.1.5...v0.1.6
+[0.1.5]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.1.4...v0.1.5
 [0.1.4]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.1.1...v0.1.2

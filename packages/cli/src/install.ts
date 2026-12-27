@@ -1,0 +1,434 @@
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import {
+  expandTilde,
+  getScheduler,
+  initVault,
+  loadConfig,
+  resolveConfigPath,
+  saveConfig,
+  sync,
+  type Locale,
+  type SchedulerAdapter,
+  type VaultMemConfig,
+} from "@blueheartsworkshop/vault-mem-core";
+import { removeAgent, setupAgent, type SetupTarget } from "./setup.js";
+
+const PACKAGE_NAME = "@blueheartsworkshop/vault-mem";
+const ALL_TARGETS: SetupTarget[] = ["claude", "antigravity", "cursor"];
+
+/** Side effects that tests replace so they never touch launchctl, npm or the real PATH. */
+export interface InstallDeps {
+  scheduler?: SchedulerAdapter;
+  homeDir?: string;
+  fetchImpl?: typeof fetch;
+  exec?: (command: string, args: string[]) => string;
+}
+
+export interface InstallOptions {
+  vault?: string;
+  locale?: Locale;
+  agent?: string;
+  noSchedule?: boolean;
+  noGlobal?: boolean;
+  noSync?: boolean;
+  noGit?: boolean;
+  dryRun?: boolean;
+  configPath?: string;
+  currentCliPath?: string;
+}
+
+export interface InstallResult {
+  dryRun: boolean;
+  locale: Locale;
+  vault: string;
+  configPath: string;
+  globalInstall: "installed" | "failed" | "skipped";
+  agents: SetupTarget[];
+  scheduled: boolean;
+  synced: boolean;
+  warnings: string[];
+}
+
+export interface UninstallOptions {
+  configPath?: string;
+  vault?: string;
+  keepConfig?: boolean;
+  removeVault?: boolean;
+  removeGlobal?: boolean;
+  dryRun?: boolean;
+}
+
+export interface UninstallResult {
+  ok: boolean;
+  dryRun: boolean;
+  locale: Locale;
+  vault: string;
+  configPath: string;
+  schedulerRemoved: boolean;
+  agents: SetupTarget[];
+  configRemoved: boolean;
+  vaultRemoved: boolean;
+  globalRemoved: boolean;
+  warnings: string[];
+}
+
+function defaultExec(command: string, args: string[]): string {
+  return execFileSync(command, args, {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+    // npm and where are .cmd shims on Windows; arguments here are all constants.
+    shell: process.platform === "win32",
+  });
+}
+
+function errorMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+function realpathOr(p: string): string {
+  try {
+    return fs.realpathSync(p);
+  } catch {
+    return p;
+  }
+}
+
+export function detectSystemLocale(env: NodeJS.ProcessEnv = process.env): Locale {
+  const value =
+    env.LC_ALL || env.LC_MESSAGES || env.LANG || Intl.DateTimeFormat().resolvedOptions().locale;
+  return value.toLowerCase().startsWith("ko") ? "ko" : "en";
+}
+
+export function detectInstalledAgents(homeDir: string = os.homedir()): SetupTarget[] {
+  const has = (name: string) => fs.existsSync(path.join(homeDir, name));
+  const found: SetupTarget[] = [];
+  if (has(".claude.json") || has(".claude")) found.push("claude");
+  if (has(".gemini")) found.push("antigravity");
+  if (has(".cursor")) found.push("cursor");
+  return found;
+}
+
+export function isRunningFromNpx(cliPath: string): boolean {
+  return /([\\/]|^)_npx([\\/]|$)/i.test(cliPath) || /npm-cache[\\/]_npx/i.test(cliPath);
+}
+
+export async function detectLocalLlm(
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ url: string; model?: string; embedModel?: string } | null> {
+  for (const url of ["http://127.0.0.1:8010/v1", "http://127.0.0.1:11434/v1"]) {
+    try {
+      const res = await fetchImpl(`${url}/models`, { signal: AbortSignal.timeout(1500) });
+      if (!res.ok) continue;
+      const body = (await res.json()) as { data?: Array<{ id?: unknown }> };
+      const ids = (body.data ?? [])
+        .map((m) => m?.id)
+        .filter((id): id is string => typeof id === "string" && id !== "");
+      if (ids.length === 0) continue;
+      return {
+        url,
+        model: ids.find((id) => !/embed/i.test(id)),
+        embedModel: ids.find((id) => /embed/i.test(id)),
+      };
+    } catch {
+      // Not running or not OpenAI-compatible: try the next candidate.
+    }
+  }
+  return null;
+}
+
+/** `vault-mem` on PATH, ignoring the temporary shim that npx puts there. */
+function findOnPath(exec: NonNullable<InstallDeps["exec"]>): string | null {
+  try {
+    const out =
+      process.platform === "win32"
+        ? exec("where", ["vault-mem"])
+        : exec("/bin/sh", ["-c", "which -a vault-mem"]);
+    for (const line of out.split(/\r?\n/)) {
+      const hit = line.trim();
+      if (!hit) continue;
+      const real = realpathOr(hit);
+      if (!isRunningFromNpx(hit) && !isRunningFromNpx(real)) return real;
+    }
+  } catch {
+    // Not found.
+  }
+  return null;
+}
+
+export function resolvePermanentCliPath(
+  currentCliPath: string,
+  exec: NonNullable<InstallDeps["exec"]> = defaultExec,
+): string {
+  // The scheduler runs `node <path>`, so reject shell/.cmd shims (pnpm, Windows).
+  const found = findOnPath(exec);
+  return found && /\.[cm]?js$/i.test(found) ? found : realpathOr(currentCliPath);
+}
+
+function resolveTargets(agent: string, homeDir: string): SetupTarget[] {
+  if (agent === "auto") return detectInstalledAgents(homeDir);
+  if (agent === "all") return [...ALL_TARGETS];
+  if (agent === "none") return [];
+  const names = agent.split(",").map((s) => s.trim()).filter(Boolean);
+  const unknown = names.filter((n) => !ALL_TARGETS.includes(n as SetupTarget));
+  if (unknown.length > 0 || names.length === 0) {
+    throw new Error(`Unknown --agent value "${agent}" (use auto, all, none, claude, antigravity, cursor)`);
+  }
+  return [...new Set(names)] as SetupTarget[];
+}
+
+function agentConfigPath(target: SetupTarget, homeDir: string): string {
+  if (target === "claude") return path.join(homeDir, ".claude.json");
+  if (target === "antigravity") return path.join(homeDir, ".gemini", "antigravity", "mcp_config.json");
+  return path.join(homeDir, ".cursor", "mcp.json");
+}
+
+function absoluteConfigPath(configPath?: string): string {
+  return path.resolve(expandTilde(configPath ?? resolveConfigPath()));
+}
+
+export async function runInstall(
+  options: InstallOptions = {},
+  deps: InstallDeps = {},
+): Promise<InstallResult> {
+  const dryRun = Boolean(options.dryRun);
+  const exec = deps.exec ?? defaultExec;
+  const homeDir = deps.homeDir ?? os.homedir();
+  const currentCliPath = options.currentCliPath ?? process.argv[1];
+  const configPath = absoluteConfigPath(options.configPath);
+  const warnings: string[] = [];
+  // Validate before any side effect.
+  const targets = resolveTargets(options.agent ?? "auto", homeDir);
+
+  let globalInstall: InstallResult["globalInstall"] = "skipped";
+  if (isRunningFromNpx(currentCliPath) && !dryRun && !options.noGlobal && !findOnPath(exec)) {
+    try {
+      exec("npm", ["install", "-g", PACKAGE_NAME]);
+      globalInstall = "installed";
+    } catch (err) {
+      globalInstall = "failed";
+      warnings.push(`npm install -g ${PACKAGE_NAME} failed: ${errorMessage(err)}`);
+    }
+  }
+
+  const hadConfig = fs.existsSync(configPath);
+  const loaded = loadConfig(
+    { configPath, ...(options.vault ? { vault: options.vault } : {}) },
+    { includeEnvApiKeys: false },
+  );
+  const locale = options.locale ?? (hadConfig ? loaded.locale : detectSystemLocale());
+  const cfg: VaultMemConfig = { ...loaded, locale };
+
+  if (!hadConfig) {
+    const local = await detectLocalLlm(deps.fetchImpl);
+    if (local) {
+      if (local.model) cfg.llm = { ...cfg.llm, url: local.url, model: local.model };
+      if (local.embedModel) {
+        cfg.embed = { ...cfg.embed, enabled: true, url: local.url, model: local.embedModel };
+      }
+    }
+  }
+
+  if (!dryRun) {
+    initVault(cfg.vault, { locale, initGit: !options.noGit });
+    saveConfig(cfg, configPath);
+  }
+
+  const agents: SetupTarget[] = [];
+  for (const target of targets) {
+    try {
+      setupAgent(target, { dryRun, configPath: agentConfigPath(target, homeDir) });
+      agents.push(target);
+    } catch (err) {
+      warnings.push(`${target}: ${errorMessage(err)}`);
+    }
+  }
+
+  let scheduled = false;
+  if (!options.noSchedule && !dryRun) {
+    const cliPath = resolvePermanentCliPath(currentCliPath, exec);
+    if (isRunningFromNpx(cliPath)) {
+      warnings.push("Scheduler skipped: the CLI only exists in the temporary npx cache. Install it globally and rerun.");
+    } else {
+      try {
+        const res = await (deps.scheduler ?? getScheduler()).install({
+          label: cfg.scheduler.label,
+          intervalSeconds: cfg.scheduler.intervalSeconds,
+          command: realpathOr(process.execPath),
+          args: [
+            "--no-warnings", cliPath, "tick",
+            ...(options.configPath ? ["--config", configPath] : []),
+            ...(options.vault ? ["--vault", cfg.vault] : []),
+          ],
+        });
+        scheduled = res.ok;
+        if (!res.ok) warnings.push(res.message);
+      } catch (err) {
+        warnings.push(`Scheduler: ${errorMessage(err)}`);
+      }
+    }
+  }
+
+  let synced = false;
+  if (!options.noSync && !dryRun) {
+    try {
+      const res = await sync(cfg);
+      synced = !res.git.error;
+      if (res.git.error) warnings.push(res.git.error);
+    } catch (err) {
+      warnings.push(`Initial sync failed: ${errorMessage(err)}`);
+    }
+  }
+
+  return { dryRun, locale, vault: cfg.vault, configPath, globalInstall, agents, scheduled, synced, warnings };
+}
+
+/** Refuse recursive deletion of the filesystem root, the home directory or its ancestors. */
+function isProtectedDir(dir: string, homeDir: string): boolean {
+  const rel = path.relative(realpathOr(dir), realpathOr(homeDir));
+  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+}
+
+export async function runUninstall(
+  options: UninstallOptions = {},
+  deps: InstallDeps = {},
+): Promise<UninstallResult> {
+  const dryRun = Boolean(options.dryRun);
+  const homeDir = deps.homeDir ?? os.homedir();
+  const configPath = absoluteConfigPath(options.configPath);
+  const warnings: string[] = [];
+  let ok = true;
+  const fail = (message: string) => {
+    ok = false;
+    warnings.push(message);
+  };
+
+  let cfg: VaultMemConfig | null = null;
+  try {
+    cfg = loadConfig(
+      { configPath, ...(options.vault ? { vault: options.vault } : {}) },
+      { includeEnvApiKeys: false },
+    );
+  } catch (err) {
+    warnings.push(errorMessage(err));
+  }
+  const locale = cfg?.locale ?? detectSystemLocale();
+  const vault = cfg?.vault ?? "";
+
+  let schedulerRemoved = false;
+  if (!dryRun) {
+    try {
+      const label = cfg?.scheduler.label ?? "dev.vault-mem.tick";
+      const res = await (deps.scheduler ?? getScheduler()).uninstall(label);
+      schedulerRemoved = res.ok;
+      if (!res.ok) fail(res.message);
+    } catch (err) {
+      fail(`Scheduler: ${errorMessage(err)}`);
+    }
+  }
+
+  const agents: SetupTarget[] = [];
+  for (const target of ALL_TARGETS) {
+    try {
+      const res = removeAgent(target, { dryRun, configPath: agentConfigPath(target, homeDir) });
+      if (res.removed) agents.push(target);
+    } catch (err) {
+      fail(`${target}: ${errorMessage(err)}`);
+    }
+  }
+
+  let configRemoved = false;
+  if (!options.keepConfig && !dryRun && fs.existsSync(configPath)) {
+    try {
+      fs.unlinkSync(configPath);
+      configRemoved = true;
+    } catch (err) {
+      fail(`Config: ${errorMessage(err)}`);
+    }
+  }
+
+  let vaultRemoved = false;
+  if (options.removeVault === true && !dryRun) {
+    if (!cfg) {
+      fail("Vault kept: the config could not be read, so the vault location is unknown.");
+    } else if (fs.existsSync(vault)) {
+      // Only delete something that is recognisably a vault.
+      if (isProtectedDir(vault, homeDir) || !fs.existsSync(path.join(vault, "VAULT.md"))) {
+        fail(`Vault kept: ${vault} is not safe to delete (protected directory or no VAULT.md).`);
+      } else {
+        try {
+          fs.rmSync(vault, { recursive: true, force: true });
+          vaultRemoved = true;
+        } catch (err) {
+          fail(`Vault: ${errorMessage(err)}`);
+        }
+      }
+    }
+  }
+
+  let globalRemoved = false;
+  if (options.removeGlobal === true && !dryRun) {
+    try {
+      (deps.exec ?? defaultExec)("npm", ["uninstall", "-g", PACKAGE_NAME]);
+      globalRemoved = true;
+    } catch (err) {
+      fail(`npm uninstall -g ${PACKAGE_NAME} failed: ${errorMessage(err)}`);
+    }
+  }
+
+  return {
+    ok, dryRun, locale, vault, configPath,
+    schedulerRemoved, agents, configRemoved, vaultRemoved, globalRemoved, warnings,
+  };
+}
+
+export function formatInstallResult(r: InstallResult): string {
+  const ko = r.locale === "ko";
+  const agents = r.agents.join(", ") || (ko ? "없음" : "none");
+  const yes = (v: boolean) => (v ? (ko ? "완료" : "done") : ko ? "건너뜀" : "skipped");
+  const lines = [
+    r.dryRun
+      ? ko ? "vault-mem 설치 미리보기 (변경 없음)" : "vault-mem install preview (nothing changed)"
+      : ko ? "vault-mem 설치 완료" : "vault-mem installed",
+    `  ${ko ? "볼트" : "Vault"}: ${r.vault}`,
+    `  ${ko ? "설정" : "Config"}: ${r.configPath}`,
+    `  ${ko ? "에이전트" : "Agents"}: ${agents}`,
+  ];
+  if (!r.dryRun) {
+    lines.push(`  ${ko ? "예약 작업" : "Scheduler"}: ${yes(r.scheduled)}`);
+    lines.push(`  ${ko ? "인덱싱" : "Index"}: ${yes(r.synced)}`);
+  }
+  for (const w of r.warnings) lines.push(`  ${ko ? "경고" : "Warning"}: ${w}`);
+  lines.push(ko ? '다음: vault-mem search "<질문>"' : 'Next: vault-mem search "<question>"');
+  return lines.join("\n");
+}
+
+export function formatUninstallResult(r: UninstallResult): string {
+  const ko = r.locale === "ko";
+  const agents = r.agents.join(", ") || (ko ? "없음" : "none");
+  const yes = (v: boolean) => (v ? (ko ? "제거" : "removed") : ko ? "변경 없음" : "unchanged");
+  const lines = [
+    r.dryRun
+      ? ko ? "vault-mem 제거 미리보기 (변경 없음)" : "vault-mem uninstall preview (nothing changed)"
+      : r.ok
+        ? ko ? "vault-mem 제거 완료" : "vault-mem uninstalled"
+        : ko ? "vault-mem 일부만 제거됨" : "vault-mem partially uninstalled",
+    `  ${ko ? "MCP 항목" : "MCP entries"}: ${agents}`,
+  ];
+  if (!r.dryRun) {
+    lines.push(`  ${ko ? "예약 작업" : "Scheduler"}: ${yes(r.schedulerRemoved)}`);
+    lines.push(`  ${ko ? "설정" : "Config"}: ${yes(r.configRemoved)}`);
+    if (r.globalRemoved) lines.push(`  ${ko ? "전역 패키지" : "Global package"}: ${yes(true)}`);
+  }
+  lines.push(
+    r.vaultRemoved
+      ? ko ? `  볼트를 삭제했습니다: ${r.vault}` : `  Vault deleted: ${r.vault}`
+      : ko
+        ? `  볼트의 Markdown 파일은 보존했습니다: ${r.vault || "(알 수 없음)"}`
+        : `  Your vault Markdown files were preserved: ${r.vault || "(unknown)"}`,
+  );
+  for (const w of r.warnings) lines.push(`  ${ko ? "경고" : "Warning"}: ${w}`);
+  return lines.join("\n");
+}

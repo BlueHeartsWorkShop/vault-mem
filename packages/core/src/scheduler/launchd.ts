@@ -29,6 +29,15 @@ function xmlEscape(s: string): string {
     .replace(/"/g, "&quot;");
 }
 
+function shellQuote(s: string): string {
+  return `'${s.replace(/'/g, `'\\''`)}'`;
+}
+
+/** Named wrapper so macOS Login Items shows "vault-mem" instead of "node". */
+function wrapperPath(): string {
+  return path.join(os.homedir(), "Library", "Application Support", "vault-mem", "vault-mem");
+}
+
 export class LaunchdScheduler implements SchedulerAdapter {
   readonly backend = "launchd" as const;
 
@@ -48,17 +57,20 @@ export class LaunchdScheduler implements SchedulerAdapter {
     fs.mkdirSync(path.dirname(plistFile), { recursive: true });
     fs.mkdirSync(path.dirname(logPath), { recursive: true });
 
-    const programArgs = [options.command, ...options.args]
-      .map((a) => `    <string>${xmlEscape(a)}</string>`)
-      .join("\n");
+    const wrapper = wrapperPath();
+    const execLine = [options.command, ...options.args].map(shellQuote).join(" ");
+    fs.mkdirSync(path.dirname(wrapper), { recursive: true });
+    fs.writeFileSync(wrapper, `#!/bin/sh\nexec ${execLine}\n`, "utf8");
+    fs.chmodSync(wrapper, 0o755);
 
     const plist = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>Label</key><string>${xmlEscape(options.label)}</string>
   <key>ProgramArguments</key><array>
-${programArgs}
+    <string>${xmlEscape(wrapper)}</string>
   </array>
+  <key>ProcessType</key><string>Background</string>
   <key>StartInterval</key><integer>${Math.max(60, Math.round(options.intervalSeconds))}</integer>
   <key>LowPriorityIO</key><true/>
   <key>StandardOutPath</key><string>${xmlEscape(logPath)}</string>
@@ -80,6 +92,11 @@ ${programArgs}
     const plistFile = this.plistPath(label);
     await run("launchctl", ["bootout", `gui/${this.uid}/${label}`]);
     if (fs.existsSync(plistFile)) fs.unlinkSync(plistFile);
+    try {
+      fs.rmSync(wrapperPath(), { force: true });
+    } catch {
+      // Best effort: a leftover wrapper is harmless.
+    }
     return { ok: true, message: `Removed launchd job ${label}` };
   }
 

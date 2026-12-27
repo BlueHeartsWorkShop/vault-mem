@@ -667,7 +667,7 @@ function schedulePoll(ms: number): void {
 async function detectMcpAppMode(): Promise<boolean> {
   if (window.parent !== window) {
     try {
-      const app = new App({ name: "Vault Mem Monitor", version: "0.1.6" }, {});
+      const app = new App({ name: "Vault Mem Monitor", version: "0.2.0" }, {});
       // Register handlers BEFORE connect() so initial tool payloads & theme updates are never missed.
       app.onhostcontextchanged = () => applyHostContext(app.getHostContext());
       app.ontoolinput = () => {};

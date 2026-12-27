@@ -6,6 +6,17 @@ vault-mem의 주요 변경 사항을 기록합니다. [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-27
+
+### 추가
+
+- `npx @blueheartsworkshop/vault-mem install` 또는 `install.sh`로 한 줄 설치를 지원합니다(`--dry-run`으로 미리보기 가능). 지원 에이전트에 vault-mem MCP 항목을 등록하고 스케줄러를 설정합니다.
+- `vault-mem uninstall` 또는 `uninstall.sh`로 간편하게 제거할 수 있습니다(`--dry-run`으로 미리보기 가능). MCP 항목, 스케줄러, 래퍼, CLI를 제거하며 사용자의 Markdown 노트는 보존합니다.
+
+### 변경
+
+- macOS `launchd` 작업 `dev.vault-mem.tick`이 `~/Library/Application Support/vault-mem/vault-mem` 래퍼를 실행하도록 변경되어, macOS 로그인 항목에 `node` 대신 `vault-mem`이 표시됩니다.
+
 ## [0.1.6] - 2026-12-27
 
 ### 추가
@@ -76,7 +87,10 @@ vault-mem의 주요 변경 사항을 기록합니다. [Keep a Changelog](https:/
 - 볼트 경로 및 SQLite 심볼릭 링크 검사를 추가하고, 비밀값 마스킹 범위를 넓혔으며, Monitor의 Host 및 Origin 검사를 강화했습니다. ([`fcf30f2`](https://github.com/BlueHeartsWorkShop/vault-mem/commit/fcf30f2), [`ce37180`](https://github.com/BlueHeartsWorkShop/vault-mem/commit/ce37180))
 - 선택적 Monitor API 토큰 인증을 추가하고, 자동 Git 커밋을 선택된 볼트 경로로 제한했으며, 파이프라인에서 파일 이름이 겹칠 때 기존 노트를 보호합니다. ([`9034d84`](https://github.com/BlueHeartsWorkShop/vault-mem/commit/9034d84))
 
-[Unreleased]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.1.4...HEAD
+[Unreleased]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.1.6...v0.2.0
+[0.1.6]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.1.5...v0.1.6
+[0.1.5]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.1.4...v0.1.5
 [0.1.4]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.1.1...v0.1.2

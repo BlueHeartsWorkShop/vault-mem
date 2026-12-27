@@ -11,6 +11,28 @@ vault-mem을 사용하면 사람과 AI 어시스턴트가 프로젝트 지식을
 
 ## 시작하기
 
+### 한 줄 설치
+
+Node.js 22.13.0 이상에서 아래 명령 중 하나를 실행하면 볼트 생성, 감지된 에이전트(Claude, Antigravity, Cursor) 연결, 백그라운드 작업 예약까지 마칩니다.
+
+```sh
+npx @blueheartsworkshop/vault-mem install
+# 또는
+curl -fsSL https://raw.githubusercontent.com/BlueHeartsWorkShop/vault-mem/main/install.sh | sh
+```
+
+변경 내용을 먼저 확인하려면 `npx @blueheartsworkshop/vault-mem install --dry-run`을 실행하세요.
+
+### 한 줄 제거
+
+```sh
+vault-mem uninstall --remove-global
+# 또는
+curl -fsSL https://raw.githubusercontent.com/BlueHeartsWorkShop/vault-mem/main/uninstall.sh | sh
+```
+
+예약 작업, `vault-mem` MCP 항목, 설정 파일을 제거합니다. 볼트와 그 안의 Markdown 파일은 `--remove-vault`를 지정하지 않는 한 보존합니다.
+
 ### npm으로 설치
 
 Node.js 22.13.0 이상이 필요합니다. npm CLI에는 stdio MCP 서버와 로컬 웹 Monitor가 포함됩니다.

@@ -79,3 +79,42 @@ export function setupAgent(
   fs.writeFileSync(configPath, `${JSON.stringify(data, null, 2)}\n`, "utf8");
   return { target, configPath, dryRun: false, entry, written: true };
 }
+
+export interface RemoveResult {
+  target: SetupTarget;
+  configPath: string;
+  dryRun: boolean;
+  removed: boolean;
+}
+
+export function removeAgent(
+  target: SetupTarget,
+  options: { dryRun?: boolean; configPath?: string } = {},
+): RemoveResult {
+  const configPath = options.configPath ?? resolveAgentConfigPath(target);
+  const dryRun = Boolean(options.dryRun);
+  const result = { target, configPath, dryRun, removed: false };
+  if (!fs.existsSync(configPath)) return result;
+
+  const raw = fs.readFileSync(configPath, "utf8");
+  if (!raw.trim()) return result;
+  let data: Record<string, unknown> | null;
+  try {
+    data = JSON.parse(raw) as Record<string, unknown> | null;
+  } catch (err) {
+    throw new Error(
+      `Failed to parse JSON at config path "${configPath}": ${err instanceof Error ? err.message : err}. ` +
+        "No user MCP config was modified. Please fix the JSON and retry.",
+    );
+  }
+
+  const servers = data?.mcpServers;
+  if (!servers || typeof servers !== "object" || !("vault-mem" in servers)) return result;
+  if (!dryRun) {
+    // A failed backup aborts the edit: never rewrite a config we could not preserve.
+    fs.copyFileSync(configPath, `${configPath}.bak`);
+    delete (servers as Record<string, unknown>)["vault-mem"];
+    fs.writeFileSync(configPath, `${JSON.stringify(data, null, 2)}\n`, "utf8");
+  }
+  return { ...result, removed: true };
+}

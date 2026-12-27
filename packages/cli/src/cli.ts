@@ -25,8 +25,20 @@ import {
   getVaultStatus,
   startMonitorWebServer,
 } from "@blueheartsworkshop/vault-mem-monitor";
+import {
+  formatInstallResult,
+  formatUninstallResult,
+  runInstall,
+  runUninstall,
+} from "./install.js";
 import { startVaultMcpServer } from "./mcp-server.js";
 import { setupAgent, type SetupTarget } from "./setup.js";
+
+// Flags that never take a value, so `install --dry-run <dir>` keeps <dir> positional.
+const BOOLEAN_FLAGS = new Set([
+  "dry-run", "json", "no-schedule", "no-global", "no-sync", "no-git",
+  "keep-config", "remove-vault", "remove-global",
+]);
 
 function parseFlags(argv: string[]): { positional: string[]; flags: Record<string, string | boolean> } {
   const positional: string[] = [];
@@ -36,7 +48,7 @@ function parseFlags(argv: string[]): { positional: string[]; flags: Record<strin
     if (a.startsWith("--")) {
       const key = a.slice(2);
       const next = argv[i + 1];
-      if (next && !next.startsWith("--")) {
+      if (!BOOLEAN_FLAGS.has(key) && next && !next.startsWith("--")) {
         flags[key] = next;
         i++;
       } else {
@@ -51,6 +63,14 @@ function parseFlags(argv: string[]): { positional: string[]; flags: Record<strin
 
 function printHelp(): void {
   console.log(`vault-mem — Local-first LLM wiki & hybrid memory CLI
+
+Get started (one line):
+  vault-mem install [<dir> | --vault <dir>] [--locale en|ko]
+                    [--agent auto|all|claude|antigravity|cursor|none]
+                    [--no-schedule] [--no-global] [--no-sync] [--no-git] [--dry-run] [--json]
+
+Remove cleanly (vault Markdown files are kept by default):
+  vault-mem uninstall [--keep-config] [--remove-vault] [--remove-global] [--dry-run] [--json]
 
 Usage:
   vault-mem init [<dir> | --vault <dir>] [--locale en|ko]
@@ -97,6 +117,42 @@ async function main(): Promise<void> {
   const configPath = typeof flags.config === "string" ? flags.config : undefined;
   const vaultFlag = typeof flags.vault === "string" ? flags.vault : undefined;
 
+  // install/uninstall load config themselves (uninstall must survive a malformed one).
+  if (cmd === "install") {
+    if (flags.locale !== undefined && flags.locale !== "en" && flags.locale !== "ko") {
+      console.error("--locale must be en or ko");
+      process.exit(1);
+    }
+    const res = await runInstall({
+      vault: vaultFlag ?? positional[1],
+      locale: flags.locale as Locale | undefined,
+      agent: typeof flags.agent === "string" ? flags.agent : "auto",
+      noSchedule: flags["no-schedule"] === true,
+      noGlobal: flags["no-global"] === true,
+      noSync: flags["no-sync"] === true,
+      noGit: flags["no-git"] === true,
+      dryRun: flags["dry-run"] === true,
+      configPath,
+      currentCliPath: process.argv[1],
+    });
+    console.log(flags.json ? JSON.stringify(res, null, 2) : formatInstallResult(res));
+    return;
+  }
+
+  if (cmd === "uninstall") {
+    const res = await runUninstall({
+      configPath,
+      vault: vaultFlag,
+      keepConfig: flags["keep-config"] === true,
+      removeVault: flags["remove-vault"] === true,
+      removeGlobal: flags["remove-global"] === true,
+      dryRun: flags["dry-run"] === true,
+    });
+    console.log(flags.json ? JSON.stringify(res, null, 2) : formatUninstallResult(res));
+    if (!res.ok) process.exitCode = 1;
+    return;
+  }
+
   // `init <dir>` is accepted when --vault is omitted.
   const vaultArg = vaultFlag ?? (cmd === "init" ? positional[1] : undefined);
 
@@ -113,6 +169,7 @@ async function main(): Promise<void> {
     const res = initVault(vaultPath, { locale, initGit: flags["no-git"] !== true });
     saveConfig({ ...resolvedCfg, locale }, configPath);
     console.log(`Initialized vault at ${res.vault} (locale: ${locale}, git: ${res.gitInitialized})`);
+    console.log("Tip: `vault-mem install` sets up agents and scheduling; `vault-mem index` builds the search index.");
     break;
   }
 

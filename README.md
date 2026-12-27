@@ -11,6 +11,28 @@ vault-mem makes project knowledge searchable by people and AI assistants. Keep d
 
 ## Getting Started
 
+### One-line install
+
+With Node.js 22.13.0 or later, either command creates the vault, connects detected agents (Claude, Antigravity, Cursor), and schedules background jobs:
+
+```sh
+npx @blueheartsworkshop/vault-mem install
+# or
+curl -fsSL https://raw.githubusercontent.com/BlueHeartsWorkShop/vault-mem/main/install.sh | sh
+```
+
+Preview the changes first with `npx @blueheartsworkshop/vault-mem install --dry-run`.
+
+### One-line uninstall
+
+```sh
+vault-mem uninstall --remove-global
+# or
+curl -fsSL https://raw.githubusercontent.com/BlueHeartsWorkShop/vault-mem/main/uninstall.sh | sh
+```
+
+This removes the scheduled job, the `vault-mem` MCP entries, and the config file. Your vault and its Markdown files are kept unless you pass `--remove-vault`.
+
 ### Install with npm
 
 Use Node.js 22.13.0 or later. The npm CLI includes a stdio MCP server and the local web Monitor.
