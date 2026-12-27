@@ -204,6 +204,8 @@ export async function compile(
 
     compiledMap[rel] = hash;
     compiled.push(rel);
+    state.compiledSources = compiledMap;
+    writePipelineState(cfg.vault, state);
   }
 
   rebuildIndex(cfg);

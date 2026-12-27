@@ -36,6 +36,7 @@ export interface RuntimeStatus {
   schedule: {
     nightly: JobRunRecord;
     weekly: JobRunRecord;
+    autoPromote: JobRunRecord;
   };
 }
 
@@ -60,6 +61,7 @@ export function readStatus(vault: string): RuntimeStatus {
     schedule: {
       nightly: defaultRunRecord(),
       weekly: defaultRunRecord(),
+      autoPromote: defaultRunRecord(),
     },
   };
   if (!fs.existsSync(vault)) return fallback;
@@ -75,6 +77,7 @@ export function readStatus(vault: string): RuntimeStatus {
       schedule: {
         nightly: { ...defaultRunRecord(), ...(raw.schedule?.nightly ?? {}) },
         weekly: { ...defaultRunRecord(), ...(raw.schedule?.weekly ?? {}) },
+        autoPromote: { ...defaultRunRecord(), ...(raw.schedule?.autoPromote ?? {}) },
       },
     };
   } catch {
@@ -164,7 +167,7 @@ export function readEvents(vault: string, limit = 50): PipelineEvent[] {
 
 export function markScheduleRun(
   vault: string,
-  name: "nightly" | "weekly",
+  name: "nightly" | "weekly" | "autoPromote",
   ok: boolean,
   error?: string,
 ): RuntimeStatus {
@@ -182,7 +185,7 @@ export function markScheduleRun(
     error: ok ? null : error ?? "failed",
   };
   st.updatedAt = now.toISOString();
-  st.lastJob = name;
+  st.lastJob = name === "autoPromote" ? "auto-promote" : name;
   st.lastOk = ok;
   if (ok) {
     st.lastError = null;

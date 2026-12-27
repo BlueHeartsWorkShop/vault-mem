@@ -6,6 +6,16 @@ vault-mem의 주요 변경 사항을 기록합니다. [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+## [0.1.6] - 2026-12-27
+
+### 추가
+
+- `vault-mem tick`에 임계치 기반 주간 자동 자산화(`auto-promote`)를 추가했습니다. 미승격 턴 수가 `pipeline.autoPromoteThreshold`(기본 `30`, `0`이면 비활성)에 도달하면 `pipeline.autoPromoteCooldownMinutes`(기본 `60`분) 쿨다운과 `schedule.autoPromote` 상태를 확인해 자동으로 `promote → compile → sync`를 수행합니다.
+
+### 수정
+
+- `compile()`에서 각 소스 파일 컴파일 직후 `compiledSources`를 증분 저장하도록 개선해, 후반 파일 LLM 타임아웃 발생 시에도 앞서 완료된 파일의 컴파일 상태가 유지되도록 수정했습니다.
+
 ## [0.1.5] - 2026-12-27
 
 ### 추가

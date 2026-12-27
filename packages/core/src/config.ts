@@ -34,6 +34,8 @@ const PipelineSchema = z.object({
   maxPagesPerSource: z.number().int().positive().default(4),
   nightHour: z.number().int().min(0).max(23).default(3),
   weekHour: z.number().int().min(0).max(23).default(4),
+  autoPromoteThreshold: z.number().int().min(0).default(30),
+  autoPromoteCooldownMinutes: z.number().int().min(0).default(60),
   gitAutoCommit: z.boolean().default(false),
   gitAutoPush: z.boolean().default(false),
 });

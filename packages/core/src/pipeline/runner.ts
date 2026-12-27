@@ -6,7 +6,7 @@ import { compile } from "./compile.js";
 import { markScheduleRun, readStatus, recordEvent } from "./events.js";
 import { lint } from "./lint.js";
 import { acquireJobLock } from "./lock.js";
-import { promote } from "./promote.js";
+import { collectPendingTurns, promote } from "./promote.js";
 import { gitCommit, sync } from "./sync.js";
 
 export function dueJobs(
@@ -102,6 +102,45 @@ export async function runWeekly(cfg: VaultMemConfig): Promise<{ ok: boolean; mes
   }
 }
 
+export function shouldAutoPromote(
+  now: Date,
+  cfg: VaultMemConfig,
+  pendingCount: number,
+  vaultStatus = readStatus(cfg.vault),
+): boolean {
+  if (cfg.pipeline.autoPromoteThreshold <= 0 || pendingCount < cfg.pipeline.autoPromoteThreshold) {
+    return false;
+  }
+  const lastMs = vaultStatus.schedule.autoPromote?.lastMs ?? 0;
+  const cooldownMs = cfg.pipeline.autoPromoteCooldownMinutes * 60_000;
+  if (lastMs > 0 && now.getTime() - lastMs < cooldownMs) return false;
+  return true;
+}
+
+export async function runAutoPromote(cfg: VaultMemConfig): Promise<{ ok: boolean; message: string }> {
+  const lock = acquireJobLock(cfg.vault, "auto-promote");
+  if (!lock) {
+    return { ok: false, message: "Another vault-mem job is already running." };
+  }
+  try {
+    const promoted = await promote(cfg);
+    await compile(cfg);
+    const { git } = await sync(cfg);
+    if (git.error) throw new Error(git.error);
+    const message = `auto-promote completed (${promoted.processed} turns -> ${promoted.written.length} files)`;
+    recordEvent(cfg.vault, { level: "info", job: "auto-promote", message });
+    markScheduleRun(cfg.vault, "autoPromote", true);
+    return { ok: true, message };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    recordEvent(cfg.vault, { level: "error", job: "auto-promote", message });
+    markScheduleRun(cfg.vault, "autoPromote", false, message);
+    return { ok: false, message };
+  } finally {
+    lock.release();
+  }
+}
+
 export async function runTick(cfg: VaultMemConfig): Promise<{
   ok: boolean;
   ran: string[];
@@ -109,10 +148,19 @@ export async function runTick(cfg: VaultMemConfig): Promise<{
 }> {
   const ran: string[] = [];
   const errors: string[] = [];
-  for (const job of dueJobs(new Date(), cfg)) {
+  const now = new Date();
+  for (const job of dueJobs(now, cfg)) {
     const result = await (job === "nightly" ? runNightly(cfg) : runWeekly(cfg));
     if (result.ok) ran.push(job);
     else errors.push(`${job}: ${result.message}`);
+  }
+  if (!ran.includes("nightly")) {
+    const pendingCount = collectPendingTurns(cfg).length;
+    if (shouldAutoPromote(now, cfg, pendingCount)) {
+      const result = await runAutoPromote(cfg);
+      if (result.ok) ran.push("auto-promote");
+      else errors.push(`auto-promote: ${result.message}`);
+    }
   }
   return { ok: errors.length === 0, ran, errors };
 }

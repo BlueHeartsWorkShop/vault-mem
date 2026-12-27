@@ -6,6 +6,16 @@ This file records notable changes to vault-mem. It follows [Keep a Changelog](ht
 
 ## [Unreleased]
 
+## [0.1.6] - 2026-12-27
+
+### Added
+
+- Threshold-based daytime auto-promote in `vault-mem tick`: automatically runs `promote -> compile -> sync` whenever unpromoted session turns reach `pipeline.autoPromoteThreshold` (default `30`, `0` to disable), guarded by `pipeline.autoPromoteCooldownMinutes` (default `60`) and `schedule.autoPromote` status tracking.
+
+### Fixed
+
+- Persist `compiledSources` incrementally after each compiled source file in `compile()` so partial progress is preserved if a later LLM call times out.
+
 ## [0.1.5] - 2026-12-27
 
 ### Added

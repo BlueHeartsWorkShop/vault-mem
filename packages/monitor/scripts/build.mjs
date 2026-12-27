@@ -110,7 +110,7 @@ fs.writeFileSync(
   JSON.stringify(
     {
       name: "vault-mem-monitor",
-      version: "0.1.5",
+      version: "0.1.6",
       description: "Unified vault-mem Monitor MCP App dashboard.",
       license: "MIT",
     },
@@ -142,7 +142,7 @@ fs.writeFileSync(
     {
       name: "vault-mem-monitor",
       displayName: "Vault Mem Monitor",
-      version: "0.1.5",
+      version: "0.1.6",
       description: "Unified vault-mem Monitor MCP App dashboard.",
       keywords: ["vault-mem", "obsidian", "rag", "monitor", "mcp-app"],
       logo: "assets/logo.svg",
