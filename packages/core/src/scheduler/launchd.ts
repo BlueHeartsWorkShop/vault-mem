@@ -90,14 +90,22 @@ export class LaunchdScheduler implements SchedulerAdapter {
 
   async uninstall(label: string): Promise<{ ok: boolean; message: string }> {
     const plistFile = this.plistPath(label);
-    await run("launchctl", ["bootout", `gui/${this.uid}/${label}`]);
-    if (fs.existsSync(plistFile)) fs.unlinkSync(plistFile);
+    const hasPlist = fs.existsSync(plistFile);
+    if (hasPlist) {
+      await run("launchctl", ["bootout", `gui/${this.uid}/${label}`]);
+      fs.unlinkSync(plistFile);
+    }
     try {
       fs.rmSync(wrapperPath(), { force: true });
     } catch {
       // Best effort: a leftover wrapper is harmless.
     }
-    return { ok: true, message: `Removed launchd job ${label}` };
+    return {
+      ok: true,
+      message: hasPlist
+        ? `Removed launchd job ${label}`
+        : `No launchd plist found for ${label}`,
+    };
   }
 
   async status(label: string): Promise<SchedulerStatus> {
