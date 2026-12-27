@@ -6,6 +6,18 @@ This file records notable changes to vault-mem. It follows [Keep a Changelog](ht
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-27
+
+### Added
+
+- Auto-follow `superseded_by` links in hybrid/keyword search (TypeScript core & Rust companion CLI/MCP): when a stale page matches, its active replacement page is automatically surfaced above it with a `[REPLACES <old>]` banner (`followedFrom` in JSON) alongside `[SUPERSEDED -> <target>]` stale warnings.
+- `--exclude-superseded` CLI flag and `includeSuperseded: false` MCP `vault_search` option to omit superseded/deprecated pages while still returning their auto-followed active replacements.
+- Automatic `supersedes` marking during `compile()` when a newer decision supersedes an older wiki page.
+
+### Fixed
+
+- Normalize Obsidian wikilink `superseded_by` targets (e.g., `[[target|Alias]]`, `[[path/target#heading|Alias]]`, quoted values) in both TypeScript and Rust search resolvers so real-world Obsidian vaults auto-follow replacements reliably.
+
 ## [0.2.1] - 2026-12-27
 
 ### Added

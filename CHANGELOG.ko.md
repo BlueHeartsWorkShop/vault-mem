@@ -6,6 +6,18 @@ vault-mem의 주요 변경 사항을 기록합니다. [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-27
+
+### 추가
+
+- 하이브리드/키워드 검색(TypeScript 코어 및 Rust 동반 CLI/MCP)에 `superseded_by` 자동 팔로우를 추가했습니다. 대체된(superseded) 구 문서가 매칭되면 활성 대체 문서를 상위에 자동 노출하고 `[REPLACES <구 문서>]` 배너(JSON에서는 `followedFrom`)와 `[SUPERSEDED -> <대체 문서>]` 경고를 함께 표시합니다.
+- CLI `--exclude-superseded` 플래그와 MCP `vault_search`의 `includeSuperseded: false` 옵션을 추가해, 구 문서는 제외하면서도 자동 팔로우된 활성 대체 문서는 그대로 반환할 수 있습니다.
+- `compile()` 단계에서 새 결정이 기존 위키 페이지를 대체할 때 자동으로 `supersedes`를 마킹하도록 개선했습니다.
+
+### 수정
+
+- TypeScript와 Rust 검색 리졸버 양쪽에서 Obsidian 위키링크 형식의 `superseded_by` 값(`[[target|별칭]]`, `[[path/target#헤딩|별칭]]`, 따옴표 포함)을 정규화하도록 수정해 실제 Obsidian 볼트에서도 대체 문서 자동 팔로우가 정상 동작합니다.
+
 ## [0.2.1] - 2026-12-27
 
 ### 추가

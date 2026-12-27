@@ -521,6 +521,24 @@ function storeCachedVector(
   ).run();
 }
 
+export function normalizeSupersededTarget(targetRef: string): string {
+  let result = targetRef.trim();
+  if (
+    result.length >= 2 &&
+    ((result.startsWith('"') && result.endsWith('"')) ||
+      (result.startsWith("'") && result.endsWith("'")))
+  ) {
+    result = result.slice(1, -1).trim();
+  }
+  const wikilinkMatch = result.match(/\[\[([^\]]+)\]\]/);
+  if (wikilinkMatch) {
+    result = wikilinkMatch[1];
+  }
+  result = result.replace(/\|.*$/, "").replace(/#.*$/, "").trim();
+  result = result.replace(/^(?:\.\/|\/)+/, "");
+  return result;
+}
+
 export async function search(
   vault: string,
   query: string,
@@ -660,7 +678,7 @@ export async function search(
     };
 
     const resolveReplacement = (targetRef: string): ChunkRow | undefined => {
-      const cleaned = targetRef.trim().replace(/^\.\/+/, "");
+      const cleaned = normalizeSupersededTarget(targetRef);
       if (!cleaned) return undefined;
       const withMd = cleaned.endsWith(".md") ? cleaned : `${cleaned}.md`;
       const baseName = path.posix.basename(withMd);

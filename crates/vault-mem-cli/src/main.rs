@@ -22,6 +22,33 @@ const DEFAULT_MIN_SIMILARITY: f64 = 0.42;
 const QCACHE_MAX: i64 = 500;
 const SUPERSEDED_PENALTY: f64 = 0.35;
 
+pub fn normalize_superseded_target(target_ref: &str) -> String {
+    let mut result = target_ref.trim();
+    if result.len() >= 2
+        && ((result.starts_with('"') && result.ends_with('"'))
+            || (result.starts_with('\'') && result.ends_with('\'')))
+    {
+        result = result[1..result.len() - 1].trim();
+    }
+    if let Some(start) = result.find("[[") {
+        let rest = &result[start + 2..];
+        if let Some(end) = rest.find("]]") {
+            result = &rest[..end];
+        }
+    }
+    if let Some(pos) = result.find('|') {
+        result = &result[..pos];
+    }
+    if let Some(pos) = result.find('#') {
+        result = &result[..pos];
+    }
+    result = result.trim();
+    while let Some(stripped) = result.strip_prefix("./").or_else(|| result.strip_prefix('/')) {
+        result = stripped;
+    }
+    result.to_string()
+}
+
 fn home_dir() -> PathBuf {
     std::env::var_os("HOME")
         .or_else(|| std::env::var_os("USERPROFILE"))
@@ -472,40 +499,42 @@ fn run_search(vault: &Path, cfg: &Value, query: &str, k: usize, include_supersed
     for (id, score, rel, title, heading, text, status, superseded_by) in rows {
         let is_stale = matches!(status.trim().to_ascii_lowercase().as_str(), "superseded" | "deprecated");
         if is_stale && !superseded_by.trim().is_empty() && results.len() < candidate_limit {
-            let cleaned = superseded_by.trim().trim_start_matches("./");
-            let with_md = if cleaned.ends_with(".md") {
-                cleaned.to_string()
-            } else {
-                format!("{cleaned}.md")
-            };
-            let base = with_md.rsplit('/').next().unwrap_or(&with_md);
-            let like_pat = format!("%/{base}");
-            let wiki_pref = format!("wiki/{with_md}");
-            let rep = db
-                .query_row(
-                    "SELECT rel, title, heading, text, status, superseded_by FROM chunks \
-                     WHERE lower(coalesce(status, 'active')) NOT IN ('superseded', 'deprecated') \
-                       AND (rel = ? OR rel = ? OR rel = ? OR rel LIKE ?) \
-                     ORDER BY id ASC LIMIT 1",
-                    params![cleaned, with_md, wiki_pref, like_pat],
-                    |r| {
-                        let t = |idx| r.get::<_, Option<String>>(idx).map(Option::unwrap_or_default);
-                        Ok((t(0)?, t(1)?, t(2)?, t(3)?, t(4)?, t(5)?))
-                    },
-                )
-                .optional()
-                .map_err(|e| e.to_string())?;
-            if let Some((r_rel, r_title, r_heading, r_text, _r_status, _r_sup)) = rep {
-                if !r_rel.is_empty() && seen_rels.insert(r_rel.clone()) {
-                    let rep_score = ((score + 0.0001) * 10000.0).round() / 10000.0;
-                    results.push(json!({
-                        "rel": r_rel,
-                        "title": r_title,
-                        "heading": r_heading,
-                        "text": r_text,
-                        "score": rep_score,
-                        "followedFrom": rel,
-                    }));
+            let cleaned = normalize_superseded_target(&superseded_by);
+            if !cleaned.is_empty() {
+                let with_md = if cleaned.ends_with(".md") {
+                    cleaned.clone()
+                } else {
+                    format!("{cleaned}.md")
+                };
+                let base = with_md.rsplit('/').next().unwrap_or(&with_md);
+                let like_pat = format!("%/{base}");
+                let wiki_pref = format!("wiki/{with_md}");
+                let rep = db
+                    .query_row(
+                        "SELECT rel, title, heading, text, status, superseded_by FROM chunks \
+                         WHERE lower(coalesce(status, 'active')) NOT IN ('superseded', 'deprecated') \
+                           AND (rel = ? OR rel = ? OR rel = ? OR rel LIKE ?) \
+                         ORDER BY id ASC LIMIT 1",
+                        params![cleaned, with_md, wiki_pref, like_pat],
+                        |r| {
+                            let t = |idx| r.get::<_, Option<String>>(idx).map(Option::unwrap_or_default);
+                            Ok((t(0)?, t(1)?, t(2)?, t(3)?, t(4)?, t(5)?))
+                        },
+                    )
+                    .optional()
+                    .map_err(|e| e.to_string())?;
+                if let Some((r_rel, r_title, r_heading, r_text, _r_status, _r_sup)) = rep {
+                    if !r_rel.is_empty() && seen_rels.insert(r_rel.clone()) {
+                        let rep_score = ((score + 0.0001) * 10000.0).round() / 10000.0;
+                        results.push(json!({
+                            "rel": r_rel,
+                            "title": r_title,
+                            "heading": r_heading,
+                            "text": r_text,
+                            "score": rep_score,
+                            "followedFrom": rel,
+                        }));
+                    }
                 }
             }
         }
@@ -835,5 +864,42 @@ mod tests {
         let v = vec![0.25_f32, -0.5, 1.0];
         let b = to_blob(&v);
         assert_eq!(from_blob(&b), v);
+    }
+
+    #[test]
+    fn test_normalize_superseded_target() {
+      // Plain path
+      assert_eq!(
+        normalize_superseded_target("wiki/decisions/new-page"),
+        "wiki/decisions/new-page"
+      );
+      // With ./ prefix
+      assert_eq!(
+        normalize_superseded_target("./wiki/decisions/new-page"),
+        "wiki/decisions/new-page"
+      );
+      // With / prefix
+      assert_eq!(
+        normalize_superseded_target("/wiki/decisions/new-page"),
+        "wiki/decisions/new-page"
+      );
+      // With [[target|alias]]
+      assert_eq!(
+        normalize_superseded_target("[[new-policy|New Active Policy]]"),
+        "new-policy"
+      );
+      // With [[wiki/concepts/target#heading|alias]]
+      assert_eq!(
+        normalize_superseded_target("[[wiki/decisions/new-policy#summary|Alias]]"),
+        "wiki/decisions/new-policy"
+      );
+      // With quoted wikilink
+      assert_eq!(
+        normalize_superseded_target("\"[[target.md]]\""),
+        "target.md"
+      );
+      // With empty/whitespace input
+      assert!(normalize_superseded_target("").is_empty());
+      assert!(normalize_superseded_target("   ").is_empty());
     }
 }

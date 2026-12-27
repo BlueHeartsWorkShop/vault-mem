@@ -137,4 +137,65 @@ describe("search & db migrations", () => {
       fs.rmSync(vault, { recursive: true, force: true });
     }
   });
+
+  it("auto-follows superseded_by with wikilink alias", async () => {
+    const vault = makeVault();
+    try {
+      fs.writeFileSync(
+        path.join(vault, "wiki/decisions/old-policy.md"),
+        `---\ntitle: Old Policy\nstatus: superseded\nsuperseded_by: "[[new-policy|New Active Policy]]"\n---\n\n## Summary\nLegacy wikilink token: WIKILINK_ALIAS_LEGACY.\n`,
+        "utf8",
+      );
+      fs.writeFileSync(
+        path.join(vault, "wiki/decisions/new-policy.md"),
+        `---\ntitle: New Policy\nstatus: active\n---\n\n## Summary\nThe current active policy.\n`,
+        "utf8",
+      );
+
+      await buildIndex(vault);
+
+      // Query only matches the stale page; wikilink target should auto-follow to active replacement
+      const rDefault = await search(vault, "WIKILINK_ALIAS_LEGACY");
+      expect(rDefault.results[0].rel).toBe("wiki/decisions/new-policy.md");
+      expect(rDefault.results[0].followedFrom).toBe("wiki/decisions/old-policy.md");
+      expect(rDefault.results[1].rel).toBe("wiki/decisions/old-policy.md");
+
+      // With includeSuperseded: false, stale note is omitted while its active replacement is still returned
+      const rFiltered = await search(vault, "WIKILINK_ALIAS_LEGACY", { includeSuperseded: false });
+      expect(rFiltered.results).toHaveLength(1);
+      expect(rFiltered.results[0].rel).toBe("wiki/decisions/new-policy.md");
+      expect(rFiltered.results[0].followedFrom).toBe("wiki/decisions/old-policy.md");
+    } finally {
+      fs.rmSync(vault, { recursive: true, force: true });
+    }
+  });
+
+  it("auto-follows superseded_by with wikilink heading anchor and alias", async () => {
+    const vault = makeVault();
+    try {
+      fs.writeFileSync(
+        path.join(vault, "wiki/decisions/old-decision.md"),
+        `---\ntitle: Old Decision\nstatus: superseded\nsuperseded_by: "[[wiki/decisions/new-decision#summary|Alias]]"\n---\n\n## Summary\nLegacy anchor token: WIKILINK_ANCHOR_LEGACY.\n`,
+        "utf8",
+      );
+      fs.writeFileSync(
+        path.join(vault, "wiki/decisions/new-decision.md"),
+        `---\ntitle: New Decision\nstatus: active\n---\n\n## Summary\nCurrent active decision content.\n`,
+        "utf8",
+      );
+
+      await buildIndex(vault);
+
+      const rDefault = await search(vault, "WIKILINK_ANCHOR_LEGACY");
+      expect(rDefault.results[0].rel).toBe("wiki/decisions/new-decision.md");
+      expect(rDefault.results[0].followedFrom).toBe("wiki/decisions/old-decision.md");
+
+      const rFiltered = await search(vault, "WIKILINK_ANCHOR_LEGACY", { includeSuperseded: false });
+      expect(rFiltered.results).toHaveLength(1);
+      expect(rFiltered.results[0].rel).toBe("wiki/decisions/new-decision.md");
+      expect(rFiltered.results[0].followedFrom).toBe("wiki/decisions/old-decision.md");
+    } finally {
+      fs.rmSync(vault, { recursive: true, force: true });
+    }
+  });
 });
