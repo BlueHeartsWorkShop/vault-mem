@@ -6,6 +6,16 @@ This file records notable changes to vault-mem. It follows [Keep a Changelog](ht
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-27
+
+### Added
+
+- `--pull-ollama` (with optional `--ollama-model` and `--ollama-embed`) in `vault-mem install` to pull the recommended Ollama LLM and embedding models (`qwen2.5:7b`, `nomic-embed-text`) and wire them automatically. Install output now reports detected/pulled/existing/none LLM & embedding status, with a quick setup hint when no local model is found.
+
+### Fixed
+
+- Guard `launchctl bootout` in `LaunchdScheduler.uninstall()` so isolated custom-HOME uninstalls do not unload an unrelated host `launchd` job when no plist exists.
+
 ## [0.2.0] - 2026-12-27
 
 ### Added
@@ -87,7 +97,8 @@ This file records notable changes to vault-mem. It follows [Keep a Changelog](ht
 - Added vault path and SQLite symlink checks, expanded secret redaction, and hardened Monitor host and origin checks. ([`fcf30f2`](https://github.com/BlueHeartsWorkShop/vault-mem/commit/fcf30f2), [`ce37180`](https://github.com/BlueHeartsWorkShop/vault-mem/commit/ce37180))
 - Added optional Monitor API token authentication, restricted automatic Git commits to selected vault paths, and protected existing notes against pipeline filename collisions. ([`9034d84`](https://github.com/BlueHeartsWorkShop/vault-mem/commit/9034d84))
 
-[Unreleased]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.1.6...v0.2.0
 [0.1.6]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.1.5...v0.1.6
 [0.1.5]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.1.4...v0.1.5

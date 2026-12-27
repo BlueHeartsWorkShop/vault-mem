@@ -6,6 +6,16 @@ vault-mem의 주요 변경 사항을 기록합니다. [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-27
+
+### 추가
+
+- `vault-mem install`에 `--pull-ollama`(선택 옵션 `--ollama-model`, `--ollama-embed`)를 추가했습니다. 권장 Ollama LLM 및 임베딩 모델(`qwen2.5:7b`, `nomic-embed-text`)을 받아 자동으로 연결합니다. 설치 출력에 LLM 및 임베딩 모델의 감지됨/받음/기존/없음 상태를 표시하며, 로컬 모델이 없으면 빠른 설정 안내를 보여줍니다.
+
+### 수정
+
+- `LaunchdScheduler.uninstall()`에서 `launchctl bootout` 호출을 보호해, plist가 없는 사용자 지정 HOME 환경의 제거 시 무관한 호스트 `launchd` 작업이 언로드되지 않도록 수정했습니다.
+
 ## [0.2.0] - 2026-12-27
 
 ### 추가
@@ -87,7 +97,8 @@ vault-mem의 주요 변경 사항을 기록합니다. [Keep a Changelog](https:/
 - 볼트 경로 및 SQLite 심볼릭 링크 검사를 추가하고, 비밀값 마스킹 범위를 넓혔으며, Monitor의 Host 및 Origin 검사를 강화했습니다. ([`fcf30f2`](https://github.com/BlueHeartsWorkShop/vault-mem/commit/fcf30f2), [`ce37180`](https://github.com/BlueHeartsWorkShop/vault-mem/commit/ce37180))
 - 선택적 Monitor API 토큰 인증을 추가하고, 자동 Git 커밋을 선택된 볼트 경로로 제한했으며, 파이프라인에서 파일 이름이 겹칠 때 기존 노트를 보호합니다. ([`9034d84`](https://github.com/BlueHeartsWorkShop/vault-mem/commit/9034d84))
 
-[Unreleased]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.1.6...v0.2.0
 [0.1.6]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.1.5...v0.1.6
 [0.1.5]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.1.4...v0.1.5

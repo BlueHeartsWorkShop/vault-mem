@@ -8,6 +8,7 @@ import {
   detectInstalledAgents,
   detectLocalLlm,
   detectSystemLocale,
+  formatInstallResult,
   isRunningFromNpx,
   runInstall,
   runUninstall,
@@ -176,6 +177,96 @@ describe("runInstall / runUninstall", () => {
     const removed = await runUninstall({ configPath, removeVault: true }, deps);
     expect(removed.vaultRemoved).toBe(true);
     expect(fs.existsSync(vault)).toBe(false);
+  });
+
+  const OLLAMA = "http://127.0.0.1:11434/v1";
+  const pullInstall = (deps: ReturnType<typeof fakeDeps>, dryRun = false) => {
+    const { vault, configPath } = paths();
+    const currentCliPath = path.join(home, "cli.mjs");
+    return runInstall(
+      { vault, configPath, dryRun, pullOllama: true, noGit: true, noSync: true, locale: "en", currentCliPath },
+      deps,
+    );
+  };
+
+  it("reports FTS5 mode and a tip when no model is found", async () => {
+    const res = await install(fakeDeps(), true);
+    expect(res.llm).toEqual({ source: "none" });
+    const en = formatInstallResult(res);
+    expect(en).toContain("LLM: not detected (FTS5 keyword search works immediately)");
+    expect(en).toContain("Tip:");
+    const ko = formatInstallResult({ ...res, locale: "ko" });
+    expect(ko).toContain("LLM: 미감지 (FTS5 키워드 검색은 바로 동작)");
+    expect(ko).toContain("안내:");
+  });
+
+  it("reports detected local models, then keeps them as existing config", async () => {
+    const fetchImpl = (async () =>
+      new Response(JSON.stringify({ data: [{ id: "qwen" }, { id: "nomic-embed-text" }] }))) as unknown as typeof fetch;
+    const deps = { ...fakeDeps(), fetchImpl };
+    const { vault, configPath } = paths();
+    // noSync: the initial sync would call the real embedding server.
+    const run = () =>
+      runInstall(
+        { vault, configPath, noGit: true, noSync: true, locale: "en", currentCliPath: path.join(home, "cli.mjs") },
+        deps,
+      );
+    const first = await run();
+    expect(first.llm).toEqual({
+      source: "detected",
+      url: "http://127.0.0.1:8010/v1",
+      model: "qwen",
+      embedModel: "nomic-embed-text",
+    });
+    expect(formatInstallResult(first)).toContain("LLM: auto-detected (");
+    expect(formatInstallResult(first)).not.toContain("Tip:");
+
+    const second = await run();
+    expect(second.llm).toMatchObject({ source: "existing", model: "qwen", embedModel: "nomic-embed-text" });
+  });
+
+  it("--pull-ollama --dry-run only reports the planned models", async () => {
+    const deps = fakeDeps();
+    const res = await pullInstall(deps, true);
+    expect(res.llm).toEqual({ source: "pulled", url: OLLAMA, model: "qwen2.5:7b", embedModel: "nomic-embed-text" });
+    expect(deps.exec).not.toHaveBeenCalledWith("ollama", expect.anything());
+    expect(formatInstallResult(res)).toContain("Ollama will pull (qwen2.5:7b, embed: nomic-embed-text)");
+  });
+
+  it("--pull-ollama pulls both models and writes them to the config", async () => {
+    const deps = fakeDeps();
+    const res = await pullInstall(deps);
+    expect(deps.exec).toHaveBeenCalledWith("ollama", ["--version"]);
+    expect(deps.exec).toHaveBeenCalledWith("ollama", ["pull", "qwen2.5:7b"]);
+    expect(deps.exec).toHaveBeenCalledWith("ollama", ["pull", "nomic-embed-text"]);
+    expect(res.warnings).toEqual([]);
+    const cfg = readJson(paths().configPath);
+    expect(cfg.llm).toMatchObject({ url: OLLAMA, model: "qwen2.5:7b" });
+    expect(cfg.embed).toMatchObject({ enabled: true, url: OLLAMA, model: "nomic-embed-text" });
+  });
+
+  it("--pull-ollama wires up only the models that were pulled", async () => {
+    const deps = fakeDeps();
+    deps.exec.mockImplementation((_c, args) => {
+      if (args[1] === "nomic-embed-text") throw new Error("boom");
+      return "";
+    });
+    const res = await pullInstall(deps);
+    expect(res.llm).toEqual({ source: "pulled", url: OLLAMA, model: "qwen2.5:7b" });
+    expect(res.warnings).toContain("ollama pull nomic-embed-text failed: boom");
+    expect(readJson(paths().configPath).embed.enabled).toBe(false);
+  });
+
+  it("--pull-ollama warns instead of crashing when ollama is missing", async () => {
+    const deps = fakeDeps();
+    deps.exec.mockImplementation((command) => {
+      if (command === "ollama") throw new Error("ENOENT");
+      return "";
+    });
+    const res = await pullInstall(deps);
+    expect(res.llm).toEqual({ source: "none" });
+    expect(res.warnings).toContain("Ollama not found. Install from https://ollama.com and rerun with --pull-ollama.");
+    expect(deps.exec).not.toHaveBeenCalledWith("ollama", ["pull", "qwen2.5:7b"]);
   });
 });
 

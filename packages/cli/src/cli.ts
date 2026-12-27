@@ -37,7 +37,7 @@ import { setupAgent, type SetupTarget } from "./setup.js";
 // Flags that never take a value, so `install --dry-run <dir>` keeps <dir> positional.
 const BOOLEAN_FLAGS = new Set([
   "dry-run", "json", "no-schedule", "no-global", "no-sync", "no-git",
-  "keep-config", "remove-vault", "remove-global",
+  "keep-config", "remove-vault", "remove-global", "pull-ollama",
 ]);
 
 function parseFlags(argv: string[]): { positional: string[]; flags: Record<string, string | boolean> } {
@@ -68,6 +68,7 @@ Get started (one line):
   vault-mem install [<dir> | --vault <dir>] [--locale en|ko]
                     [--agent auto|all|claude|antigravity|cursor|none]
                     [--no-schedule] [--no-global] [--no-sync] [--no-git] [--dry-run] [--json]
+                    [--pull-ollama] [--ollama-model <name>] [--ollama-embed <name>]
 
 Remove cleanly (vault Markdown files are kept by default):
   vault-mem uninstall [--keep-config] [--remove-vault] [--remove-global] [--dry-run] [--json]
@@ -134,6 +135,9 @@ async function main(): Promise<void> {
       dryRun: flags["dry-run"] === true,
       configPath,
       currentCliPath: process.argv[1],
+      pullOllama: flags["pull-ollama"] === true,
+      ollamaModel: typeof flags["ollama-model"] === "string" ? flags["ollama-model"] : undefined,
+      ollamaEmbed: typeof flags["ollama-embed"] === "string" ? flags["ollama-embed"] : undefined,
     });
     console.log(flags.json ? JSON.stringify(res, null, 2) : formatInstallResult(res));
     return;

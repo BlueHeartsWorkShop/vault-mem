@@ -23,6 +23,8 @@ curl -fsSL https://raw.githubusercontent.com/BlueHeartsWorkShop/vault-mem/main/i
 
 Preview the changes first with `npx @blueheartsworkshop/vault-mem install --dry-run`.
 
+A first install auto-detects models served by a local oMLX or Ollama server; without a model, FTS5 keyword search still works immediately. If Ollama is installed, run `npx @blueheartsworkshop/vault-mem install --pull-ollama` to pull the recommended lightweight LLM and embedding models (`qwen2.5:7b`, `nomic-embed-text`) and wire them up.
+
 ### One-line uninstall
 
 ```sh

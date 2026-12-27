@@ -38,6 +38,16 @@ export interface InstallOptions {
   dryRun?: boolean;
   configPath?: string;
   currentCliPath?: string;
+  pullOllama?: boolean;
+  ollamaModel?: string;
+  ollamaEmbed?: string;
+}
+
+export interface LlmSummary {
+  source: "detected" | "pulled" | "existing" | "none";
+  url?: string;
+  model?: string;
+  embedModel?: string;
 }
 
 export interface InstallResult {
@@ -49,6 +59,7 @@ export interface InstallResult {
   agents: SetupTarget[];
   scheduled: boolean;
   synced: boolean;
+  llm: LlmSummary;
   warnings: string[];
 }
 
@@ -76,11 +87,14 @@ export interface UninstallResult {
 }
 
 function defaultExec(command: string, args: string[]): string {
+  // Show download progress, which would also overflow the capture buffer.
+  const pulling = command === "ollama" && args[0] === "pull";
   return execFileSync(command, args, {
     encoding: "utf8",
-    stdio: ["ignore", "pipe", "pipe"],
-    // npm and where are .cmd shims on Windows; arguments here are all constants.
-    shell: process.platform === "win32",
+    stdio: ["ignore", "pipe", pulling ? "inherit" : "pipe"],
+    // npm and where are .cmd shims on Windows and take only constant arguments.
+    // ollama is a real executable and takes user-supplied model names: no shell.
+    shell: process.platform === "win32" && command !== "ollama",
   });
 }
 
@@ -189,6 +203,69 @@ function absoluteConfigPath(configPath?: string): string {
   return path.resolve(expandTilde(configPath ?? resolveConfigPath()));
 }
 
+const OLLAMA_URL = "http://127.0.0.1:11434/v1";
+
+/** Pull the Ollama models and wire up the ones that succeeded. Null means: fall back to detection. */
+function pullOllamaModels(
+  cfg: VaultMemConfig,
+  options: InstallOptions,
+  exec: NonNullable<InstallDeps["exec"]>,
+  warnings: string[],
+): LlmSummary | null {
+  const model = options.ollamaModel ?? "qwen2.5:7b";
+  const embedModel = options.ollamaEmbed ?? "nomic-embed-text";
+  if (options.dryRun) return { source: "pulled", url: OLLAMA_URL, model, embedModel };
+
+  try {
+    exec("ollama", ["--version"]);
+  } catch {
+    warnings.push("Ollama not found. Install from https://ollama.com and rerun with --pull-ollama.");
+    return null;
+  }
+
+  const pull = (name: string): boolean => {
+    try {
+      exec("ollama", ["pull", name]);
+      return true;
+    } catch (err) {
+      warnings.push(`ollama pull ${name} failed: ${errorMessage(err)}`);
+      return false;
+    }
+  };
+  const summary: LlmSummary = { source: "pulled", url: OLLAMA_URL };
+  if (pull(model)) {
+    cfg.llm = { ...cfg.llm, provider: "openai-compatible", url: OLLAMA_URL, model };
+    summary.model = model;
+  }
+  if (pull(embedModel)) {
+    cfg.embed = { ...cfg.embed, enabled: true, provider: "openai-compatible", url: OLLAMA_URL, model: embedModel };
+    summary.embedModel = embedModel;
+  }
+  return summary.model || summary.embedModel ? summary : null;
+}
+
+/** Keep an existing config as is; on a first install, wire up a running local server. */
+async function resolveLlm(
+  cfg: VaultMemConfig,
+  hadConfig: boolean,
+  fetchImpl?: typeof fetch,
+): Promise<LlmSummary> {
+  if (hadConfig) {
+    const model = cfg.llm.model || undefined;
+    const embedModel = cfg.embed.enabled ? cfg.embed.model || undefined : undefined;
+    return model || embedModel
+      ? { source: "existing", url: cfg.llm.url, model, embedModel }
+      : { source: "none" };
+  }
+  const local = await detectLocalLlm(fetchImpl);
+  if (!local || (!local.model && !local.embedModel)) return { source: "none" };
+  if (local.model) cfg.llm = { ...cfg.llm, url: local.url, model: local.model };
+  if (local.embedModel) {
+    cfg.embed = { ...cfg.embed, enabled: true, url: local.url, model: local.embedModel };
+  }
+  return { source: "detected", url: local.url, model: local.model, embedModel: local.embedModel };
+}
+
 export async function runInstall(
   options: InstallOptions = {},
   deps: InstallDeps = {},
@@ -221,15 +298,8 @@ export async function runInstall(
   const locale = options.locale ?? (hadConfig ? loaded.locale : detectSystemLocale());
   const cfg: VaultMemConfig = { ...loaded, locale };
 
-  if (!hadConfig) {
-    const local = await detectLocalLlm(deps.fetchImpl);
-    if (local) {
-      if (local.model) cfg.llm = { ...cfg.llm, url: local.url, model: local.model };
-      if (local.embedModel) {
-        cfg.embed = { ...cfg.embed, enabled: true, url: local.url, model: local.embedModel };
-      }
-    }
-  }
+  const pulled = options.pullOllama ? pullOllamaModels(cfg, options, exec, warnings) : null;
+  const llm = pulled ?? (await resolveLlm(cfg, hadConfig, deps.fetchImpl));
 
   if (!dryRun) {
     initVault(cfg.vault, { locale, initGit: !options.noGit });
@@ -282,7 +352,7 @@ export async function runInstall(
     }
   }
 
-  return { dryRun, locale, vault: cfg.vault, configPath, globalInstall, agents, scheduled, synced, warnings };
+  return { dryRun, locale, vault: cfg.vault, configPath, globalInstall, agents, scheduled, synced, llm, warnings };
 }
 
 /** Refuse recursive deletion of the filesystem root, the home directory or its ancestors. */
@@ -384,6 +454,27 @@ export async function runUninstall(
   };
 }
 
+function formatLlmStatus(llm: LlmSummary, ko: boolean, dryRun: boolean): string {
+  const { source, url, model, embedModel } = llm;
+  if (source === "none") {
+    return ko
+      ? "LLM: 미감지 (FTS5 키워드 검색은 바로 동작)"
+      : "LLM: not detected (FTS5 keyword search works immediately)";
+  }
+  const models = [model, embedModel && `embed: ${embedModel}`].filter(Boolean).join(", ");
+  if (source === "detected") {
+    const detail = [url, models].filter(Boolean).join(" · ");
+    return ko ? `LLM: 로컬 자동 감지 (${detail})` : `LLM: auto-detected (${detail})`;
+  }
+  if (source === "existing") {
+    return ko ? `LLM: 기존 설정 유지 (${models})` : `LLM: existing config (${models})`;
+  }
+  const label = ko
+    ? dryRun ? "Ollama 설치 예정" : "Ollama 자동 설치"
+    : dryRun ? "Ollama will pull" : "Ollama pulled";
+  return `LLM: ${label} (${models})`;
+}
+
 export function formatInstallResult(r: InstallResult): string {
   const ko = r.locale === "ko";
   const agents = r.agents.join(", ") || (ko ? "없음" : "none");
@@ -395,12 +486,20 @@ export function formatInstallResult(r: InstallResult): string {
     `  ${ko ? "볼트" : "Vault"}: ${r.vault}`,
     `  ${ko ? "설정" : "Config"}: ${r.configPath}`,
     `  ${ko ? "에이전트" : "Agents"}: ${agents}`,
+    `  ${formatLlmStatus(r.llm, ko, r.dryRun)}`,
   ];
   if (!r.dryRun) {
     lines.push(`  ${ko ? "예약 작업" : "Scheduler"}: ${yes(r.scheduled)}`);
     lines.push(`  ${ko ? "인덱싱" : "Index"}: ${yes(r.synced)}`);
   }
   for (const w of r.warnings) lines.push(`  ${ko ? "경고" : "Warning"}: ${w}`);
+  if (r.llm.source === "none") {
+    lines.push(
+      ko
+        ? "  안내: 자동 위키 컴파일·벡터 검색을 켜려면 `vault-mem install --pull-ollama`를 실행하거나 config.json에 LLM/API를 설정하세요."
+        : "  Tip: For auto wiki compilation & vector search, run `vault-mem install --pull-ollama` or configure an LLM/API in config.json.",
+    );
+  }
   lines.push(ko ? '다음: vault-mem search "<질문>"' : 'Next: vault-mem search "<question>"');
   return lines.join("\n");
 }
