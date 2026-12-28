@@ -1,0 +1,28 @@
+---
+layout: home
+
+hero:
+  name: vault-mem
+  text: 로컬 우선 LLM 위키 · 하이브리드 메모리
+  tagline: 순수 Markdown 볼트 + SQLite FTS5/벡터 하이브리드 검색 + MCP 서버 + 실시간 모니터. 클라우드 전송 없이 AI가 어제의 결정을 정확히 기억합니다.
+  actions:
+    - theme: brand
+      text: 시작하기
+      link: /ko/getting-started
+    - theme: alt
+      text: 아키텍처
+      link: /ko/architecture
+    - theme: alt
+      text: 엔지니어링 노트
+      link: https://blueheartsworkshop.github.io/notes/vault-mem-local-first.html
+
+features:
+  - title: 순수 Markdown 단일 진실 원천
+    details: 모든 노트는 YAML 프론트매터를 갖춘 표준 Obsidian 호환 Markdown 파일로 저장되어 특정 벤더에 종속되지 않습니다.
+  - title: SQLite FTS5 + 벡터 하이브리드 검색
+    details: BM25 키워드 검색과 로컬 벡터 임베딩을 결합하고, RRF 융합 및 대체된(superseded) 결정 감점 랭킹을 제공합니다.
+  - title: MCP 서버 & CLI 기본 내장
+    details: Claude, Antigravity, Cursor, Codex에서 바로 쓸 수 있는 vault_search, vault_note, vault_index MCP 도구를 제공합니다.
+  - title: 실시간 모니터 UI
+    details: "@blueheartsworkshop/vault-mem-monitor로 인덱스 최신성, 청크 분포, 검색 지연 시간, 대체된 결정을 한눈에 점검합니다."
+---

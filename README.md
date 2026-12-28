@@ -3,9 +3,10 @@
 [![npm](https://img.shields.io/npm/v/@blueheartsworkshop/vault-mem?logo=npm)](https://www.npmjs.com/package/@blueheartsworkshop/vault-mem)
 [![CI](https://github.com/BlueHeartsWorkShop/vault-mem/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/BlueHeartsWorkShop/vault-mem/actions/workflows/ci.yml)
 [![Release](https://github.com/BlueHeartsWorkShop/vault-mem/actions/workflows/release.yml/badge.svg)](https://github.com/BlueHeartsWorkShop/vault-mem/actions/workflows/release.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
+[![Docs](https://img.shields.io/badge/docs-GitHub%20Pages-0284c7?logo=githubpages)](https://blueheartsworkshop.github.io/vault-mem/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/LICENSE)
 
-[한국어](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/README.ko.md) · [Getting Started](#getting-started) · [CLI & MCP](#cli--mcp) · [Configuration](#configuration) · [Architecture](#architecture) · [Changelog](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/CHANGELOG.md)
+[한국어](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/README.ko.md) · [Docs](https://blueheartsworkshop.github.io/vault-mem/) · [Getting Started](#getting-started) · [CLI & MCP](#cli--mcp) · [Configuration](#configuration) · [Architecture](#architecture) · [Changelog](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/CHANGELOG.md)
 
 vault-mem makes project knowledge searchable by people and AI assistants. Keep decisions, fixes, and runbooks in an Obsidian-compatible Markdown vault, then retrieve them from the terminal or a Model Context Protocol (MCP) client. SQLite keyword search runs locally, and you can add embeddings for hybrid search.
 

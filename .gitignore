@@ -11,3 +11,5 @@ target/
 *.db
 *.db-wal
 *.db-shm
+docs/.vitepress/cache/
+docs/.vitepress/dist/

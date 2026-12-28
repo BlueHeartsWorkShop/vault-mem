@@ -3,9 +3,10 @@
 [![npm](https://img.shields.io/npm/v/@blueheartsworkshop/vault-mem?logo=npm)](https://www.npmjs.com/package/@blueheartsworkshop/vault-mem)
 [![CI](https://github.com/BlueHeartsWorkShop/vault-mem/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/BlueHeartsWorkShop/vault-mem/actions/workflows/ci.yml)
 [![Release](https://github.com/BlueHeartsWorkShop/vault-mem/actions/workflows/release.yml/badge.svg)](https://github.com/BlueHeartsWorkShop/vault-mem/actions/workflows/release.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
+[![Docs](https://img.shields.io/badge/docs-GitHub%20Pages-0284c7?logo=githubpages)](https://blueheartsworkshop.github.io/vault-mem/ko/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/LICENSE)
 
-[English](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/README.md) · [시작하기](#시작하기) · [CLI 및 MCP](#cli-및-mcp) · [설정](#설정) · [아키텍처](#아키텍처) · [변경 이력](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/CHANGELOG.ko.md)
+[English](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/README.md) · [문서 사이트](https://blueheartsworkshop.github.io/vault-mem/ko/) · [시작하기](#시작하기) · [CLI 및 MCP](#cli-및-mcp) · [설정](#설정) · [아키텍처](#아키텍처) · [변경 이력](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/CHANGELOG.ko.md)
 
 vault-mem을 사용하면 사람과 AI 어시스턴트가 프로젝트 지식을 검색할 수 있습니다. 의사결정, 문제 해결 기록, 운영 절차를 Obsidian 호환 Markdown 볼트에 저장하고 터미널이나 Model Context Protocol(MCP) 클라이언트에서 찾아보세요. SQLite 키워드 검색은 로컬에서 동작하며, 임베딩을 연결하면 하이브리드 검색을 사용할 수 있습니다.
 
