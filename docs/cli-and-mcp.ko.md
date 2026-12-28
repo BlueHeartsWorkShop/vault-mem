@@ -12,7 +12,7 @@
 | `mcp` | 지원 | 지원 |
 | `search` | 지원 | 지원 |
 | `context` | 지원 | 지원 |
-| `init`, `index`, `sync`, `promote`, `compile`, `lint`, `nightly`, `weekly`, `tick`, `status`, `supersede`, `setup`, `schedule`, `monitor` | 지원 | 미지원 |
+| `init`, `install`, `uninstall`, `index`, `sync`, `promote`, `compile`, `review`, `lint`, `nightly`, `weekly`, `tick`, `status`, `supersede`, `setup`, `schedule`, `monitor` | 지원 | 미지원 |
 | MCP 도구 | `vault_search`, `vault_index`, `vault_note` | `vault_search` |
 | `--config`, `--vault` 플래그 | 지원 | 미지원 (환경 변수 또는 설정 파일 사용) |
 | 인덱스 생성 | 가능 | 불가. "No search index yet. Run `vault-mem index` first." 오류 |
@@ -24,12 +24,18 @@
 ## `vault-mem` 명령
 
 ```
+vault-mem install [<dir> | --vault <dir>] [--locale en|ko]
+                  [--agent auto|all|claude|antigravity|cursor|codex|orca|none]
+                  [--no-schedule] [--no-global] [--no-sync] [--no-git] [--dry-run] [--json]
+                  [--pull-ollama] [--ollama-model <name>] [--ollama-embed <name>]
+vault-mem uninstall [--keep-config] [--remove-vault] [--remove-global] [--dry-run] [--json]
 vault-mem init [<dir> | --vault <dir>] [--locale en|ko]
-vault-mem search <query> [--k 5] [--json]
+vault-mem search <query> [--k 5] [--exclude-superseded] [--json]
 vault-mem index
 vault-mem sync
 vault-mem promote [--dry-run]
 vault-mem compile [--dry-run]
+vault-mem review [list | approve <id|--all> | dismiss <id>] [--json]
 vault-mem lint [--report]
 vault-mem nightly
 vault-mem weekly
@@ -38,7 +44,7 @@ vault-mem status [--json]
 vault-mem supersede <wiki/path.md> [--by <target>]
 vault-mem mcp
 vault-mem context
-vault-mem setup <claude|antigravity|cursor> [--dry-run]
+vault-mem setup <claude|antigravity|cursor|codex|orca> [--dry-run]
 vault-mem schedule <install|remove|status>
 vault-mem monitor [--port 4173]
 ```
@@ -48,7 +54,7 @@ vault-mem monitor [--port 4173]
 ### 플래그 규칙
 
 - `--config <path>`와 `--vault <dir>`는 `help`, `setup`을 제외한 모든 명령에서 동작합니다.
-- 불리언 플래그(`--json`, `--dry-run`, `--report`, `--no-git`)는 **맨 뒤에** 두세요. 플래그 뒤에 일반 단어가 오면 그 단어를 값으로 가져가므로 `--dry-run foo`는 dry run이 **아닙니다**.
+- 알려진 불리언 플래그(`--dry-run`, `--json`, `--no-schedule`, `--no-global`, `--no-sync`, `--no-git`, `--keep-config`, `--remove-vault`, `--remove-global`, `--pull-ollama`, `--exclude-superseded`, `--all`, `--report`)는 뒤따르는 위치 인자를 소비하지 않습니다.
 - `--flag=value`가 아니라 `--flag value` 형식을 사용합니다.
 - 알 수 없는 플래그는 무시됩니다. 따라서 `vault-mem init --help`는 `init`을 실행합니다.
 - 명령별 도움말은 없습니다.
@@ -59,7 +65,7 @@ vault-mem monitor [--port 4173]
 | :--- | :--- | :--- |
 | `init` | `<dir>` 또는 `--vault <dir>` (`--vault` 우선), `--locale en\|ko`, `--no-git` | vault 구조 생성, `--no-git`이 없으면 `git init`, 설정 파일 저장 |
 | `index` / `sync` | 없음 | 동일한 동작. `recent-mem.md` 재작성, `wiki/` 증분 인덱싱, 활성화 시 임베딩, `pipeline.gitAutoCommit`이면 커밋 |
-| `search <query>` | `--k <n>` (기본 5), `--json` | 하이브리드 또는 키워드 검색. 재인덱싱하지 않음 |
+| `search <query>` | `--k <n>` (기본 5), `--exclude-superseded`, `--json` | 하이브리드 또는 키워드 검색. 재인덱싱하지 않음. 대체된 페이지의 활성 대체 문서를 자동으로 따라감 |
 | `status` | `--json` | Markdown 요약 또는 전체 JSON. LLM·임베딩 엔드포인트를 점검 |
 | `context` | 없음 | `index.md` 앞 40줄과 `recent-mem.md` 앞 20줄을 `{"additionalContext": "..."}`로 출력 |
 | `supersede <wiki/path.md>` | `--by <target>` | `status: superseded`, `updated`, `superseded_by` 설정. 경로는 상대 경로이며 `wiki/`로 시작하고 `.md`로 끝나야 함 |
@@ -72,19 +78,22 @@ vault-mem monitor [--port 4173]
 | :--- | :--- | :--- | :--- |
 | `promote` | `--dry-run` | 세션 턴 → `raw/sessions/`. dry run은 대기 턴 수만 계산 | 필요 (dry run 제외) |
 | `compile` | `--dry-run` | `raw/` → `wiki/`. dry run은 컴파일 대상 `raw/` 파일 목록만 출력: LLM 호출, 파일 쓰기, 작업 lock 없음 | 필요 (dry run 제외) |
+| `review` | `list`(기본), `approve <id\|--all>`, `dismiss <id>`, `--json` | `compile`이 큐에 넣은 대체 검토 항목 조회·승인·무시 | 불필요 |
 | `lint` | `--report` | JSON 출력(깨진 링크, 고아 페이지, summary 누락). `--report`는 `outputs/reports/YYYY-MM-DD-lint.md` 작성 | 불필요 |
 | `nightly` | 없음 | `promote` → `compile` → `sync` | 대기 작업이 있으면 필요 |
 | `weekly` | 없음 | 리포트를 포함한 `lint` 후, `gitAutoCommit`이면 커밋 | 불필요 |
-| `tick` | 없음 | 실행 시점이 된 `nightly`/`weekly`만 수행 | 위와 동일 |
+| `tick` | 없음 | 실행 시점이 된 `nightly`/`weekly`를 수행하고, 임계값·쿨다운 조건을 충족하면 `auto-promote`를 실행 | 위와 동일 |
 
-`promote`, `compile`, `nightly`, `weekly`는 작업 lock을 잡습니다. 중복 실행 시 "Another vault-mem job is already running."으로 실패합니다.
+`index`, `sync`, `promote`, `compile`, `nightly`, `weekly`, `auto-promote`는 `.vault-mem/job.lock/`을 잡습니다. 중복 실행 시 "Another vault-mem job is already running."으로 실패합니다. 검토 큐 변경은 `.vault-mem/review.lock/`을 사용합니다.
 
 ### 연동과 운영
 
 | 명령 | 옵션 | 동작 |
 | :--- | :--- | :--- |
+| `install` | `[<dir> \| --vault <dir>]`, `--locale en\|ko`, `--agent auto\|all\|claude\|antigravity\|cursor\|codex\|orca\|none`, `--no-schedule`, `--no-global`, `--no-sync`, `--no-git`, `--pull-ollama`, `--ollama-model <name>`, `--ollama-embed <name>`, `--dry-run`, `--json` | 원라인 설치: vault 초기화, 전역 바이너리 설치, MCP 에이전트 등록, 동기화, 스케줄러 등록 |
+| `uninstall` | `--keep-config`, `--remove-vault`, `--remove-global`, `--dry-run`, `--json` | 스케줄러와 MCP 등록 제거. `--remove-vault`가 없으면 vault Markdown 파일은 유지 |
 | `mcp` | `--config`, `--vault` | stdio로 Memory MCP 서버 시작 |
-| `setup <target>` | `--dry-run` | `claude`, `antigravity`, `cursor`에 MCP 항목 등록. `{target, configPath, dryRun, entry, written}` 출력 |
+| `setup <target>` | `--dry-run` | `claude`, `antigravity`, `cursor`, `codex`, `orca`에 MCP 항목 등록. `{target, configPath, dryRun, entry, written}` 출력 |
 | `schedule <sub>` | `install`, `remove`, `status` (기본) | 주기 `tick` 작업 관리. `install`은 `--config`/`--vault`를 작업에 전달 |
 | `monitor` | `--port <n>` (기본 4173) | loopback 웹 대시보드. `--host` 플래그는 없음 |
 
@@ -105,7 +114,7 @@ vault-mem-mcp context
 
 | 도구 | 파라미터 | 결과 |
 | :--- | :--- | :--- |
-| `vault_search` | `query`(문자열, 필수), `k`(정수 1–15, 기본 5) | 모드·건수 한 줄과 일치하는 청크 |
+| `vault_search` | `query`(문자열, 필수), `k`(정수 1–15, 기본 5), `includeSuperseded`(불리언, 선택, 기본 `true`) | 모드·건수 한 줄과 일치하는 청크 |
 | `vault_index` | `filter`(문자열, 선택) | `index.md`(`filter` 지정 시 `## ` 헤딩과 일치하는 줄)와 `recent-mem.md` 앞 35줄 |
 | `vault_note` | `title`(문자열, 필수), `content`(문자열, 필수), `project`(문자열, 기본 `general`) | `raw/remote/YYYY-MM-DD-<slug>.md` 작성. 비밀정보 마스킹. 같은 날 같은 제목이면 덧붙임 |
 
@@ -135,7 +144,11 @@ vault-mem-mcp context
 | `vault_status_snapshot` | 없음 | 모델·앱 | 인라인 상태 카드와 Markdown 요약 |
 | `app_get_status` | 없음 | 앱 전용 | 전체 상태를 structured content로 반환 |
 | `app_run_action` | `action`: `sync` \| `index` \| `lint` \| `nightly` | 앱 전용 | 허용 목록의 작업 실행 |
-| `app_search` | `query`(1–300자), `k`(1–10, 기본 5) | 앱 전용 | 검색 테스터 |
+| `app_search` | `query`(1–300자), `k`(1–15, 기본 5), `includeSuperseded`(불리언, 선택) | 앱 전용 | 검색 테스터 |
+| `vault_reviews` | 없음 | 모델·앱 | 대기 중인 대체 검토 목록 조회 |
+| `vault_review_decide` | `action`: `approve` \| `dismiss`, `id`(문자열) | 모델·앱 | 대기 중인 대체 검토 승인·무시 |
+| `vault_pages` | `rel`(문자열, 선택) | 모델·앱 | 위키 페이지 목록 또는 단일 페이지 상세 조회 |
+| `vault_page_status` | `action`: `supersede` \| `restore`, `rel`(문자열), `by`(문자열, 선택) | 모델·앱 | 위키 페이지 대체 표시 또는 복원 |
 
 리소스: `ui://vault-mem/dashboard.html` (`text/html;profile=mcp-app`). "앱 전용"은 클라이언트가 `_meta.ui.visibility`를 준수해야 적용됩니다.
 
@@ -201,7 +214,7 @@ Monitor MCP, 소스 빌드:
 
 `args`와 `env`에는 절대 경로를 사용하세요. 모든 클라이언트가 `~`를 확장하지는 않습니다.
 
-빌드하면 `packages/monitor/dist/plugins/claude`, `packages/monitor/dist/plugins/antigravity`에 플러그인 폴더도 생성됩니다. [아키텍처](./architecture.ko.md#monitor)를 참고하세요.
+빌드하면 `packages/monitor/dist/plugins/{claude,antigravity,codex,orca}`에 플러그인 폴더도 생성됩니다. [아키텍처](./architecture.ko.md#monitor)를 참고하세요.
 
 ## Monitor HTTP API
 
@@ -212,6 +225,13 @@ Monitor MCP, 소스 빌드:
 | `GET /`, `GET /index.html` | | 대시보드 HTML |
 | `GET /api/status` | | 상태 JSON |
 | `POST /api/action` | `{"action": "sync"}` (`sync`, `index`, `lint`, `nightly`) | `{ok, action, message, busy?}`. 작업 중이면 `409` |
-| `POST /api/search` | `{"query": "...", "k": 5}` (`k`는 1–10으로 제한) | `{ok, query, response?, error?}` |
+| `POST /api/search` | `{"query": "...", "k": 5, "includeSuperseded": true}` (`k`는 1–15로 제한) | `{ok, query, response?, error?}` |
+| `GET /api/reviews` | | `{reviews: PendingReview[]}` |
+| `POST /api/reviews/approve` | `{"id": "..."}` | `{ok, review?, error?}` |
+| `POST /api/reviews/dismiss` | `{"id": "..."}` | `{ok, review?, error?}` |
+| `GET /api/pages` | | `{pages: VaultPageSummary[]}` |
+| `GET /api/page?rel=wiki/...` | | `{page: VaultPageDetail}`. 없으면 `404` |
+| `POST /api/pages/supersede` | `{"rel": "wiki/...", "by": "..."}` | `{ok, path?, error?}` |
+| `POST /api/pages/restore` | `{"rel": "wiki/..."}` | `{ok, page}` |
 
 오류: `400` 잘못된 요청, `401` 토큰 누락·불일치, `403` loopback이 아닌 `Host`/`Origin`, `404` 없는 경로, `413` 본문 64 KiB 초과, `500` 상태 조회 실패. 토큰 설정: [설정](./configuration.ko.md#모니터-토큰).

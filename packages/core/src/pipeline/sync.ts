@@ -120,7 +120,7 @@ export async function sync(
         }
       : { enabled: false, model: "" },
     onLog: (message) =>
-      recordEvent(cfg.vault, { level: "warn", job: "sync", message }),
+      recordEvent(cfg.vault, { level: "info", job: "sync", message }),
   });
 
   const git = cfg.pipeline.gitAutoCommit

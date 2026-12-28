@@ -175,6 +175,9 @@ export function createMonitorWebServer(options: WebServerOptions = {}): http.Ser
       res.writeHead(200, {
         "content-type": "text/html; charset=utf-8",
         "x-content-type-options": "nosniff",
+        "cache-control": "no-store",
+        "content-security-policy":
+          "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'self'",
       });
       res.end(html);
       return;
@@ -253,7 +256,12 @@ export function createMonitorWebServer(options: WebServerOptions = {}): http.Ser
           return;
         case "GET /api/page": {
           const rel = requiredString(url.searchParams.get("rel"), "rel");
-          sendJson(res, 200, { page: readVaultPage(loadMonitorConfig(options.configOverrides), rel) });
+          const page = readVaultPage(loadMonitorConfig(options.configOverrides), rel);
+          if (!page) {
+            sendJson(res, 404, { ok: false, error: `Page not found: ${rel}` });
+            return;
+          }
+          sendJson(res, 200, { page });
           return;
         }
         case "POST /api/pages/supersede":

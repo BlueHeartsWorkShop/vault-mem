@@ -12,7 +12,7 @@ See also: [Getting started](./getting-started.md) · [Configuration](./configura
 | `mcp` | Yes | Yes |
 | `search` | Yes | Yes |
 | `context` | Yes | Yes |
-| `init`, `index`, `sync`, `promote`, `compile`, `lint`, `nightly`, `weekly`, `tick`, `status`, `supersede`, `setup`, `schedule`, `monitor` | Yes | No |
+| `init`, `install`, `uninstall`, `index`, `sync`, `promote`, `compile`, `review`, `lint`, `nightly`, `weekly`, `tick`, `status`, `supersede`, `setup`, `schedule`, `monitor` | Yes | No |
 | MCP tools | `vault_search`, `vault_index`, `vault_note` | `vault_search` |
 | `--config`, `--vault` flags | Yes | No (use env vars or config file) |
 | Creates the index | Yes | No. Fails with "No search index yet. Run `vault-mem index` first." |
@@ -24,12 +24,18 @@ The two implement tokenization separately (the Rust suffix and stopword lists ar
 ## `vault-mem` commands
 
 ```
+vault-mem install [<dir> | --vault <dir>] [--locale en|ko]
+                  [--agent auto|all|claude|antigravity|cursor|codex|orca|none]
+                  [--no-schedule] [--no-global] [--no-sync] [--no-git] [--dry-run] [--json]
+                  [--pull-ollama] [--ollama-model <name>] [--ollama-embed <name>]
+vault-mem uninstall [--keep-config] [--remove-vault] [--remove-global] [--dry-run] [--json]
 vault-mem init [<dir> | --vault <dir>] [--locale en|ko]
-vault-mem search <query> [--k 5] [--json]
+vault-mem search <query> [--k 5] [--exclude-superseded] [--json]
 vault-mem index
 vault-mem sync
 vault-mem promote [--dry-run]
 vault-mem compile [--dry-run]
+vault-mem review [list | approve <id|--all> | dismiss <id>] [--json]
 vault-mem lint [--report]
 vault-mem nightly
 vault-mem weekly
@@ -38,7 +44,7 @@ vault-mem status [--json]
 vault-mem supersede <wiki/path.md> [--by <target>]
 vault-mem mcp
 vault-mem context
-vault-mem setup <claude|antigravity|cursor> [--dry-run]
+vault-mem setup <claude|antigravity|cursor|codex|orca> [--dry-run]
 vault-mem schedule <install|remove|status>
 vault-mem monitor [--port 4173]
 ```
@@ -48,7 +54,7 @@ vault-mem monitor [--port 4173]
 ### Flag rules
 
 - `--config <path>` and `--vault <dir>` work with every command except `help` and `setup`.
-- Put boolean flags **last** (`--json`, `--dry-run`, `--report`, `--no-git`). A flag followed by a non-flag word takes that word as its value, so `--dry-run foo` is **not** a dry run.
+- Known boolean flags (`--dry-run`, `--json`, `--no-schedule`, `--no-global`, `--no-sync`, `--no-git`, `--keep-config`, `--remove-vault`, `--remove-global`, `--pull-ollama`, `--exclude-superseded`, `--all`, `--report`) never consume the following positional argument.
 - Use `--flag value`, not `--flag=value`.
 - Unknown flags are ignored. `vault-mem init --help` therefore runs `init`.
 - There is no per-command help.
@@ -59,7 +65,7 @@ vault-mem monitor [--port 4173]
 | :--- | :--- | :--- |
 | `init` | `<dir>` or `--vault <dir>` (`--vault` wins), `--locale en\|ko`, `--no-git` | Creates the vault layout, runs `git init` unless `--no-git`, saves the config file. |
 | `index` / `sync` | none | Identical. Rewrites `recent-mem.md`, incrementally indexes `wiki/`, embeds chunks if enabled, commits if `pipeline.gitAutoCommit`. |
-| `search <query>` | `--k <n>` (default 5), `--json` | Hybrid or keyword search. Does not re-index. |
+| `search <query>` | `--k <n>` (default 5), `--exclude-superseded`, `--json` | Hybrid or keyword search. Does not re-index. Active replacements of superseded pages are auto-followed. |
 | `status` | `--json` | Markdown summary or full JSON. Probes the LLM and embedding endpoints. |
 | `context` | none | Prints `{"additionalContext": "..."}` with the first 40 lines of `index.md` and the first 20 of `recent-mem.md`. |
 | `supersede <wiki/path.md>` | `--by <target>` | Sets `status: superseded`, `updated`, and `superseded_by`. The path must be relative, start with `wiki/`, and end with `.md`. |
@@ -72,19 +78,22 @@ vault-mem monitor [--port 4173]
 | :--- | :--- | :--- | :--- |
 | `promote` | `--dry-run` | Session turns → `raw/sessions/`. Dry run only counts pending turns. | Yes (not for dry run) |
 | `compile` | `--dry-run` | `raw/` → `wiki/`. Dry run only lists the `raw/` files that would be compiled: no LLM call, no writes, no job lock. | Yes (not for dry run) |
+| `review` | `list` (default), `approve <id\|--all>`, `dismiss <id>`, `--json` | Inspect, approve, or dismiss pending supersede reviews queued by `compile`. | No |
 | `lint` | `--report` | Prints JSON (broken links, orphans, missing summaries). `--report` writes `outputs/reports/YYYY-MM-DD-lint.md`. | No |
 | `nightly` | none | `promote` → `compile` → `sync`. | If there is pending work |
 | `weekly` | none | `lint` with report, then commit if `gitAutoCommit`. | No |
-| `tick` | none | Runs `nightly`/`weekly` only if due. | As above |
+| `tick` | none | Runs `nightly`/`weekly` only if due, and triggers auto-promote when threshold/cooldown conditions are met. | As above |
 
-`promote`, `compile`, `nightly` and `weekly` take a job lock; a second job fails with "Another vault-mem job is already running."
+`index`, `sync`, `promote`, `compile`, `nightly`, `weekly`, and `auto-promote` acquire `.vault-mem/job.lock/`; a second concurrent job fails with "Another vault-mem job is already running." Review queue mutations acquire `.vault-mem/review.lock/`.
 
 ### Integration and operations
 
 | Command | Options | Behavior |
 | :--- | :--- | :--- |
+| `install` | `[<dir> \| --vault <dir>]`, `--locale en\|ko`, `--agent auto\|all\|claude\|antigravity\|cursor\|codex\|orca\|none`, `--no-schedule`, `--no-global`, `--no-sync`, `--no-git`, `--pull-ollama`, `--ollama-model <name>`, `--ollama-embed <name>`, `--dry-run`, `--json` | One-line setup: initializes vault, optionally installs global binary, configures MCP agents, syncs, and installs scheduler. |
+| `uninstall` | `--keep-config`, `--remove-vault`, `--remove-global`, `--dry-run`, `--json` | Removes scheduler and MCP registrations; keeps vault Markdown files unless `--remove-vault` is set. |
 | `mcp` | `--config`, `--vault` | Starts the Memory MCP server on stdio. |
-| `setup <target>` | `--dry-run` | Registers the MCP entry for `claude`, `antigravity`, or `cursor`. Prints `{target, configPath, dryRun, entry, written}`. |
+| `setup <target>` | `--dry-run` | Registers the MCP entry for `claude`, `antigravity`, `cursor`, `codex`, or `orca`. Prints `{target, configPath, dryRun, entry, written}`. |
 | `schedule <sub>` | `install`, `remove`, `status` (default) | Manages the periodic `tick` job. `install` carries `--config`/`--vault` into the job. |
 | `monitor` | `--port <n>` (default 4173) | Loopback web dashboard. There is no `--host` flag. |
 
@@ -105,7 +114,7 @@ The query is every argument before the first `--` flag. `--json` output matches 
 
 | Tool | Parameters | Result |
 | :--- | :--- | :--- |
-| `vault_search` | `query` (string, required), `k` (integer 1–15, default 5) | Mode/count line followed by matching chunks |
+| `vault_search` | `query` (string, required), `k` (integer 1–15, default 5), `includeSuperseded` (boolean, optional, default `true`) | Mode/count line followed by matching chunks |
 | `vault_index` | `filter` (string, optional) | `index.md` (with `filter`: `## ` headings and matching lines) plus the first 35 lines of `recent-mem.md` |
 | `vault_note` | `title` (string, required), `content` (string, required), `project` (string, default `general`) | Writes `raw/remote/YYYY-MM-DD-<slug>.md`; secrets are redacted. Same title on the same day appends. |
 
@@ -135,7 +144,11 @@ This is a separate server. It is not a `vault-mem` subcommand; run its bundle wi
 | `vault_status_snapshot` | none | Model and app | Inline status card and Markdown summary |
 | `app_get_status` | none | App only | Full status as structured content |
 | `app_run_action` | `action`: `sync` \| `index` \| `lint` \| `nightly` | App only | Runs a whitelisted action |
-| `app_search` | `query` (1–300 chars), `k` (1–10, default 5) | App only | Search tester |
+| `app_search` | `query` (1–300 chars), `k` (1–15, default 5), `includeSuperseded` (boolean, optional) | App only | Search tester |
+| `vault_reviews` | none | Model and app | Lists pending supersede reviews |
+| `vault_review_decide` | `action`: `approve` \| `dismiss`, `id` (string) | Model and app | Approves or dismisses a pending supersede review |
+| `vault_pages` | `rel` (string, optional) | Model and app | Lists wiki pages or reads a single page detail |
+| `vault_page_status` | `action`: `supersede` \| `restore`, `rel` (string), `by` (string, optional) | Model and app | Marks a wiki page superseded or restores it |
 
 Resource: `ui://vault-mem/dashboard.html` (`text/html;profile=mcp-app`). "App only" relies on the client honoring `_meta.ui.visibility`.
 
@@ -201,7 +214,7 @@ Monitor MCP, source build:
 
 Use absolute paths in `args` and `env`; `~` is not expanded by every client.
 
-The build also produces ready-made plugin folders under `packages/monitor/dist/plugins/claude` and `packages/monitor/dist/plugins/antigravity`. See [Architecture](./architecture.md#monitor).
+The build also produces ready-made plugin folders under `packages/monitor/dist/plugins/{claude,antigravity,codex,orca}`. See [Architecture](./architecture.md#monitor).
 
 ## Monitor HTTP API
 
@@ -212,6 +225,13 @@ Served by `vault-mem monitor` on `127.0.0.1`.
 | `GET /`, `GET /index.html` | | Dashboard HTML |
 | `GET /api/status` | | Status JSON |
 | `POST /api/action` | `{"action": "sync"}` (`sync`, `index`, `lint`, `nightly`) | `{ok, action, message, busy?}`; `409` when busy |
-| `POST /api/search` | `{"query": "...", "k": 5}` (`k` clamped to 1–10) | `{ok, query, response?, error?}` |
+| `POST /api/search` | `{"query": "...", "k": 5, "includeSuperseded": true}` (`k` clamped to 1–15) | `{ok, query, response?, error?}` |
+| `GET /api/reviews` | | `{reviews: PendingReview[]}` |
+| `POST /api/reviews/approve` | `{"id": "..."}` | `{ok, review?, error?}` |
+| `POST /api/reviews/dismiss` | `{"id": "..."}` | `{ok, review?, error?}` |
+| `GET /api/pages` | | `{pages: VaultPageSummary[]}` |
+| `GET /api/page?rel=wiki/...` | | `{page: VaultPageDetail}`; `404` if missing |
+| `POST /api/pages/supersede` | `{"rel": "wiki/...", "by": "..."}` | `{ok, path?, error?}` |
+| `POST /api/pages/restore` | `{"rel": "wiki/..."}` | `{ok, page}` |
 
 Errors: `400` bad request, `401` missing or wrong token, `403` non-loopback `Host`/`Origin`, `404` unknown route, `413` body over 64 KiB, `500` status failure. Token setup: [Configuration](./configuration.md#monitor-token).

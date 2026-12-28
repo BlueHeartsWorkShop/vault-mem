@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { writeAtomically } from "@blueheartsworkshop/vault-mem-core";
 
 export type SetupTarget = "claude" | "antigravity" | "cursor" | "codex" | "orca";
 
@@ -111,7 +112,7 @@ function readCodexConfig(configPath: string): { lines: string[]; eol: string } {
 function writeCodexConfig(configPath: string, lines: string[], eol: string): void {
   if (fs.existsSync(configPath)) fs.copyFileSync(configPath, `${configPath}.bak`);
   else fs.mkdirSync(path.dirname(configPath), { recursive: true });
-  fs.writeFileSync(configPath, lines.length ? `${lines.join(eol)}${eol}` : "", "utf8");
+  writeAtomically(configPath, lines.length ? `${lines.join(eol)}${eol}` : "", 0o600);
 }
 
 function setupCodex(configPath: string, entry: Record<string, unknown>): void {
@@ -163,8 +164,9 @@ export function setupAgent(
   // Read existing config without destroying it on parse failure
   let data: Record<string, unknown> = {};
   if (fs.existsSync(configPath)) {
+    let parsed: unknown;
     try {
-      data = JSON.parse(fs.readFileSync(configPath, "utf8")) as Record<string, unknown>;
+      parsed = JSON.parse(fs.readFileSync(configPath, "utf8"));
     } catch (err) {
       // Do NOT overwrite the user's file on JSON parse failure.
       // Throw a clear error so the user can fix their config manually.
@@ -173,30 +175,39 @@ export function setupAgent(
           "No user MCP config was modified. Please fix the JSON and retry.",
       );
     }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      throw new Error(
+        `Expected a JSON object at config path "${configPath}". No user MCP config was modified.`,
+      );
+    }
+    data = parsed as Record<string, unknown>;
   } else {
     // Config does not exist yet; start with empty data
     data = {};
   }
 
-  // Create a backup of the existing config before overwriting (if not dryRun)
-  if (!dryRun && fs.existsSync(configPath)) {
-    const bakPath = configPath + ".bak";
-    try {
-      fs.copyFileSync(configPath, bakPath);
-    } catch {
-      // Backup failed; continue but warn the user
-    }
+  let servers: Record<string, unknown>;
+  if (data.mcpServers === undefined) {
+    servers = {};
+  } else if (data.mcpServers && typeof data.mcpServers === "object" && !Array.isArray(data.mcpServers)) {
+    servers = data.mcpServers as Record<string, unknown>;
+  } else {
+    throw new Error(
+      `Expected "mcpServers" to be a JSON object at config path "${configPath}". No user MCP config was modified.`,
+    );
   }
 
-  const servers =
-    data.mcpServers && typeof data.mcpServers === "object"
-      ? (data.mcpServers as Record<string, unknown>)
-      : {};
+  // Create a backup of the existing config before overwriting (abort if backup fails)
+  if (!dryRun && fs.existsSync(configPath)) {
+    const bakPath = configPath + ".bak";
+    fs.copyFileSync(configPath, bakPath);
+  }
+
   servers["vault-mem"] = entry;
   data.mcpServers = servers;
 
   fs.mkdirSync(path.dirname(configPath), { recursive: true });
-  fs.writeFileSync(configPath, `${JSON.stringify(data, null, 2)}\n`, "utf8");
+  writeAtomically(configPath, `${JSON.stringify(data, null, 2)}\n`, 0o600);
   return { target, configPath, dryRun: false, entry, written: true };
 }
 
@@ -229,13 +240,13 @@ export function removeAgent(
     );
   }
 
-  const servers = data?.mcpServers;
-  if (!servers || typeof servers !== "object" || !("vault-mem" in servers)) return result;
+  const servers = data && typeof data === "object" && !Array.isArray(data) ? (data as Record<string, unknown>).mcpServers : undefined;
+  if (!servers || typeof servers !== "object" || Array.isArray(servers) || !("vault-mem" in servers)) return result;
   if (!dryRun) {
     // A failed backup aborts the edit: never rewrite a config we could not preserve.
     fs.copyFileSync(configPath, `${configPath}.bak`);
     delete (servers as Record<string, unknown>)["vault-mem"];
-    fs.writeFileSync(configPath, `${JSON.stringify(data, null, 2)}\n`, "utf8");
+    writeAtomically(configPath, `${JSON.stringify(data, null, 2)}\n`, 0o600);
   }
   return { ...result, removed: true };
 }

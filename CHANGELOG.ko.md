@@ -6,6 +6,22 @@ vault-mem의 주요 변경 사항을 기록합니다. [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+## [0.2.4] - 2026-12-28
+
+### 수정
+
+- 손상되었거나 비어 있거나 불필요한 파일만 남은 `.vault-mem/job.lock/` 디렉터리를 활성 락 침범 TOCTOU 경합 없이 안전하게 회수하도록 수정했습니다(`cleanCorruptOrJunkEntries` + 원자적 `rmdirSync`).
+- `runMonitorAction`(`sync`/`index`/`lint`)과 CLI `index`/`sync`에서도 `job.lock`을 획득하고, `runNightly`/`runAutoPromote`가 경합 시 `busy: true`를 반환해 모니터 HTTP가 `409 Conflict`를 응답하도록 수정했습니다.
+- 공용 `writeAtomically`, `parseTags`, `updateFrontmatter` 헬퍼를 `packages/core/src/vault.ts`로 추출해 설정, 파이프라인 상태, 이벤트, 위키 인덱스, `compile`, `runner`, `review`, `vault_note`, `setup.ts` 전반에 적용하여 부분 쓰기와 YAML `tags` 목록 손상을 방지했습니다.
+- `resolveReplacement`에서 SQL `LIKE` 와일드카드(`%`, `_`, `\`)를 이스케이프하고 정확한 `rel` 일치가 파일명 폴백보다 우선하도록 정렬했습니다.
+- `getDbStats`(`statSync` 이전 `assertInsideVault` 검증), `supersedePage`(`supersededBy` 제어 문자/경로 탈출 거부), `parseFrontmatter`(`Object.create(null)` + 블록 리스트 `tags`), `formatFrontmatter`(잘못된 키 거부, `\r` 이스케이프), `promote`(`<untrusted_source>` 프롬프트 인젝션 방어), `setupAgent`(평문 객체 검증, 백업 실패 시 중단)를 강화했습니다.
+- `ClaudeCodeIngestor.readTurns`에서 마지막 미응답 사용자 턴을 플러시(`limit` 준수)하고, `readVaultPage`가 `ENOENT` 시 `null`을 반환(`GET /api/page`는 `404`)하도록 맞췄으며, `dashboard.html`에 `Content-Security-Policy` 및 `Cache-Control: no-store` 헤더를 추가하고, `packages/monitor` 빌드를 정리 + `--emitDeclarationOnly`로 전환(불필요한 `dist/ui/app.js`·`*.map` 제거)했으며, `BOOLEAN_FLAGS`에 `"report"`를 추가했습니다.
+- 일반 `buildIndex` 로그 레벨을 `"warn"`에서 `"info"`로 수정하고, `vault_search`의 `, best similarity ...` 출력을 `hybrid` 모드로 제한했습니다.
+
+### 문서
+
+- 영문/국문 `cli-and-mcp`, `configuration`, `architecture` 문서를 v0.2.4 CLI 명령, MCP 도구, 모니터 HTTP 라우트, `pipeline.*` 설정 기본값/타입, 락 동작과 일치하도록 동기화했습니다.
+
 ## [0.2.3] - 2026-12-28
 
 ### 추가

@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { getMetaDir } from "../config.js";
-import { assertInsideVault } from "../vault.js";
+import { assertInsideVault, writeAtomically } from "../vault.js";
 
 const MAX_EVENTS = 500;
 
@@ -89,11 +89,7 @@ export function writeStatus(vault: string, status: RuntimeStatus): void {
   fs.mkdirSync(vault, { recursive: true });
   const file = assertInsideVault(vault, statusPath(vault));
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(
-    file,
-    `${JSON.stringify(status, null, 2)}\n`,
-    "utf8",
-  );
+  writeAtomically(file, `${JSON.stringify(status, null, 2)}\n`, 0o644);
 }
 
 export function recordEvent(
@@ -117,10 +113,10 @@ export function recordEvent(
   try {
     const lines = fs.readFileSync(file, "utf8").split(/\r?\n/).filter(Boolean);
     if (lines.length > MAX_EVENTS) {
-      fs.writeFileSync(
+      writeAtomically(
         file,
         `${lines.slice(lines.length - MAX_EVENTS).join("\n")}\n`,
-        "utf8",
+        0o644,
       );
     }
   } catch {}

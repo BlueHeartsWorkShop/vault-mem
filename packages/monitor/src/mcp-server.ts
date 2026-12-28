@@ -73,7 +73,7 @@ export function createMonitorMcpServer(): McpServer {
   const appOnly = { ui: { visibility: ["app"] } };
   const server = new McpServer({
     name: "vault-mem-monitor",
-    version: "0.2.2",
+    version: "0.2.4",
   });
 
   server.registerResource(
@@ -230,7 +230,10 @@ export function createMonitorMcpServer(): McpServer {
     _meta: appOnly,
   }, ({ rel }) => knowledgeResult(() => {
     const cfg = loadMonitorConfig();
-    return rel === undefined ? { pages: listVaultPages(cfg) } : { page: readVaultPage(cfg, rel) };
+    if (rel === undefined) return { pages: listVaultPages(cfg) };
+    const page = readVaultPage(cfg, rel);
+    if (!page) throw new Error(`Page not found: ${rel}`);
+    return { page };
   }));
 
   server.registerTool("vault_page_status", {

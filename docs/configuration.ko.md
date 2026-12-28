@@ -55,6 +55,9 @@
 | `pipeline.weekHour` | 0–23 정수 | `4` | 일요일 weekly 창, 6시간 |
 | `pipeline.gitAutoCommit` | boolean | `false` | `sync`, `weekly` 후 커밋 |
 | `pipeline.gitAutoPush` | boolean | `false` | 자동 커밋 단계 후 push. `gitAutoCommit` 필요 |
+| `pipeline.supersedeMode` | `review` \| `auto` | `review` | `review`: 대체 후보를 검토 큐에 추가, `auto`: `compile` 중 즉시 대체 표시 |
+| `pipeline.autoPromoteThreshold` | 0 이상 정수 | `30` | `tick` 중 `auto-promote`를 실행할 대기 턴 임계값 (`0`이면 비활성화) |
+| `pipeline.autoPromoteCooldownMinutes` | 0 이상 정수 | `60` | `auto-promote` 실행 간 최소 쿨다운(분) |
 | `scheduler.label` | string | `dev.vault-mem.tick` | 영문, 숫자, `.`, `_`, `-` |
 | `scheduler.intervalSeconds` | 양의 정수 | `900` | launchd는 최소 60, systemd·Windows는 분 단위로 반올림 |
 
@@ -89,7 +92,10 @@
     "nightHour": 3,
     "weekHour": 4,
     "gitAutoCommit": false,
-    "gitAutoPush": false
+    "gitAutoPush": false,
+    "supersedeMode": "review",
+    "autoPromoteThreshold": 30,
+    "autoPromoteCooldownMinutes": 60
   },
   "scheduler": {
     "label": "dev.vault-mem.tick",

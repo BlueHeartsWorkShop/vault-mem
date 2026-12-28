@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { z } from "zod";
+import { writeAtomically } from "./vault.js";
 
 const LlmSchema = z.object({
   provider: z.enum(["openai-compatible", "ollama"]).default("openai-compatible"),
@@ -203,17 +204,10 @@ export function saveConfig(cfg: VaultMemConfig, configPath?: string): string {
   if (fs.lstatSync(target, { throwIfNoEntry: false })?.isSymbolicLink()) {
     throw new Error(`Config target is a symbolic link: ${target}`);
   }
-  const { O_WRONLY, O_CREAT, O_NOFOLLOW } = fs.constants;
-  const fd = fs.openSync(target, O_WRONLY | O_CREAT | (O_NOFOLLOW ?? 0), 0o600);
+  writeAtomically(target, `${JSON.stringify(parsed, null, 2)}\n`, 0o600);
   try {
-    try {
-      fs.fchmodSync(fd, 0o600);
-    } catch {}
-    fs.ftruncateSync(fd, 0);
-    fs.writeFileSync(fd, `${JSON.stringify(parsed, null, 2)}\n`, "utf8");
-  } finally {
-    fs.closeSync(fd);
-  }
+    fs.chmodSync(target, 0o600);
+  } catch {}
   return target;
 }
 

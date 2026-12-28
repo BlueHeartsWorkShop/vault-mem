@@ -112,23 +112,28 @@ export interface DbStats {
 }
 
 export function getDbStats(vault: string): DbStats {
-  const dbPath = path.join(getMetaDir(expandTilde(vault)), "search.db");
+  const resolvedVault = path.resolve(expandTilde(vault));
+  const empty: DbStats = {
+    exists: false,
+    bytes: 0,
+    pages: 0,
+    chunks: 0,
+    embeddedChunks: 0,
+    qcache: 0,
+    schemaVersion: 0,
+    embedModel: null,
+    embedDim: null,
+  };
+  if (!fs.existsSync(resolvedVault)) {
+    return empty;
+  }
+  const dbPath = assertInsideVault(resolvedVault, path.join(getMetaDir(resolvedVault), "search.db"));
   if (!fs.existsSync(dbPath)) {
-    return {
-      exists: false,
-      bytes: 0,
-      pages: 0,
-      chunks: 0,
-      embeddedChunks: 0,
-      qcache: 0,
-      schemaVersion: 0,
-      embedModel: null,
-      embedDim: null,
-    };
+    return empty;
   }
 
   const bytes = fs.statSync(dbPath).size;
-  const db = openSearchDb(vault);
+  const db = openSearchDb(resolvedVault);
   try {
     const count = (sql: string): number => {
       const row = db.prepare(sql).get() as unknown as { c?: number | bigint } | undefined;

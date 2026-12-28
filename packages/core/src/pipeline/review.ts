@@ -7,7 +7,15 @@ import { createEmbedProvider } from "../providers/index.js";
 import { loadIgnorePatterns } from "../redact.js";
 import { buildIndex, cosineSimilarity, fromBlob, normalizeSupersededTarget } from "../search.js";
 import { tokenize } from "../tokenizer.js";
-import { assertInsideVault, formatFrontmatter, parseFrontmatter, safeWikiPath, walkMarkdown } from "../vault.js";
+import {
+  assertInsideVault,
+  parseFrontmatter,
+  parseTags,
+  safeWikiPath,
+  updateFrontmatter,
+  walkMarkdown,
+  writeAtomically,
+} from "../vault.js";
 import { recordEvent } from "./events.js";
 import { acquireJobLock } from "./lock.js";
 import { rebuildIndex } from "./wiki-index.js";
@@ -172,51 +180,11 @@ export function readReviewQueue(vault: string): ReviewQueueState {
   }
 }
 
-function writeAtomically(file: string, content: string, mode: number): void {
-  const temp = path.join(path.dirname(file), `.${path.basename(file)}-${randomUUID()}.tmp`);
-  const fd = fs.openSync(temp, "wx", mode);
-  try {
-    try {
-      fs.writeFileSync(fd, content, "utf8");
-    } finally {
-      fs.closeSync(fd);
-    }
-    fs.renameSync(temp, file);
-  } finally {
-    fs.rmSync(temp, { force: true });
-  }
-}
-
 export function writeReviewQueue(vault: string, state: ReviewQueueState): void {
   fs.mkdirSync(vault, { recursive: true });
   const file = queuePath(vault);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   writeAtomically(file, `${JSON.stringify(state, null, 2)}\n`, 0o600);
-}
-
-function updateFrontmatter(raw: string, fields: Record<string, string | undefined>): string {
-  const { body } = parseFrontmatter(raw);
-  const bom = raw.startsWith("\uFEFF") ? "\uFEFF" : "";
-  const header = raw.slice(bom.length, raw.length - body.length);
-  const eol = (header || body).includes("\r\n") ? "\r\n" : "\n";
-  const formatted = formatFrontmatter(fields).trimEnd().split("\n").slice(1, -1);
-  if (!header) return `${bom}${["---", ...formatted, "---", ""].join(eol)}${body}`;
-
-  const replacements = new Map(formatted.map((line) => [line.slice(0, line.indexOf(":")), line]));
-  const lines = header.trimEnd().split(/\r?\n/);
-  const result = [lines[0]];
-  for (const line of lines.slice(1, -1)) {
-    const key = /^([^\s:#][^:]*):/.exec(line)?.[1].trim();
-    if (key && Object.hasOwn(fields, key)) {
-      const replacement = replacements.get(key);
-      if (replacement) result.push(replacement);
-      replacements.delete(key);
-    } else {
-      result.push(line);
-    }
-  }
-  result.push(...replacements.values(), lines.at(-1)!);
-  return bom + result.join(eol) + (header.endsWith("\n") ? eol : "") + body;
 }
 
 export function buildSupersededContent(
@@ -237,19 +205,13 @@ function readPage(cfg: VaultMemConfig, rel: string): VaultPageDetail {
   const { data, body } = parseFrontmatter(raw);
   const title = data.title || /^#[ \t]+(.+)$/m.exec(body)?.[1].trim() || path.posix.basename(rel, ".md");
   const header = raw.slice(0, raw.length - body.length);
-  const blockTags = /^tags:[ \t]*\r?\n((?:[ \t]*-[ \t]+[^\r\n]+\r?\n)+)/m.exec(header)?.[1];
-  const tagValue = (data.tags ?? "").trim();
-  const tags = blockTags
-    ? [...blockTags.matchAll(/^[ \t]*-[ \t]+(.+)$/gm)].map((match) => match[1])
-    : tagValue.startsWith("[") && tagValue.endsWith("]")
-      ? tagValue.slice(1, -1).match(/\s*(?:"(?:\\.|[^"\\])*"|'[^']*'|[^,]+)/g) ?? []
-      : tagValue.split(/[,\s]+/);
+  const tags = parseTags(header, data.tags ?? "");
   return {
     rel,
     category: rel.split("/").length > 2 ? rel.split("/")[1] : "other",
     title,
     summary: data.summary ?? "",
-    tags: tags.map((tag) => tag.trim().replace(/^["']|["']$/g, "")).filter(Boolean),
+    tags,
     status: data.status?.trim() || "active",
     supersededBy: data.superseded_by ?? data.supersededBy ?? "",
     updated: data.updated ?? "",
@@ -297,9 +259,14 @@ function requireWikiPath(rel: string): string {
 }
 
 export function readVaultPage(cfg: VaultMemConfig, rel: string): VaultPageDetail | null {
-  const detail = readPage(cfg, requireWikiPath(rel));
-  detail.replaces = listVaultPages(cfg).find((page) => page.rel === detail.rel)?.replaces ?? [];
-  return detail;
+  try {
+    const detail = readPage(cfg, requireWikiPath(rel));
+    detail.replaces = listVaultPages(cfg).find((page) => page.rel === detail.rel)?.replaces ?? [];
+    return detail;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw err;
+  }
 }
 
 function stale(status: string): boolean {
@@ -498,7 +465,7 @@ async function rebuildPageIndexes(cfg: VaultMemConfig): Promise<void> {
     embed: provider
       ? { enabled: true, model: provider.model, embedFn: (inputs) => provider.embed(inputs) }
       : undefined,
-    onLog: (message) => recordEvent(cfg.vault, { level: "warn", job: "review", message }),
+    onLog: (message) => recordEvent(cfg.vault, { level: "info", job: "review", message }),
   });
 }
 

@@ -3,7 +3,7 @@ import path from "node:path";
 import type { VaultMemConfig } from "../config.js";
 import { getMessages } from "../i18n/index.js";
 import { loadIgnorePatterns } from "../redact.js";
-import { assertInsideVault, parseFrontmatter, walkMarkdown } from "../vault.js";
+import { assertInsideVault, parseFrontmatter, walkMarkdown, writeAtomically } from "../vault.js";
 
 export function rebuildIndex(cfg: VaultMemConfig): string {
   const msg = getMessages(cfg.locale);
@@ -36,6 +36,6 @@ export function rebuildIndex(cfg: VaultMemConfig): string {
     lines.push(`## ${cat}`, "", ...items, "");
   }
   const content = `${lines.join("\n").trim()}\n`;
-  fs.writeFileSync(assertInsideVault(cfg.vault, path.join(cfg.vault, "index.md")), content, "utf8");
+  writeAtomically(assertInsideVault(cfg.vault, path.join(cfg.vault, "index.md")), content, 0o644);
   return content;
 }

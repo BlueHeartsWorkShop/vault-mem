@@ -44,6 +44,8 @@ CLI는 esbuild로 번들되며 core와 monitor를 포함합니다. Rust 바이�
 └── .vault-mem/
     ├── search.db          SQLite 인덱스 (Git 제외)
     ├── job.lock/          작업 lock (Git 제외)
+    ├── review.lock/       검토 큐 lock (Git 제외)
+    ├── pending-reviews.json  대기 중인 대체 검토 큐
     ├── state.json         승격 watermark, 컴파일 해시
     ├── status.json        마지막 작업·스케줄 결과
     └── events.jsonl       구조화 이벤트 (최근 500건)
@@ -55,7 +57,7 @@ CLI는 esbuild로 번들되며 core와 monitor를 포함합니다. Rust 바이�
 
 | 테이블 | 컬럼 | 용도 |
 | :--- | :--- | :--- |
-| `meta` | `key`, `value` | `embed_model`, `embed_dim` |
+| `meta` | `key`, `value` | `embed_model`, `embed_dim`, `tokenizer` |
 | `pages` | `rel`, `hash` (SHA-1) | 변경 감지 |
 | `chunks` | `id`, `rel`, `title`, `heading`, `text`, `model`, `vec` (float32 BLOB), `status`, `superseded_by` | 검색 단위. `rel` 인덱스 |
 | `fts` | `terms` (FTS5, `unicode61 remove_diacritics 0`) | 사전 토큰화한 텍스트. `rowid` = `chunks.id` |
@@ -112,7 +114,7 @@ vault_note ───────────────> raw/remote/ ───�
 
 ### 잠금(locking)
 
-작업 lock은 원자적 rename으로 게시하는 디렉터리이며, PID가 담긴 `owner-<uuid>.json`을 가집니다. 프로세스가 종료된 lock은 회수합니다. `promote`, `compile`, `nightly`, `weekly`는 lock을 잡고 `index`, `sync`, `lint`는 잡지 않습니다.
+작업 lock은 원자적 rename으로 게시하는 디렉터리이며, PID가 담긴 `owner-<uuid>.json`을 가집니다. 프로세스가 종료되었거나 손상/비어 있는 lock 디렉터리는 회수합니다. `index`, `sync`, `promote`, `compile`, `nightly`, `weekly`, `auto-promote` 및 모니터 액션은 `.vault-mem/job.lock/`을 잡고, 검토 큐 변경은 `.vault-mem/review.lock/`을 잡습니다.
 
 ### 이벤트
 
@@ -134,7 +136,9 @@ vault_note ───────────────> raw/remote/ ───�
 ```
 packages/monitor/dist/plugins/
 ├── claude/        .claude-plugin/plugin.json, .mcp.json, dist/
-└── antigravity/   plugin.json, mcp_config.json, dist/
+├── antigravity/   plugin.json, mcp_config.json, dist/
+├── codex/         mcp.json, dist/
+└── orca/          orca-mcp.json, README.md, dist/
 ```
 
 매니페스트는 `node --no-warnings <플러그인 루트>/dist/mcp-server.mjs`를 실행하며, 각각 `${CLAUDE_PLUGIN_ROOT}`와 `${PLUGIN_ROOT}`를 사용합니다.

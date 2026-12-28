@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import {
+  acquireJobLock,
   createEmbedProvider,
   createLlmProvider,
   expandTilde,
@@ -254,34 +255,50 @@ export async function runMonitorAction(
     };
   }
 
-  if (action === "sync" || action === "index") {
-    const res = await sync(cfg);
-    if (res.git.error) {
+  if (action === "sync" || action === "index" || action === "lint") {
+    const acquired = acquireJobLock(vaultPath, action);
+    if (!acquired) {
+      const current = readJobLock(vaultPath);
       return {
         ok: false,
+        busy: true,
         action,
-        message: res.git.error,
+        message: current.active
+          ? `Another job (${current.command}, PID ${current.pid}, ${current.elapsedSec}s) is already running.`
+          : "Another vault-mem job is already running.",
       };
     }
-    return {
-      ok: true,
-      action,
-      message: `${action} done (${res.index.total} pages, ${res.index.indexed} indexed, ${res.index.totalChunks} chunks)`,
-    };
-  }
-
-  if (action === "lint") {
-    const rep = lint(cfg, { writeReport: true });
-    return {
-      ok: true,
-      action,
-      message: `lint done (${rep.totalPages} pages, ${rep.brokenLinks.length} broken, ${rep.orphanPages.length} orphans)`,
-    };
+    try {
+      if (action === "lint") {
+        const rep = lint(cfg, { writeReport: true });
+        return {
+          ok: true,
+          action,
+          message: `lint done (${rep.totalPages} pages, ${rep.brokenLinks.length} broken, ${rep.orphanPages.length} orphans)`,
+        };
+      }
+      const res = await sync(cfg);
+      if (res.git.error) {
+        return {
+          ok: false,
+          action,
+          message: res.git.error,
+        };
+      }
+      return {
+        ok: true,
+        action,
+        message: `${action} done (${res.index.total} pages, ${res.index.indexed} indexed, ${res.index.totalChunks} chunks)`,
+      };
+    } finally {
+      acquired.release();
+    }
   }
 
   const nightlyRes = await runNightly(cfg);
   return {
     ok: nightlyRes.ok,
+    ...(nightlyRes.busy ? { busy: true } : {}),
     action,
     message: nightlyRes.message,
   };

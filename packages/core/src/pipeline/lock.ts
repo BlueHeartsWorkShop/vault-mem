@@ -43,11 +43,44 @@ function readOwner(file: string): LockOwner | null {
   }
 }
 
-function findOwnerFile(dir: string): string | undefined {
-  const name = fs.readdirSync(dir).find((entry) =>
-    entry === "owner.json" || /^owner-[0-9a-f-]{36}\.json$/.test(entry),
-  );
-  return name ? path.join(dir, name) : undefined;
+function isOwnerFilename(entry: string): boolean {
+  return entry === "owner.json" || /^owner-[0-9a-f-]{36}\.json$/.test(entry);
+}
+
+function findOwnerFiles(dir: string): string[] {
+  return fs
+    .readdirSync(dir)
+    .filter(isOwnerFilename)
+    .map((entry) => path.join(dir, entry));
+}
+
+function cleanCorruptOrJunkEntries(dir: string): void {
+  let entries: string[];
+  try {
+    entries = fs.readdirSync(dir);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return;
+    throw err;
+  }
+  for (const entry of entries) {
+    const full = path.join(dir, entry);
+    if (isOwnerFilename(entry)) {
+      // Re-check before unlinking so a valid owner file is never removed here.
+      if (readOwner(full) === null) {
+        try {
+          fs.unlinkSync(full);
+        } catch {}
+      }
+    } else {
+      try {
+        fs.rmSync(full, { recursive: true, force: true });
+      } catch {}
+    }
+  }
+  try {
+    // Atomic: fails with ENOTEMPTY if a concurrent process published a live owner file.
+    fs.rmdirSync(dir);
+  } catch {}
 }
 
 function removeLock(file: string, expected: LockOwner, stale = false): boolean {
@@ -83,9 +116,9 @@ export function readJobLock(vault: string): JobLockStatus {
   const empty = { active: false, stale: false, pid: null, command: null, startedAt: null, elapsedSec: 0 };
   try {
     if (!fs.existsSync(dir)) return empty;
-    const file = findOwnerFile(assertInsideVault(vault, dir));
-    if (!file) return empty;
-    const owner = readOwner(file);
+    const files = findOwnerFiles(assertInsideVault(vault, dir));
+    if (files.length === 0) return { ...empty, stale: true };
+    const owner = files.map((file) => readOwner(file)).find((item) => item !== null);
     if (!owner) return { ...empty, stale: true };
     const active = isPidAlive(owner.pid);
     const at = owner.at ?? 0;
@@ -116,7 +149,7 @@ export function acquireJobLock(
   const staging = fs.mkdtempSync(path.join(path.dirname(dir), ".job-lock-"));
   try {
     fs.writeFileSync(path.join(staging, name), JSON.stringify(owner), "utf8");
-    for (let attempt = 0; attempt < 2; attempt++) {
+    for (let attempt = 0; attempt < 3; attempt++) {
       try {
         // Publish a complete lock; rename cannot replace a nonempty lock directory.
         fs.renameSync(staging, dir);
@@ -125,16 +158,27 @@ export function acquireJobLock(
         const code = (err as NodeJS.ErrnoException).code;
         if (code === "ENOENT") continue;
         if (code !== "EEXIST" && code !== "ENOTEMPTY") throw err;
-        let file: string | undefined;
+        let files: string[];
         try {
-          file = findOwnerFile(dir);
+          files = findOwnerFiles(dir);
         } catch (readErr) {
           if ((readErr as NodeJS.ErrnoException).code === "ENOENT") continue;
           throw readErr;
         }
-        if (!file) continue;
-        const previous = readOwner(file);
-        if (!previous || !removeLock(file, previous, true)) return null;
+        const liveOwners = files
+          .map((file) => ({ file, owner: readOwner(file) }))
+          .filter((entry): entry is { file: string; owner: LockOwner } => entry.owner !== null);
+        if (liveOwners.length === 0) {
+          cleanCorruptOrJunkEntries(dir);
+          continue;
+        }
+        const active = liveOwners.some((entry) => isPidAlive(entry.owner.pid));
+        if (active) return null;
+        let removedAny = false;
+        for (const entry of liveOwners) {
+          if (removeLock(entry.file, entry.owner, true)) removedAny = true;
+        }
+        if (!removedAny) return null;
       }
     }
     return null;

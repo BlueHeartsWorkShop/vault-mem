@@ -682,16 +682,32 @@ export async function search(
       if (!cleaned) return undefined;
       const withMd = cleaned.endsWith(".md") ? cleaned : `${cleaned}.md`;
       const baseName = path.posix.basename(withMd);
+      const escapedBaseName = baseName.replace(/[\\%_]/g, "\\$&");
       return db
         .prepare(
           `SELECT id, rel, title, heading, text, status, superseded_by
            FROM chunks
            WHERE lower(coalesce(status, 'active')) NOT IN ('superseded', 'deprecated')
-             AND (rel = ? OR rel = ? OR rel = ? OR rel LIKE ?)
-           ORDER BY id ASC
+             AND (rel = ? OR rel = ? OR rel = ? OR rel LIKE ? ESCAPE '\\')
+           ORDER BY
+             CASE
+               WHEN rel = ? THEN 0
+               WHEN rel = ? THEN 1
+               WHEN rel = ? THEN 2
+               ELSE 3
+             END,
+             id ASC
            LIMIT 1`,
         )
-        .get(cleaned, withMd, `wiki/${withMd}`, `%/${baseName}`) as unknown as ChunkRow | undefined;
+        .get(
+          cleaned,
+          withMd,
+          `wiki/${withMd}`,
+          `%/${escapedBaseName}`,
+          cleaned,
+          withMd,
+          `wiki/${withMd}`,
+        ) as unknown as ChunkRow | undefined;
     };
 
     const includeSuperseded = options.includeSuperseded !== false;

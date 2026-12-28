@@ -1,7 +1,12 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { VaultMemConfig } from "../config.js";
-import { assertInsideVault, formatFrontmatter, parseFrontmatter, safeWikiPath } from "../vault.js";
+import {
+  assertInsideVault,
+  safeWikiPath,
+  updateFrontmatter,
+  writeAtomically,
+} from "../vault.js";
 import { compile } from "./compile.js";
 import { markScheduleRun, readStatus, recordEvent } from "./events.js";
 import { lint } from "./lint.js";
@@ -39,10 +44,10 @@ export function dueJobs(
   return due;
 }
 
-export async function runNightly(cfg: VaultMemConfig): Promise<{ ok: boolean; message: string }> {
+export async function runNightly(cfg: VaultMemConfig): Promise<{ ok: boolean; busy?: boolean; message: string }> {
   const lock = acquireJobLock(cfg.vault, "nightly");
   if (!lock) {
-    return { ok: false, message: "Another vault-mem job is already running." };
+    return { ok: false, busy: true, message: "Another vault-mem job is already running." };
   }
   try {
     await promote(cfg);
@@ -117,10 +122,10 @@ export function shouldAutoPromote(
   return true;
 }
 
-export async function runAutoPromote(cfg: VaultMemConfig): Promise<{ ok: boolean; message: string }> {
+export async function runAutoPromote(cfg: VaultMemConfig): Promise<{ ok: boolean; busy?: boolean; message: string }> {
   const lock = acquireJobLock(cfg.vault, "auto-promote");
   if (!lock) {
-    return { ok: false, message: "Another vault-mem job is already running." };
+    return { ok: false, busy: true, message: "Another vault-mem job is already running." };
   }
   try {
     const promoted = await promote(cfg);
@@ -172,25 +177,36 @@ export function supersedePage(
 ): { ok: boolean; path?: string; error?: string } {
   const safe = safeWikiPath(rel);
   if (!safe) return { ok: false, error: `Invalid wiki path: ${rel}` };
+  if (supersededBy !== undefined) {
+    if (/[\x00-\x1f\x7f]/.test(supersededBy)) {
+      return { ok: false, error: `Invalid supersededBy target: contains control characters` };
+    }
+    const trimmed = supersededBy.trim();
+    if (
+      trimmed.startsWith("/") ||
+      /^[A-Za-z]:/.test(trimmed) ||
+      trimmed.includes("..")
+    ) {
+      return { ok: false, error: `Invalid supersededBy target: ${supersededBy}` };
+    }
+  }
   const abs = assertInsideVault(cfg.vault, path.join(cfg.vault, safe));
   if (!fs.existsSync(abs)) {
     return { ok: false, error: `File not found: ${safe}` };
   }
   const raw = fs.readFileSync(abs, "utf8");
-  const { data, body } = parseFrontmatter(raw);
-  const next: Record<string, string | string[] | undefined> = {
-    ...data,
+  const next: Record<string, string | undefined> = {
     status: "superseded",
     updated: new Date().toLocaleDateString("sv-SE"),
   };
   if (supersededBy) {
-    next.superseded_by = supersededBy;
+    next.superseded_by = supersededBy.trim();
   }
-  fs.writeFileSync(abs, `${formatFrontmatter(next)}\n${body.trim()}\n`, "utf8");
+  writeAtomically(abs, updateFrontmatter(raw, next), 0o644);
   recordEvent(cfg.vault, {
     level: "info",
     job: "supersede",
-    message: `marked superseded: ${safe}${supersededBy ? ` -> ${supersededBy}` : ""}`,
+    message: `marked superseded: ${safe}${supersededBy ? ` -> ${supersededBy.trim()}` : ""}`,
   });
   return { ok: true, path: safe };
 }

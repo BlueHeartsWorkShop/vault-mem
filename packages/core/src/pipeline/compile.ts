@@ -8,9 +8,12 @@ import {
   assertInsideVault,
   formatFrontmatter,
   parseFrontmatter,
+  parseTags,
   safeWikiPath,
   slugify,
+  updateFrontmatter,
   walkMarkdown,
+  writeAtomically,
 } from "../vault.js";
 import { recordEvent } from "./events.js";
 import { readPipelineState, writePipelineState } from "./promote.js";
@@ -183,6 +186,7 @@ export async function compile(
         const parsed = parseFrontmatter(prior);
         if (parsed.data.status === "superseded") continue;
         const priorBody = parsed.body;
+        const priorHeader = prior.slice(0, prior.length - priorBody.length);
         const sourceHeading = /^\n*## (?:Sources|출처)\s*\n[\s\S]*$/m;
         const priorMain = priorBody.replace(sourceHeading, "").trim();
         const priorSources = priorBody.match(sourceHeading)?.[0] ?? "";
@@ -191,16 +195,22 @@ export async function compile(
         const sourceLines = [...priorSources.matchAll(/^- `([^`]+)`\s*$/gm)].map((match) => match[1]);
         sourceLines.push(rel);
         const sourceTitle = cfg.locale === "ko" ? "출처" : "Sources";
+        const mergedTags = [
+          ...new Set([
+            ...parseTags(priorHeader, parsed.data.tags ?? ""),
+            ...(p.tags?.map((tag) => redact(tag)) ?? []),
+          ]),
+        ];
         const mergedContent = `${formatFrontmatter({
           title,
           summary: parsed.data.summary ?? (p.summary ? redact(p.summary) : undefined),
-          tags: parsed.data.tags?.split(/[,\[\]]\s*/).filter(Boolean) ?? p.tags?.map((tag) => redact(tag)) ?? [],
+          tags: mergedTags,
           status: parsed.data.status ?? "active",
           updated: today,
         })}\n${mergedMain}\n\n## ${sourceTitle}\n${[...new Set(sourceLines)].map((item) => `- \`${item}\``).join("\n")}\n`;
-        fs.writeFileSync(targetAbs, mergedContent, "utf8");
+        writeAtomically(targetAbs, mergedContent, 0o644);
       } else {
-        fs.writeFileSync(targetAbs, content, "utf8");
+        writeAtomically(targetAbs, content, 0o644);
       }
       pagesWritten.push(targetRel);
 
@@ -223,13 +233,15 @@ export async function compile(
         const oldRaw = fs.readFileSync(oldAbs, "utf8");
         const oldParsed = parseFrontmatter(oldRaw);
         if ((oldParsed.data.status ?? "").trim().toLowerCase() === "superseded") continue;
-        const nextFm: Record<string, string | string[] | undefined> = {
-          ...oldParsed.data,
-          status: "superseded",
-          superseded_by: targetRel,
-          updated: today,
-        };
-        fs.writeFileSync(oldAbs, `${formatFrontmatter(nextFm)}\n${oldParsed.body}`, "utf8");
+        writeAtomically(
+          oldAbs,
+          updateFrontmatter(oldRaw, {
+            status: "superseded",
+            superseded_by: targetRel,
+            updated: today,
+          }),
+          0o644,
+        );
         supersededPages.push(oldRel);
       }
     }

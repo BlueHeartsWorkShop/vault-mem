@@ -12,6 +12,7 @@ const APP_ENTRY = path.join(PKG_ROOT, "src", "ui", "app.ts");
 const MCP_ENTRY = path.join(PKG_ROOT, "src", "mcp-server.ts");
 const WEB_ENTRY = path.join(PKG_ROOT, "src", "web-server.ts");
 
+fs.rmSync(DIST, { recursive: true, force: true });
 fs.mkdirSync(DIST, { recursive: true });
 
 const { version } = JSON.parse(fs.readFileSync(path.join(PKG_ROOT, "package.json"), "utf8"));
@@ -226,7 +227,22 @@ await esbuild.build({
   external: ["node:*", "@blueheartsworkshop/vault-mem-core", "@modelcontextprotocol/sdk", "zod"],
 });
 const tscBin = createRequire(import.meta.url).resolve("typescript/bin/tsc");
-execFileSync(process.execPath, [tscBin, "-p", "tsconfig.json"], { cwd: PKG_ROOT, stdio: "inherit" });
+execFileSync(
+  process.execPath,
+  [
+    tscBin,
+    "-p",
+    "tsconfig.json",
+    "--emitDeclarationOnly",
+    "--noEmit",
+    "false",
+    "--declarationMap",
+    "false",
+    "--sourceMap",
+    "false",
+  ],
+  { cwd: PKG_ROOT, stdio: "inherit" },
+);
 
 console.log(
   `Built @blueheartsworkshop/vault-mem-monitor:\n` +

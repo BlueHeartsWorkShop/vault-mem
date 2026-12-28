@@ -111,6 +111,17 @@ export class ClaudeCodeIngestor implements Ingestor {
           pendingUser = null;
         }
       }
+      if (pendingUser && turns.length < limit) {
+        turns.push({
+          id: `${this.name}:${path.basename(filePath)}:${pendingUser.idx}`,
+          source: this.name,
+          project,
+          timestamp: pendingUser.ts,
+          userText: redact(pendingUser.text.slice(0, 1200)),
+          filePath,
+        });
+        pendingUser = null;
+      }
     }
     return turns;
   }

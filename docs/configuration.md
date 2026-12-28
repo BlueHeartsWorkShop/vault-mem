@@ -55,6 +55,9 @@ A leading `~` is expanded in `vault` and `ingestors.markdownDirs`. A relative `v
 | `pipeline.weekHour` | integer 0–23 | `4` | Sunday weekly window, 6 hours |
 | `pipeline.gitAutoCommit` | boolean | `false` | Commit after `sync` and `weekly` |
 | `pipeline.gitAutoPush` | boolean | `false` | Push after an auto-commit step; requires `gitAutoCommit` |
+| `pipeline.supersedeMode` | `review` \| `auto` | `review` | `review`: queue candidate supersedes for approval; `auto`: mark superseded immediately during `compile` |
+| `pipeline.autoPromoteThreshold` | non-negative integer | `30` | Pending turn threshold that triggers `auto-promote` during `tick` (`0` disables) |
+| `pipeline.autoPromoteCooldownMinutes` | non-negative integer | `60` | Minimum minutes between `auto-promote` runs |
 | `scheduler.label` | string | `dev.vault-mem.tick` | Letters, digits, `.`, `_`, `-` |
 | `scheduler.intervalSeconds` | positive integer | `900` | launchd: minimum 60; systemd and Windows: rounded to minutes |
 
@@ -89,7 +92,10 @@ A leading `~` is expanded in `vault` and `ingestors.markdownDirs`. A relative `v
     "nightHour": 3,
     "weekHour": 4,
     "gitAutoCommit": false,
-    "gitAutoPush": false
+    "gitAutoPush": false,
+    "supersedeMode": "review",
+    "autoPromoteThreshold": 30,
+    "autoPromoteCooldownMinutes": 60
   },
   "scheduler": {
     "label": "dev.vault-mem.tick",

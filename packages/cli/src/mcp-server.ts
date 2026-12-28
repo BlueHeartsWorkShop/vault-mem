@@ -11,13 +11,14 @@ import {
   redact,
   search,
   slugify,
+  writeAtomically,
   type ConfigOverrides,
 } from "@blueheartsworkshop/vault-mem-core";
 
 export function createVaultMcpServer(configOverrides?: ConfigOverrides): McpServer {
   const server = new McpServer({
     name: "vault-mem",
-    version: "0.2.2",
+    version: "0.2.4",
   });
 
   server.registerTool(
@@ -53,7 +54,7 @@ export function createVaultMcpServer(configOverrides?: ConfigOverrides): McpServ
           : undefined,
       });
       const head = `(${r.mode} search, ${r.results.length} results${
-        r.bestSimilarity !== null ? `, best similarity ${r.bestSimilarity}` : ""
+        r.mode === "hybrid" && r.bestSimilarity !== null ? `, best similarity ${r.bestSimilarity}` : ""
       })`;
       const body = r.results
         .map((x) => {
@@ -130,12 +131,12 @@ export function createVaultMcpServer(configOverrides?: ConfigOverrides): McpServ
       const cleanBody = redact(content).trim();
       if (fs.existsSync(abs)) {
         const prev = fs.readFileSync(abs, "utf8").replace(/\n*$/, "\n");
-        fs.writeFileSync(abs, `${prev}\n${cleanBody}\n`, "utf8");
+        writeAtomically(abs, `${prev}\n${cleanBody}\n`, 0o644);
       } else {
-        fs.writeFileSync(
+        writeAtomically(
           abs,
           `${formatFrontmatter({ title: cleanTitle, project: redact(project).trim(), date: day, source: "vault_note" })}\n${cleanBody}\n`,
-          "utf8",
+          0o644,
         );
       }
       return { content: [{ type: "text", text: `Saved note to ${rel}` }] };

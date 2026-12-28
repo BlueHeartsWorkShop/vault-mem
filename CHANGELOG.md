@@ -6,6 +6,22 @@ This file records notable changes to vault-mem. It follows [Keep a Changelog](ht
 
 ## [Unreleased]
 
+## [0.2.4] - 2026-12-28
+
+### Fixed
+
+- Reclaim corrupt, empty, or junk-only `.vault-mem/job.lock/` directories safely without risking a live-lock clobbering TOCTOU race (`cleanCorruptOrJunkEntries` + atomic `rmdirSync`).
+- Acquire `job.lock` in `runMonitorAction` (`sync`/`index`/`lint`) and CLI `index`/`sync`, and propagate `busy: true` from `runNightly`/`runAutoPromote` so monitor HTTP returns `409 Conflict` under contention.
+- Extracted shared `writeAtomically`, `parseTags`, and `updateFrontmatter` helpers in `packages/core/src/vault.ts` and applied them across config, pipeline state, events, wiki index, `compile`, `runner`, `review`, `vault_note`, and `setup.ts` to prevent partial writes and YAML `tags` list corruption.
+- Escaped SQL `LIKE` wildcards (`%`, `_`, `\`) and ordered exact `rel` matches ahead of basename fallbacks in `resolveReplacement`.
+- Hardened `getDbStats` (validate `assertInsideVault` before `statSync`), `supersedePage` (reject control characters/traversal in `supersededBy`), `parseFrontmatter` (`Object.create(null)` + block-list `tags`), `formatFrontmatter` (reject invalid keys, quote `\r`), `promote` (`<untrusted_source>` prompt-injection framing), and `setupAgent` (validate plain objects, abort on backup failure).
+- Flushed trailing user turns in `ClaudeCodeIngestor.readTurns` (respecting `limit`), aligned `readVaultPage` to return `null` on `ENOENT` (with HTTP `404` in `GET /api/page`), added `Content-Security-Policy` + `Cache-Control: no-store` on `dashboard.html`, cleaned `packages/monitor/dist` with `--emitDeclarationOnly` (no stale `dist/ui/app.js` or `*.map`), and added `"report"` to `BOOLEAN_FLAGS`.
+- Changed normal `buildIndex` log level from `"warn"` to `"info"` and gated `, best similarity ...` in `vault_search` to hybrid mode.
+
+### Docs
+
+- Synced EN/KO `cli-and-mcp`, `configuration`, and `architecture` docs with v0.2.4 CLI commands, MCP tools, Monitor HTTP routes, `pipeline.*` config defaults/types, and locking behavior.
+
 ## [0.2.3] - 2026-12-28
 
 ### Added

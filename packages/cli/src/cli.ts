@@ -40,7 +40,7 @@ import { setupAgent, SETUP_TARGETS, type SetupTarget } from "./setup.js";
 // Flags that never take a value, so `install --dry-run <dir>` keeps <dir> positional.
 const BOOLEAN_FLAGS = new Set([
   "dry-run", "json", "no-schedule", "no-global", "no-sync", "no-git",
-  "keep-config", "remove-vault", "remove-global", "pull-ollama", "exclude-superseded", "all",
+  "keep-config", "remove-vault", "remove-global", "pull-ollama", "exclude-superseded", "all", "report",
 ]);
 
 function parseFlags(argv: string[]): { positional: string[]; flags: Record<string, string | boolean> } {
@@ -224,13 +224,23 @@ async function main(): Promise<void> {
 
   case "index":
   case "sync": {
-    const res = await sync(resolvedCfg);
-    console.log(
-      `${cmd}: ${res.index.total} pages, ${res.index.indexed} indexed, ${res.index.totalChunks} chunks (${res.index.mode})`,
-    );
-    if (res.git.error) {
-      console.error(res.git.error);
+    const lock = acquireJobLock(vaultPath, cmd);
+    if (!lock) {
+      console.error("Another vault-mem job is already running.");
       process.exitCode = 1;
+      break;
+    }
+    try {
+      const res = await sync(resolvedCfg);
+      console.log(
+        `${cmd}: ${res.index.total} pages, ${res.index.indexed} indexed, ${res.index.totalChunks} chunks (${res.index.mode})`,
+      );
+      if (res.git.error) {
+        console.error(res.git.error);
+        process.exitCode = 1;
+      }
+    } finally {
+      lock.release();
     }
     break;
   }
@@ -422,17 +432,6 @@ async function main(): Promise<void> {
       .filter(Boolean)
       .join("\n\n---\n\n");
     console.log(JSON.stringify({ additionalContext: snippet }));
-    break;
-  }
-
-  case "setup": {
-    const target = positional[1] as SetupTarget | undefined;
-    if (!target || !SETUP_TARGETS.includes(target)) {
-      console.error(`Usage: vault-mem setup <${SETUP_TARGETS.join("|")}> [--dry-run]`);
-      process.exit(1);
-    }
-    const res = setupAgent(target as SetupTarget, { dryRun: flags["dry-run"] === true });
-    console.log(JSON.stringify(res, null, 2));
     break;
   }
 

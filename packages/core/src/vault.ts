@@ -1,5 +1,17 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, lstatSync, mkdirSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import {
+  closeSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import type { Dirent } from "node:fs";
 import path from "node:path";
 import { expandTilde } from "./config.js";
@@ -9,12 +21,55 @@ import { isIgnored } from "./redact.js";
 
 export type Frontmatter = Record<string, unknown>;
 
+export function writeAtomically(file: string, content: string, mode = 0o644): void {
+  const dir = path.dirname(file);
+  mkdirSync(dir, { recursive: true });
+  const temp = path.join(dir, `.${path.basename(file)}-${randomUUID()}.tmp`);
+  const fd = openSync(temp, "wx", mode);
+  try {
+    try {
+      writeFileSync(fd, content, "utf8");
+    } finally {
+      closeSync(fd);
+    }
+    renameSync(temp, file);
+  } finally {
+    rmSync(temp, { force: true });
+  }
+}
+
+export function parseTags(rawHeader: string, tagValue = ""): string[] {
+  const blockTags = /^tags:[ \t]*\r?\n((?:[ \t]*-[ \t]+[^\r\n]+(?:\r?\n|$))+)/m.exec(rawHeader)?.[1];
+  const raw = tagValue.trim();
+  const items = blockTags
+    ? [...blockTags.matchAll(/^[ \t]*-[ \t]+(.+)$/gm)].map((match) => match[1])
+    : raw.startsWith("[") && raw.endsWith("]")
+      ? raw.slice(1, -1).match(/\s*(?:"(?:\\.|[^"\\])*"|'[^']*'|[^,]+)/g) ?? []
+      : raw.split(/[,\s]+/);
+  return items
+    .map((tag) => {
+      const trimmed = tag.trim();
+      if (trimmed.startsWith('"') && trimmed.endsWith('"') && trimmed.length >= 2) {
+        try {
+          return String(JSON.parse(trimmed));
+        } catch {
+          return trimmed.slice(1, -1);
+        }
+      }
+      if (trimmed.startsWith("'") && trimmed.endsWith("'") && trimmed.length >= 2) {
+        return trimmed.slice(1, -1);
+      }
+      return trimmed;
+    })
+    .filter(Boolean);
+}
+
 export function parseFrontmatter(text: string): { data: Record<string, string>; body: string } {
   const normalized = text.replace(/^\uFEFF/, "");
   const match = /^---[ \t]*\r?\n(?:([\s\S]*?)\r?\n)?---[ \t]*(?:\r?\n|$)/.exec(normalized);
-  if (!match) return { data: {}, body: normalized };
+  if (!match) return { data: Object.create(null) as Record<string, string>, body: normalized };
 
-  const data: Record<string, string> = {};
+  const data = Object.create(null) as Record<string, string>;
   const lines = (match[1] ?? "").split(/\r?\n/);
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
@@ -22,7 +77,22 @@ export function parseFrontmatter(text: string): { data: Record<string, string>; 
     const colon = line.indexOf(":");
     if (colon <= 0) continue;
     const key = line.slice(0, colon).trim();
+    if (!key) continue;
     let value = line.slice(colon + 1).trim();
+    if (key === "tags" && value === "") {
+      const blockItems: string[] = [];
+      while (i + 1 < lines.length) {
+        const nextLine = lines[i + 1];
+        const itemMatch = /^[ \t]+-[ \t]+(.+)$/.exec(nextLine);
+        if (!itemMatch) break;
+        blockItems.push(itemMatch[1].trim());
+        i++;
+      }
+      if (blockItems.length > 0) {
+        data[key] = `[${blockItems.join(", ")}]`;
+        continue;
+      }
+    }
     if (
       (value.startsWith('"') && value.endsWith('"') && value.length >= 2) ||
       (value.startsWith("'") && value.endsWith("'") && value.length >= 2)
@@ -41,6 +111,7 @@ function formatScalar(value: string | number | boolean): string {
   const needsQuotes =
     /^\s|\s$/.test(value) ||
     value.includes("\n") ||
+    value.includes("\r") ||
     /:\s/.test(value) ||
     /^[#&*!|>'"%@`{}\[\],-]/.test(value);
   return needsQuotes ? JSON.stringify(value) : value;
@@ -52,6 +123,9 @@ export function formatFrontmatter(
   const lines: string[] = ["---"];
   for (const [key, value] of Object.entries(data)) {
     if (value === undefined) continue;
+    if (/[\r\n:]/.test(key) || !key.trim()) {
+      throw new Error(`Invalid frontmatter key: ${JSON.stringify(key)}`);
+    }
     if (Array.isArray(value)) {
       lines.push(`${key}: [${value.map((item) => formatScalar(item)).join(", ")}]`);
     } else {
@@ -60,6 +134,42 @@ export function formatFrontmatter(
   }
   lines.push("---");
   return `${lines.join("\n")}\n`;
+}
+
+export function updateFrontmatter(
+  raw: string,
+  fields: Record<string, string | string[] | number | boolean | undefined>,
+): string {
+  const { body } = parseFrontmatter(raw);
+  const bom = raw.startsWith("\uFEFF") ? "\uFEFF" : "";
+  const header = raw.slice(bom.length, raw.length - body.length);
+  const eol = (header || body).includes("\r\n") ? "\r\n" : "\n";
+  const formatted = formatFrontmatter(fields).trimEnd().split("\n").slice(1, -1);
+  if (!header) return `${bom}${["---", ...formatted, "---", ""].join(eol)}${body}`;
+
+  const replacements = new Map(formatted.map((line) => [line.slice(0, line.indexOf(":")), line]));
+  const lines = header.trimEnd().split(/\r?\n/);
+  const result = [lines[0]];
+  let skippingBlockList = false;
+  for (const line of lines.slice(1, -1)) {
+    if (skippingBlockList && /^[ \t]+-[ \t]+/.test(line)) {
+      continue;
+    }
+    skippingBlockList = false;
+    const key = /^([^\s:#][^:]*):/.exec(line)?.[1].trim();
+    if (key && Object.hasOwn(fields, key)) {
+      const replacement = replacements.get(key);
+      if (replacement) result.push(replacement);
+      replacements.delete(key);
+      if (/^[^\s:#][^:]*:[ \t]*$/.test(line)) {
+        skippingBlockList = true;
+      }
+    } else {
+      result.push(line);
+    }
+  }
+  result.push(...replacements.values(), lines.at(-1)!);
+  return bom + result.join(eol) + (header.endsWith("\n") ? eol : "") + body;
 }
 
 export function slugify(input: string, maxLen = 80): string {

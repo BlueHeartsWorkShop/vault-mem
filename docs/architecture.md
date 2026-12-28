@@ -44,6 +44,8 @@ The CLI is bundled with esbuild and includes core and monitor. The Rust binary i
 └── .vault-mem/
     ├── search.db          SQLite index (ignored by Git)
     ├── job.lock/          job lock (ignored by Git)
+    ├── review.lock/       review queue lock (ignored by Git)
+    ├── pending-reviews.json  queued supersede reviews
     ├── state.json         promotion watermark, compiled hashes
     ├── status.json        last job and schedule results
     └── events.jsonl       structured events (last 500)
@@ -55,7 +57,7 @@ Markdown is the source of truth. `search.db` can be rebuilt with `vault-mem inde
 
 | Table | Columns | Purpose |
 | :--- | :--- | :--- |
-| `meta` | `key`, `value` | `embed_model`, `embed_dim` |
+| `meta` | `key`, `value` | `embed_model`, `embed_dim`, `tokenizer` |
 | `pages` | `rel`, `hash` (SHA-1) | Change detection |
 | `chunks` | `id`, `rel`, `title`, `heading`, `text`, `model`, `vec` (float32 BLOB), `status`, `superseded_by` | Searchable units; index on `rel` |
 | `fts` | `terms` (FTS5, `unicode61 remove_diacritics 0`) | Pre-tokenized text; `rowid` = `chunks.id` |
@@ -112,7 +114,7 @@ vault_note ────────────────────> raw/rem
 
 ### Locking
 
-A job lock is a directory published by atomic rename, holding an `owner-<uuid>.json` with the PID. A lock whose process has died is reclaimed. `promote`, `compile`, `nightly`, and `weekly` lock; `index`, `sync`, and `lint` do not.
+A job lock is a directory published by atomic rename, holding an `owner-<uuid>.json` with the PID. A lock whose process has died or whose directory is corrupted/empty is reclaimed. `index`, `sync`, `promote`, `compile`, `nightly`, `weekly`, `auto-promote`, and monitor actions lock `.vault-mem/job.lock/`; review queue mutations lock `.vault-mem/review.lock/`.
 
 ### Events
 
@@ -134,7 +136,9 @@ One status module backs two front ends and one HTML dashboard:
 ```
 packages/monitor/dist/plugins/
 ├── claude/        .claude-plugin/plugin.json, .mcp.json, dist/
-└── antigravity/   plugin.json, mcp_config.json, dist/
+├── antigravity/   plugin.json, mcp_config.json, dist/
+├── codex/         mcp.json, dist/
+└── orca/          orca-mcp.json, README.md, dist/
 ```
 
 The manifests start `node --no-warnings <plugin root>/dist/mcp-server.mjs`, using `${CLAUDE_PLUGIN_ROOT}` and `${PLUGIN_ROOT}` respectively.
