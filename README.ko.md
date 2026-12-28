@@ -5,7 +5,7 @@
 [![Release](https://github.com/BlueHeartsWorkShop/vault-mem/actions/workflows/release.yml/badge.svg)](https://github.com/BlueHeartsWorkShop/vault-mem/actions/workflows/release.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
 
-[English](./README.md) · [시작하기](#시작하기) · [CLI 및 MCP](#cli-및-mcp) · [설정](#설정) · [아키텍처](#아키텍처) · [변경 이력](./CHANGELOG.ko.md)
+[English](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/README.md) · [시작하기](#시작하기) · [CLI 및 MCP](#cli-및-mcp) · [설정](#설정) · [아키텍처](#아키텍처) · [변경 이력](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/CHANGELOG.ko.md)
 
 vault-mem을 사용하면 사람과 AI 어시스턴트가 프로젝트 지식을 검색할 수 있습니다. 의사결정, 문제 해결 기록, 운영 절차를 Obsidian 호환 Markdown 볼트에 저장하고 터미널이나 Model Context Protocol(MCP) 클라이언트에서 찾아보세요. SQLite 키워드 검색은 로컬에서 동작하며, 임베딩을 연결하면 하이브리드 검색을 사용할 수 있습니다.
 
@@ -77,11 +77,11 @@ Rust stable을 사용한다면 저장소를 체크아웃한 뒤 `cargo build --r
 - **다국어 검색.** SQLite FTS5와 라틴 문자, 한국어, CJK 문자용 토크나이저로 Markdown을 인덱싱합니다. OpenAI 호환 또는 Ollama 임베딩을 연결하면 키워드 검색과 벡터 검색 결과를 Reciprocal Rank Fusion으로 결합합니다.
 - **지식 처리 파이프라인.** Claude Code와 Antigravity의 세션 데이터 또는 설정에 지정한 Markdown 디렉터리에서 자료를 수집합니다. 설정한 LLM을 사용해 원본 노트를 위키 페이지로 정리합니다. macOS의 launchd, Linux의 systemd 사용자 타이머, Windows의 작업 스케줄러로 작업을 예약할 수 있습니다.
 - **볼트 모니터링.** 로컬 웹 Monitor 또는 호환 MCP App 호스트에서 볼트 상태, 처리 대기 항목, 검색 결과, 최근 이벤트를 확인할 수 있습니다.
-- **데이터 보호.** 생성한 노트의 일반적인 자격 증명 패턴을 마스킹하고 `.vaultmemignore`에 지정한 파일을 인덱싱에서 제외합니다. 웹 Monitor는 루프백에서만 실행됩니다. 자세한 내용은 [보안 정책](./SECURITY.md)을 참고하세요.
+- **데이터 보호.** 생성한 노트의 일반적인 자격 증명 패턴을 마스킹하고 `.vaultmemignore`에 지정한 파일을 인덱싱에서 제외합니다. 웹 Monitor는 루프백에서만 실행됩니다. 자세한 내용은 [보안 정책](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/SECURITY.md)을 참고하세요.
 
 ## 설정
 
-CLI는 `--config`, `VAULT_MEM_CONFIG`, `$XDG_CONFIG_HOME/vault-mem/config.json` 순서로 설정 파일을 찾습니다. 기본 경로는 `~/.config/vault-mem/config.json`입니다. `--vault` 또는 `VAULT_MEM_VAULT`로 사용할 볼트를 지정할 수 있습니다. 네이티브 바이너리도 `VAULT_MEM_CONFIG`, `XDG_CONFIG_HOME`, `VAULT_MEM_VAULT`로 설정 파일과 볼트의 위치를 확인합니다. 자세한 내용은 [설정 레퍼런스](./docs/configuration.ko.md)를 참고하세요.
+CLI는 `--config`, `VAULT_MEM_CONFIG`, `$XDG_CONFIG_HOME/vault-mem/config.json` 순서로 설정 파일을 찾습니다. 기본 경로는 `~/.config/vault-mem/config.json`입니다. `--vault` 또는 `VAULT_MEM_VAULT`로 사용할 볼트를 지정할 수 있습니다. 네이티브 바이너리도 `VAULT_MEM_CONFIG`, `XDG_CONFIG_HOME`, `VAULT_MEM_VAULT`로 설정 파일과 볼트의 위치를 확인합니다. 자세한 내용은 [설정 레퍼런스](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/docs/configuration.ko.md)를 참고하세요.
 
 ## 아키텍처
 
@@ -89,20 +89,20 @@ CLI는 `--config`, `VAULT_MEM_CONFIG`, `$XDG_CONFIG_HOME/vault-mem/config.json` 
 
 | 패키지 | 소스 | 역할 |
 | --- | --- | --- |
-| [`@blueheartsworkshop/vault-mem`](https://www.npmjs.com/package/@blueheartsworkshop/vault-mem) | [`packages/cli`](./packages/cli) | CLI, stdio MCP 서버, 에이전트 설정 |
-| [`@blueheartsworkshop/vault-mem-core`](https://www.npmjs.com/package/@blueheartsworkshop/vault-mem-core) | [`packages/core`](./packages/core) | 검색, 수집, 파이프라인을 위한 TypeScript SDK |
-| [`@blueheartsworkshop/vault-mem-monitor`](https://www.npmjs.com/package/@blueheartsworkshop/vault-mem-monitor) | [`packages/monitor`](./packages/monitor) | MCP App 및 로컬 웹 대시보드 |
-| `vault-mem-cli` | [`crates/vault-mem-cli`](./crates/vault-mem-cli) | Rust 네이티브 검색 CLI 및 stdio MCP 서버(`vault-mem-mcp`) |
+| [`@blueheartsworkshop/vault-mem`](https://www.npmjs.com/package/@blueheartsworkshop/vault-mem) | [`packages/cli`](https://github.com/BlueHeartsWorkShop/vault-mem/tree/main/packages/cli) | CLI, stdio MCP 서버, 에이전트 설정 |
+| [`@blueheartsworkshop/vault-mem-core`](https://www.npmjs.com/package/@blueheartsworkshop/vault-mem-core) | [`packages/core`](https://github.com/BlueHeartsWorkShop/vault-mem/tree/main/packages/core) | 검색, 수집, 파이프라인을 위한 TypeScript SDK |
+| [`@blueheartsworkshop/vault-mem-monitor`](https://www.npmjs.com/package/@blueheartsworkshop/vault-mem-monitor) | [`packages/monitor`](https://github.com/BlueHeartsWorkShop/vault-mem/tree/main/packages/monitor) | MCP App 및 로컬 웹 대시보드 |
+| `vault-mem-cli` | [`crates/vault-mem-cli`](https://github.com/BlueHeartsWorkShop/vault-mem/tree/main/crates/vault-mem-cli) | Rust 네이티브 검색 CLI 및 stdio MCP 서버(`vault-mem-mcp`) |
 
 ## 문서
 
-- [시작하기](./docs/getting-started.ko.md)
-- [CLI 및 MCP](./docs/cli-and-mcp.ko.md)
-- [설정](./docs/configuration.ko.md)
-- [아키텍처](./docs/architecture.ko.md)
-- [릴리스](./docs/releasing.ko.md)
+- [시작하기](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/docs/getting-started.ko.md)
+- [CLI 및 MCP](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/docs/cli-and-mcp.ko.md)
+- [설정](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/docs/configuration.ko.md)
+- [아키텍처](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/docs/architecture.ko.md)
+- [릴리스](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/docs/releasing.ko.md)
 
-릴리스 내역, 개발 지침, 취약점 제보 방법은 [변경 이력](./CHANGELOG.ko.md), [기여 안내](./CONTRIBUTING.md), [보안 정책](./SECURITY.md)을 참고하세요.
+릴리스 내역, 개발 지침, 취약점 제보 방법은 [변경 이력](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/CHANGELOG.ko.md), [기여 안내](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/CONTRIBUTING.md), [보안 정책](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/SECURITY.md)을 참고하세요.
 
 ## 개발
 
@@ -120,6 +120,13 @@ cargo test --manifest-path crates/vault-mem-cli/Cargo.toml
 cargo build --release --manifest-path crates/vault-mem-cli/Cargo.toml
 ```
 
+
+## 엔지니어링 노트
+
+설계 배경과 핵심 아키텍처 트레이드오프는 기술 블로그에서 자세히 다룹니다:
+
+- [AI가 어제 한 결정을 기억하게 만드는 로컬 메모장](https://blueheartsworkshop.github.io/notes/vault-mem-local-first.html)
+
 ## 라이선스
 
-[MIT](./LICENSE)
+[MIT](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/LICENSE)

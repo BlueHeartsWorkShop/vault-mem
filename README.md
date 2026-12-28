@@ -5,7 +5,7 @@
 [![Release](https://github.com/BlueHeartsWorkShop/vault-mem/actions/workflows/release.yml/badge.svg)](https://github.com/BlueHeartsWorkShop/vault-mem/actions/workflows/release.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
 
-[한국어](./README.ko.md) · [Getting Started](#getting-started) · [CLI & MCP](#cli--mcp) · [Configuration](#configuration) · [Architecture](#architecture) · [Changelog](./CHANGELOG.md)
+[한국어](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/README.ko.md) · [Getting Started](#getting-started) · [CLI & MCP](#cli--mcp) · [Configuration](#configuration) · [Architecture](#architecture) · [Changelog](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/CHANGELOG.md)
 
 vault-mem makes project knowledge searchable by people and AI assistants. Keep decisions, fixes, and runbooks in an Obsidian-compatible Markdown vault, then retrieve them from the terminal or a Model Context Protocol (MCP) client. SQLite keyword search runs locally, and you can add embeddings for hybrid search.
 
@@ -77,11 +77,11 @@ The native companion searches the same `.vault-mem/search.db` that `vault-mem in
 - **Multilingual search.** Index Markdown with SQLite FTS5 and tokenization for Latin text, Korean, and CJK scripts. Optional OpenAI-compatible or Ollama embeddings add vector search with reciprocal rank fusion.
 - **Knowledge pipeline.** Collect Claude Code and Antigravity session data or configured Markdown directories. Use a configured LLM to turn source notes into wiki pages. Schedule jobs with launchd on macOS, systemd user timers on Linux, or Task Scheduler on Windows.
 - **Vault visibility.** Inspect vault health, processing backlog, search results, and recent events in the local web Monitor or a compatible MCP App host.
-- **Data safeguards.** Redact common credential patterns in generated notes, exclude files from indexing with `.vaultmemignore`, and keep the web Monitor on loopback. See the [security policy](./SECURITY.md).
+- **Data safeguards.** Redact common credential patterns in generated notes, exclude files from indexing with `.vaultmemignore`, and keep the web Monitor on loopback. See the [security policy](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/SECURITY.md).
 
 ## Configuration
 
-The CLI resolves the configuration file from `--config`, `VAULT_MEM_CONFIG`, or `$XDG_CONFIG_HOME/vault-mem/config.json`, in that order. The default is `~/.config/vault-mem/config.json`. Use `--vault` or `VAULT_MEM_VAULT` to select a vault. The native companion also uses `VAULT_MEM_CONFIG`, `XDG_CONFIG_HOME`, and `VAULT_MEM_VAULT` to find the configuration and vault. See the [configuration reference](./docs/configuration.md).
+The CLI resolves the configuration file from `--config`, `VAULT_MEM_CONFIG`, or `$XDG_CONFIG_HOME/vault-mem/config.json`, in that order. The default is `~/.config/vault-mem/config.json`. Use `--vault` or `VAULT_MEM_VAULT` to select a vault. The native companion also uses `VAULT_MEM_CONFIG`, `XDG_CONFIG_HOME`, and `VAULT_MEM_VAULT` to find the configuration and vault. See the [configuration reference](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/docs/configuration.md).
 
 ## Architecture
 
@@ -89,20 +89,20 @@ Markdown is the source of truth. The TypeScript core builds the SQLite search in
 
 | Package | Source | Role |
 | --- | --- | --- |
-| [`@blueheartsworkshop/vault-mem`](https://www.npmjs.com/package/@blueheartsworkshop/vault-mem) | [`packages/cli`](./packages/cli) | CLI, stdio MCP server, and agent setup |
-| [`@blueheartsworkshop/vault-mem-core`](https://www.npmjs.com/package/@blueheartsworkshop/vault-mem-core) | [`packages/core`](./packages/core) | TypeScript SDK for search, ingestion, and pipelines |
-| [`@blueheartsworkshop/vault-mem-monitor`](https://www.npmjs.com/package/@blueheartsworkshop/vault-mem-monitor) | [`packages/monitor`](./packages/monitor) | MCP App and local web dashboard |
-| `vault-mem-cli` | [`crates/vault-mem-cli`](./crates/vault-mem-cli) | Native Rust search CLI and stdio MCP server (`vault-mem-mcp`) |
+| [`@blueheartsworkshop/vault-mem`](https://www.npmjs.com/package/@blueheartsworkshop/vault-mem) | [`packages/cli`](https://github.com/BlueHeartsWorkShop/vault-mem/tree/main/packages/cli) | CLI, stdio MCP server, and agent setup |
+| [`@blueheartsworkshop/vault-mem-core`](https://www.npmjs.com/package/@blueheartsworkshop/vault-mem-core) | [`packages/core`](https://github.com/BlueHeartsWorkShop/vault-mem/tree/main/packages/core) | TypeScript SDK for search, ingestion, and pipelines |
+| [`@blueheartsworkshop/vault-mem-monitor`](https://www.npmjs.com/package/@blueheartsworkshop/vault-mem-monitor) | [`packages/monitor`](https://github.com/BlueHeartsWorkShop/vault-mem/tree/main/packages/monitor) | MCP App and local web dashboard |
+| `vault-mem-cli` | [`crates/vault-mem-cli`](https://github.com/BlueHeartsWorkShop/vault-mem/tree/main/crates/vault-mem-cli) | Native Rust search CLI and stdio MCP server (`vault-mem-mcp`) |
 
 ## Documentation
 
-- [Getting Started](./docs/getting-started.md)
-- [CLI & MCP](./docs/cli-and-mcp.md)
-- [Configuration](./docs/configuration.md)
-- [Architecture](./docs/architecture.md)
-- [Releasing](./docs/releasing.md)
+- [Getting Started](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/docs/getting-started.md)
+- [CLI & MCP](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/docs/cli-and-mcp.md)
+- [Configuration](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/docs/configuration.md)
+- [Architecture](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/docs/architecture.md)
+- [Releasing](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/docs/releasing.md)
 
-See the [Changelog](./CHANGELOG.md), [Contributing guide](./CONTRIBUTING.md), and [Security policy](./SECURITY.md) for release history, development guidelines, and vulnerability reporting.
+See the [Changelog](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/CHANGELOG.md), [Contributing guide](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/CONTRIBUTING.md), and [Security policy](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/SECURITY.md) for release history, development guidelines, and vulnerability reporting.
 
 ## Development
 
@@ -120,6 +120,13 @@ cargo test --manifest-path crates/vault-mem-cli/Cargo.toml
 cargo build --release --manifest-path crates/vault-mem-cli/Cargo.toml
 ```
 
+
+## Engineering Note
+
+Read the full architecture deep dive and design trade-offs on the engineering blog:
+
+- [Local-First LLM Wiki & Hybrid FTS5/Vector Memory with Superseded Ranking](https://blueheartsworkshop.github.io/notes/vault-mem-local-first.html)
+
 ## License
 
-[MIT](./LICENSE)
+[MIT](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/LICENSE)
