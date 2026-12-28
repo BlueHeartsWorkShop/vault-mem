@@ -226,7 +226,7 @@ describe("redteam - pipeline file preservation", () => {
       },
     } as unknown as LlmProvider;
 
-    const result = await compile(cfg, { llm });
+    const result = await compile({ ...cfg, pipeline: { ...cfg.pipeline, supersedeMode: "auto" } }, { llm });
     expect(seenPrompt).toContain("<existing_decisions>");
     expect(seenPrompt).toContain("wiki/decisions/use-memcached.md");
     expect(result.superseded).toEqual(["wiki/decisions/use-memcached.md"]);

@@ -199,6 +199,7 @@ const VAULT_DIRS = [
 const GITIGNORE = [
   ".vault-mem/search.db*",
   ".vault-mem/job.lock",
+  ".vault-mem/review.lock",
   ".obsidian/workspace*.json",
   "",
 ].join("\n");

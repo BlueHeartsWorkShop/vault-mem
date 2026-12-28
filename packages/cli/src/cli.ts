@@ -2,13 +2,16 @@ import fs from "node:fs";
 import path from "node:path";
 import {
   acquireJobLock,
+  approveReview,
   assertInsideVault,
   compile,
   createEmbedProvider,
+  dismissReview,
   expandTilde,
   getScheduler,
   initVault,
   lint,
+  listPendingReviews,
   loadConfig,
   promote,
   runNightly,
@@ -32,12 +35,12 @@ import {
   runUninstall,
 } from "./install.js";
 import { startVaultMcpServer } from "./mcp-server.js";
-import { setupAgent, type SetupTarget } from "./setup.js";
+import { setupAgent, SETUP_TARGETS, type SetupTarget } from "./setup.js";
 
 // Flags that never take a value, so `install --dry-run <dir>` keeps <dir> positional.
 const BOOLEAN_FLAGS = new Set([
   "dry-run", "json", "no-schedule", "no-global", "no-sync", "no-git",
-  "keep-config", "remove-vault", "remove-global", "pull-ollama", "exclude-superseded",
+  "keep-config", "remove-vault", "remove-global", "pull-ollama", "exclude-superseded", "all",
 ]);
 
 function parseFlags(argv: string[]): { positional: string[]; flags: Record<string, string | boolean> } {
@@ -66,7 +69,7 @@ function printHelp(): void {
 
 Get started (one line):
   vault-mem install [<dir> | --vault <dir>] [--locale en|ko]
-                    [--agent auto|all|claude|antigravity|cursor|none]
+                    [--agent auto|all|claude|antigravity|cursor|codex|orca|none]
                     [--no-schedule] [--no-global] [--no-sync] [--no-git] [--dry-run] [--json]
                     [--pull-ollama] [--ollama-model <name>] [--ollama-embed <name>]
 
@@ -80,6 +83,7 @@ Usage:
   vault-mem sync
   vault-mem promote [--dry-run]
   vault-mem compile [--dry-run]
+  vault-mem review [list | approve <id|--all> | dismiss <id>] [--json]
   vault-mem lint [--report]
   vault-mem nightly
   vault-mem weekly
@@ -88,7 +92,7 @@ Usage:
   vault-mem supersede <wiki/path.md> [--by <target>]
   vault-mem mcp
   vault-mem context
-  vault-mem setup <claude|antigravity|cursor> [--dry-run]
+  vault-mem setup <claude|antigravity|cursor|codex|orca> [--dry-run]
   vault-mem schedule <install|remove|status>
   vault-mem monitor [--port 4173]
 `);
@@ -106,8 +110,8 @@ async function main(): Promise<void> {
 
   if (cmd === "setup") {
     const target = typeof flags.setup === "string" ? flags.setup : positional[1] as SetupTarget | undefined;
-    if (!target || !["claude", "antigravity", "cursor"].includes(target)) {
-      console.error("Usage: vault-mem setup <claude|antigravity|cursor> [--dry-run]");
+    if (!target || !SETUP_TARGETS.includes(target as SetupTarget)) {
+      console.error(`Usage: vault-mem setup <${SETUP_TARGETS.join("|")}> [--dry-run]`);
       process.exit(1);
     }
     const res = setupAgent(target as SetupTarget, { dryRun: flags["dry-run"] === true });
@@ -263,7 +267,85 @@ async function main(): Promise<void> {
     }
     try {
       const res = await compile(resolvedCfg);
-      console.log(`compile: ${res.compiled.length} sources -> ${res.pagesWritten.length} pages`);
+      const reviews = res.reviewsQueued > 0 ? `, ${res.reviewsQueued} reviews queued (vault-mem review)` : "";
+      console.log(`compile: ${res.compiled.length} sources -> ${res.pagesWritten.length} pages${reviews}`);
+    } finally {
+      lock.release();
+    }
+    break;
+  }
+
+  case "review": {
+    const action = positional[1] ?? "list";
+    const id = positional[2];
+    const all = flags.all === true;
+    const valid = positional.length <= 3 && (
+      (action === "list" && !id && !all) ||
+      (action === "approve" && Boolean(id) !== all) ||
+      (action === "dismiss" && id && !all)
+    );
+    if (!valid) {
+      console.error("Usage: vault-mem review [list | approve <id|--all> | dismiss <id>] [--json]");
+      process.exitCode = 1;
+      break;
+    }
+
+    if (action === "list") {
+      const pending = listPendingReviews(resolvedCfg);
+      if (flags.json) {
+        console.log(JSON.stringify(pending, null, 2));
+      } else {
+        console.log(`${pending.length} pending supersede review(s)`);
+        for (const review of pending) {
+          console.log(`\n${review.id} ${review.oldRel} -> ${review.newRel} (${Math.round(review.confidence * 100)}%)`);
+          console.log(review.reasons.map(({ kind, detail }) => `${kind}: ${detail}`).join(", "));
+          for (const page of [
+            { title: review.oldTitle, summary: review.oldSummary, excerpt: review.oldExcerpt },
+            { title: review.newTitle, summary: review.newSummary, excerpt: review.newExcerpt },
+          ]) {
+            console.log([page.title, page.summary, page.excerpt].filter(Boolean).join("\n"));
+          }
+          process.stdout.write(review.diff);
+        }
+      }
+      break;
+    }
+
+    const lock = acquireJobLock(vaultPath, "review");
+    if (!lock) {
+      console.error("Another vault-mem job is already running.");
+      process.exitCode = 1;
+      break;
+    }
+    try {
+      if (action === "dismiss") {
+        const dismissed = dismissReview(resolvedCfg, id);
+        console.log(flags.json ? JSON.stringify(dismissed, null, 2) : (dismissed.ok ? `Dismissed ${id}` : (dismissed.error ?? `Failed to dismiss ${id}`)));
+        if (!dismissed.ok) process.exitCode = 1;
+      } else if (!all) {
+        const approved = await approveReview(resolvedCfg, id);
+        console.log(flags.json ? JSON.stringify(approved, null, 2) : (approved.ok ? `Approved ${id}` : (approved.error ?? `Failed to approve ${id}`)));
+        if (!approved.ok) process.exitCode = 1;
+      } else {
+        const approved: string[] = [];
+        const failed: Array<{ id: string; error: string }> = [];
+        for (const review of listPendingReviews(resolvedCfg)) {
+          try {
+            const result = await approveReview(resolvedCfg, review.id);
+            if (result.ok) approved.push(review.id);
+            else failed.push({ id: review.id, error: result.error ?? "Review approval failed." });
+          } catch (err) {
+            failed.push({ id: review.id, error: err instanceof Error ? err.message : String(err) });
+          }
+        }
+        if (flags.json) {
+          console.log(JSON.stringify({ approved, failed }, null, 2));
+        } else {
+          console.log(`Approved ${approved.length} review(s)`);
+          for (const failure of failed) console.error(`${failure.id}: ${failure.error}`);
+        }
+        if (failed.length > 0) process.exitCode = 1;
+      }
     } finally {
       lock.release();
     }
@@ -345,8 +427,8 @@ async function main(): Promise<void> {
 
   case "setup": {
     const target = positional[1] as SetupTarget | undefined;
-    if (!target || !["claude", "antigravity", "cursor"].includes(target)) {
-      console.error("Usage: vault-mem setup <claude|antigravity|cursor> [--dry-run]");
+    if (!target || !SETUP_TARGETS.includes(target)) {
+      console.error(`Usage: vault-mem setup <${SETUP_TARGETS.join("|")}> [--dry-run]`);
       process.exit(1);
     }
     const res = setupAgent(target as SetupTarget, { dryRun: flags["dry-run"] === true });

@@ -8,6 +8,7 @@ import {
   getDbStats,
   getScheduler,
   listUncompiledSources,
+  listPendingReviews,
   loadConfig,
   loadIgnorePatterns,
   parseFrontmatter,
@@ -63,6 +64,9 @@ export interface VaultMonitorStatus {
   searchDb: DbStats;
   git: VaultMonitorGitStatus;
   events: PipelineEvent[];
+  recentEvents: PipelineEvent[];
+  pendingReviews: number;
+  supersededPages: number;
 }
 
 export const ALLOWED_MONITOR_ACTIONS = new Set([
@@ -140,7 +144,9 @@ function readVaultStats(cfg: VaultMemConfig, vaultPath: string): VaultMonitorSta
     try {
       const raw = fs.readFileSync(path.join(vaultPath, rel), "utf8");
       const { data } = parseFrontmatter(raw);
-      if ((data.status || "").toLowerCase() === "superseded") superseded += 1;
+      if (["superseded", "deprecated"].includes((data.status || "").trim().toLowerCase())) {
+        superseded += 1;
+      }
     } catch {}
   }
 
@@ -217,6 +223,9 @@ export async function getVaultStatus(
     searchDb,
     git,
     events,
+    recentEvents: events,
+    pendingReviews: listPendingReviews(cfg).length,
+    supersededPages: vault.superseded,
   };
 }
 
@@ -282,7 +291,8 @@ export async function searchMonitorVault(
   query: string,
   k = 5,
   overrides?: Partial<VaultMemConfig> & { configPath?: string },
-): Promise<{ ok: boolean; query: string; response?: SearchResponse; error?: string }> {
+  includeSuperseded = true,
+): Promise<{ ok: boolean; query: string; response?: SearchResponse; error?: string } & Partial<SearchResponse>> {
   const q = String(query || "").trim();
   if (!q) return { ok: false, query: "", error: "Query is required." };
   const rawCfg = loadConfig(overrides);
@@ -292,7 +302,8 @@ export async function searchMonitorVault(
 
   try {
     const response = await search(vaultPath, q, {
-      k: Math.max(1, Math.min(10, Math.round(k))),
+      k: Math.max(1, Math.min(15, Math.round(k))),
+      includeSuperseded,
       tokenizer: cfg.tokenizer,
       minSimilarity: cfg.embed.minSimilarity,
       embed: embedProvider
@@ -303,7 +314,7 @@ export async function searchMonitorVault(
           }
         : undefined,
     });
-    return { ok: true, query: q, response };
+    return { ok: true, query: q, response, ...response };
   } catch (err) {
     return {
       ok: false,

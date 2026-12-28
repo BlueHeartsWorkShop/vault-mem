@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import type { VaultMemConfig } from "../config.js";
-import { getMessages } from "../i18n/index.js";
 import { createLlmProvider, type LlmProvider } from "../providers/index.js";
 import { loadIgnorePatterns, redact } from "../redact.js";
 import {
@@ -15,6 +14,10 @@ import {
 } from "../vault.js";
 import { recordEvent } from "./events.js";
 import { readPipelineState, writePipelineState } from "./promote.js";
+import { enqueueSupersedeReviews } from "./review.js";
+import { rebuildIndex } from "./wiki-index.js";
+
+export { rebuildIndex } from "./wiki-index.js";
 
 const VALID_CATEGORIES = new Set([
   "projects",
@@ -23,41 +26,6 @@ const VALID_CATEGORIES = new Set([
   "howto",
   "queries",
 ]);
-
-export function rebuildIndex(cfg: VaultMemConfig): string {
-  const msg = getMessages(cfg.locale);
-  const ignore = loadIgnorePatterns(cfg.vault);
-  const wikiFiles = walkMarkdown(path.join(cfg.vault, "wiki"), cfg.vault, ignore);
-  const groups = new Map<string, string[]>();
-
-  for (const rel of wikiFiles) {
-    const abs = assertInsideVault(cfg.vault, path.join(cfg.vault, rel));
-    const raw = fs.readFileSync(abs, "utf8");
-    const { data } = parseFrontmatter(raw);
-    const stem = path.basename(rel, ".md");
-    const title = data.title || stem;
-    const summary = data.summary ? ` — ${data.summary}` : "";
-    const status = (data.status || "active").toLowerCase();
-    const badge =
-      status === "superseded"
-        ? ` [${cfg.locale === "ko" ? "대체됨" : "superseded"}${
-            data.superseded_by ? ` -> ${data.superseded_by}` : ""
-          }]`
-        : "";
-    const category = rel.split("/")[1] || "other";
-    const list = groups.get(category) ?? [];
-    list.push(`- [[${stem}|${title}]]${badge} (\`${rel}\`)${summary}`);
-    groups.set(category, list);
-  }
-
-  const lines: string[] = [msg.vault.indexTitle, "", msg.vault.indexIntro, ""];
-  for (const [cat, items] of [...groups.entries()].sort()) {
-    lines.push(`## ${cat}`, "", ...items, "");
-  }
-  const content = `${lines.join("\n").trim()}\n`;
-  fs.writeFileSync(assertInsideVault(cfg.vault, path.join(cfg.vault, "index.md")), content, "utf8");
-  return content;
-}
 
 export interface CompileOptions {
   llm?: LlmProvider;
@@ -69,6 +37,7 @@ export interface CompileResult {
   pagesWritten: string[];
   superseded: string[];
   skipped: number;
+  reviewsQueued: number;
 }
 
 function listActiveDecisions(cfg: VaultMemConfig, limit = 40): string[] {
@@ -116,17 +85,18 @@ export async function compile(
   const compiledMap = { ...(state.compiledSources ?? {}) };
   const pending = listUncompiledSources(cfg);
   if (pending.length === 0) {
-    return { compiled: [], pagesWritten: [], superseded: [], skipped: 0 };
+    return { compiled: [], pagesWritten: [], superseded: [], skipped: 0, reviewsQueued: 0 };
   }
   // Dry run: report candidate sources only. No LLM call (nothing leaves the machine), no writes.
   if (options.dryRun) {
-    return { compiled: pending, pagesWritten: [], superseded: [], skipped: 0 };
+    return { compiled: pending, pagesWritten: [], superseded: [], skipped: 0, reviewsQueued: 0 };
   }
 
   const llm = options.llm ?? createLlmProvider(cfg);
   const compiled: string[] = [];
   const pagesWritten: string[] = [];
   const supersededPages: string[] = [];
+  let reviewsQueued = 0;
 
   for (const rel of pending) {
     const abs = assertInsideVault(cfg.vault, path.join(cfg.vault, rel));
@@ -234,6 +204,11 @@ export async function compile(
       }
       pagesWritten.push(targetRel);
 
+      if (cfg.pipeline.supersedeMode !== "auto") {
+        reviewsQueued += enqueueSupersedeReviews(cfg, targetRel, p.supersedes ?? []).length;
+        continue;
+      }
+
       for (const oldRef of p.supersedes ?? []) {
         if (typeof oldRef !== "string") continue;
         const oldRel = safeWikiPath(oldRef.trim());
@@ -277,10 +252,10 @@ export async function compile(
     message: `compile completed (${compiled.length} sources -> ${pagesWritten.length} pages${
       supersededPages.length > 0 ? `, ${supersededPages.length} superseded` : ""
     })`,
-    data: { sources: compiled.length, pages: pagesWritten.length, superseded: supersededPages.length },
+    data: { sources: compiled.length, pages: pagesWritten.length, superseded: supersededPages.length, reviewsQueued },
   });
   state.compiledSources = compiledMap;
   writePipelineState(cfg.vault, state);
 
-  return { compiled, pagesWritten, superseded: supersededPages, skipped: 0 };
+  return { compiled, pagesWritten, superseded: supersededPages, skipped: 0, reviewsQueued };
 }

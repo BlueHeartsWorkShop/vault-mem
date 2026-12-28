@@ -3,7 +3,14 @@ import http from "node:http";
 import crypto from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import type { VaultMemConfig } from "@blueheartsworkshop/vault-mem-core";
+import {
+  listPendingReviews,
+  listVaultPages,
+  readVaultPage,
+  restorePage,
+  type VaultMemConfig,
+} from "@blueheartsworkshop/vault-mem-core";
+import { decideReview, knowledgeError, loadMonitorConfig, requiredString, supersedeMonitorPage } from "./knowledge.js";
 import {
   getVaultStatus,
   runMonitorAction,
@@ -73,7 +80,9 @@ async function readJsonBody(req: http.IncomingMessage): Promise<Record<string, u
   const text = Buffer.concat(chunks).toString("utf8").trim();
   if (!text) return {};
   try {
-    return JSON.parse(text) as Record<string, unknown>;
+    const data: unknown = JSON.parse(text);
+    if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error();
+    return data as Record<string, unknown>;
   } catch {
     throw new Error("Invalid JSON body");
   }
@@ -205,10 +214,14 @@ export function createMonitorWebServer(options: WebServerOptions = {}): http.Ser
         const body = await readJsonBody(req);
         const query = String(body.query ?? "");
         const k = Number(body.k ?? 5);
+        if (body.includeSuperseded !== undefined && typeof body.includeSuperseded !== "boolean") {
+          throw new Error("includeSuperseded must be a boolean.");
+        }
         const result = await searchMonitorVault(
           query,
           Number.isFinite(k) ? k : 5,
           options.configOverrides,
+          body.includeSuperseded,
         );
         sendJson(res, result.ok ? 200 : 400, result);
       } catch (err) {
@@ -218,6 +231,46 @@ export function createMonitorWebServer(options: WebServerOptions = {}): http.Ser
           error: err instanceof Error ? err.message : String(err),
         });
       }
+      return;
+    }
+
+    const route = `${req.method} ${url.pathname}`;
+    try {
+      switch (route) {
+        case "GET /api/reviews":
+          sendJson(res, 200, { reviews: listPendingReviews(loadMonitorConfig(options.configOverrides)) });
+          return;
+        case "POST /api/reviews/approve":
+        case "POST /api/reviews/dismiss": {
+          const { id } = await readJsonBody(req);
+          const action = route.endsWith("/approve") ? "approve" : "dismiss";
+          const result = await decideReview(loadMonitorConfig(options.configOverrides), action, requiredString(id, "id"));
+          sendJson(res, 200, result);
+          return;
+        }
+        case "GET /api/pages":
+          sendJson(res, 200, { pages: listVaultPages(loadMonitorConfig(options.configOverrides)) });
+          return;
+        case "GET /api/page": {
+          const rel = requiredString(url.searchParams.get("rel"), "rel");
+          sendJson(res, 200, { page: readVaultPage(loadMonitorConfig(options.configOverrides), rel) });
+          return;
+        }
+        case "POST /api/pages/supersede":
+        case "POST /api/pages/restore": {
+          const body = await readJsonBody(req);
+          const rel = requiredString(body.rel, "rel");
+          const cfg = loadMonitorConfig(options.configOverrides);
+          const result = route.endsWith("/restore")
+            ? { ok: true, page: await restorePage(cfg, rel) }
+            : await supersedeMonitorPage(cfg, rel, body.by === undefined ? undefined : requiredString(body.by, "by"));
+          sendJson(res, 200, result);
+          return;
+        }
+      }
+    } catch (err) {
+      const error = knowledgeError(err);
+      sendJson(res, err instanceof PayloadTooLargeError ? 413 : error.status, { ok: false, error: error.message });
       return;
     }
 

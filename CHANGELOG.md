@@ -1,10 +1,23 @@
 # Changelog
 
-[한국어](./CHANGELOG.ko.md)
+[한국어](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/CHANGELOG.ko.md)
 
 This file records notable changes to vault-mem. It follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [0.2.3] - 2026-12-28
+
+### Added
+
+- Added `pipeline.supersedeMode` (`"review"` default / `"auto"`), supersede review queue (`vault-mem review list|approve|dismiss`), `wiki-index.ts`, and `codex` / `orca` setup targets with backup-safe TOML editing.
+- Expanded monitor dashboard UI and MCP/HTTP endpoints for reviewing pending supersedes, browsing wiki pages, and restoring/superseding pages.
+
+### Fixed
+
+- Validated `requireWikiPath` and `assertInsideVault` before `fs.existsSync` in `listPendingReviews`, and acquired the `review` lock with a fresh queue re-read before pruning stale entries.
+- Checked `ok` return values in `vault-mem review approve|dismiss|--all` and set `process.exitCode = 1` on failure.
+- Converted language-switch link in `CHANGELOG.md` to an absolute GitHub URL.
 
 ## [0.2.2] - 2026-12-27
 

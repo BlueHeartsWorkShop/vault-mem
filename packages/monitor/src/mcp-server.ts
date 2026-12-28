@@ -4,6 +4,8 @@ import { fileURLToPath } from "node:url";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
+import { listPendingReviews, listVaultPages, readVaultPage, restorePage } from "@blueheartsworkshop/vault-mem-core";
+import { decideReview, knowledgeError, loadMonitorConfig, supersedeMonitorPage } from "./knowledge.js";
 import {
   formatMarkdownSummary,
   getVaultStatus,
@@ -54,7 +56,21 @@ function readDashboardHtml(): string {
   return fs.readFileSync(target, "utf8");
 }
 
+async function knowledgeResult(run: () => Record<string, unknown> | Promise<Record<string, unknown>>) {
+  try {
+    return { content: [{ type: "text" as const, text: "ok" }], structuredContent: await run() };
+  } catch (err) {
+    const { message } = knowledgeError(err);
+    return {
+      isError: true,
+      content: [{ type: "text" as const, text: message }],
+      structuredContent: { ok: false, error: message },
+    };
+  }
+}
+
 export function createMonitorMcpServer(): McpServer {
+  const appOnly = { ui: { visibility: ["app"] } };
   const server = new McpServer({
     name: "vault-mem-monitor",
     version: "0.2.2",
@@ -176,12 +192,13 @@ export function createMonitorMcpServer(): McpServer {
       description: "App-only hybrid search tester.",
       inputSchema: {
         query: z.string().min(1).max(300),
-        k: z.number().int().min(1).max(10).optional(),
+        k: z.number().int().min(1).max(15).optional(),
+        includeSuperseded: z.boolean().optional(),
       },
       _meta: { ui: { visibility: ["app"] } },
     },
-    async ({ query, k = 5 }) => {
-      const res = await searchMonitorVault(query, k);
+    async ({ query, k = 5, includeSuperseded }) => {
+      const res = await searchMonitorVault(query, k, undefined, includeSuperseded);
       return {
         isError: !res.ok,
         content: [
@@ -196,6 +213,40 @@ export function createMonitorMcpServer(): McpServer {
       };
     },
   );
+
+  server.registerTool("vault_reviews", {
+    title: "List Pending Reviews", inputSchema: {}, _meta: appOnly,
+  }, () => knowledgeResult(() => ({ reviews: listPendingReviews(loadMonitorConfig()) })));
+
+  server.registerTool("vault_review_decide", {
+    title: "Decide a Review",
+    inputSchema: { action: z.enum(["approve", "dismiss"]), id: z.string().trim().min(1) },
+    _meta: appOnly,
+  }, ({ action, id }) => knowledgeResult(() => decideReview(loadMonitorConfig(), action, id)));
+
+  server.registerTool("vault_pages", {
+    title: "Browse Vault Pages",
+    inputSchema: { rel: z.string().trim().min(1).optional() },
+    _meta: appOnly,
+  }, ({ rel }) => knowledgeResult(() => {
+    const cfg = loadMonitorConfig();
+    return rel === undefined ? { pages: listVaultPages(cfg) } : { page: readVaultPage(cfg, rel) };
+  }));
+
+  server.registerTool("vault_page_status", {
+    title: "Change Page Status",
+    inputSchema: {
+      action: z.enum(["supersede", "restore"]),
+      rel: z.string().trim().min(1),
+      by: z.string().trim().min(1).optional(),
+    },
+    _meta: appOnly,
+  }, ({ action, rel, by }) => knowledgeResult(async () => {
+    const cfg = loadMonitorConfig();
+    return action === "restore"
+      ? { ok: true, page: await restorePage(cfg, rel) }
+      : await supersedeMonitorPage(cfg, rel, by);
+  }));
 
   return server;
 }

@@ -30,6 +30,7 @@ const IngestorsSchema = z.object({
 });
 
 const PipelineSchema = z.object({
+  supersedeMode: z.enum(["review", "auto"]).default("review"),
   maxTurnsPerBatch: z.number().int().positive().default(200),
   maxPagesPerSource: z.number().int().positive().default(4),
   nightHour: z.number().int().min(0).max(23).default(3),

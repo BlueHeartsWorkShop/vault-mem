@@ -13,7 +13,7 @@ import {
   runInstall,
   runUninstall,
 } from "../src/install.js";
-import { removeAgent } from "../src/setup.js";
+import { removeAgent, resolveAgentConfigPath, setupAgent } from "../src/setup.js";
 
 // launchd.ts is imported from source so this mock keeps the test away from real launchctl.
 vi.mock("node:child_process", async (importOriginal) => ({
@@ -67,6 +67,9 @@ describe("detection helpers", () => {
     fs.mkdirSync(path.join(home, ".gemini"));
     fs.mkdirSync(path.join(home, ".cursor"));
     expect(detectInstalledAgents(home)).toEqual(["claude", "antigravity", "cursor"]);
+    fs.mkdirSync(path.join(home, ".codex"));
+    fs.mkdirSync(path.join(home, ".orca"));
+    expect(detectInstalledAgents(home)).toEqual(["claude", "antigravity", "cursor", "codex", "orca"]);
   });
 
   it("isRunningFromNpx matches npx cache paths only", () => {
@@ -109,6 +112,67 @@ describe("removeAgent", () => {
     fs.writeFileSync(file, "{ nope");
     expect(() => removeAgent("cursor", { configPath: file })).toThrow(/Failed to parse/);
     expect(fs.readFileSync(file, "utf8")).toBe("{ nope");
+  });
+});
+
+describe("codex TOML", () => {
+  const block = '[mcp_servers.vault-mem]\ncommand = "vault-mem"\nargs = ["mcp"]\n';
+  const original = 'model = "x"\n\n[mcp_servers.other]\ncommand = "o"\nargs = [\n  ["a"],\n]\n';
+  const read = (file: string) => fs.readFileSync(file, "utf8");
+
+  it("appends, is idempotent, and removes without touching other sections", () => {
+    const file = resolveAgentConfigPath("codex", home);
+    expect(file).toBe(path.join(home, ".codex", "config.toml"));
+    fs.mkdirSync(path.dirname(file));
+    fs.writeFileSync(file, original);
+
+    setupAgent("codex", { configPath: file, dryRun: true });
+    expect(read(file)).toBe(original);
+    setupAgent("codex", { configPath: file });
+    expect(read(file)).toBe(`${original}\n${block}`);
+    expect(read(`${file}.bak`)).toBe(original);
+    setupAgent("codex", { configPath: file });
+    expect(read(file)).toBe(`${original}\n${block}`);
+
+    expect(removeAgent("codex", { configPath: file, dryRun: true }).removed).toBe(true);
+    expect(read(file)).toBe(`${original}\n${block}`);
+    expect(removeAgent("codex", { configPath: file }).removed).toBe(true);
+    expect(read(file)).toBe(original);
+    expect(removeAgent("codex", { configPath: file }).removed).toBe(false);
+  });
+
+  it("replaces a stale block in place and removes its subtables", () => {
+    const file = path.join(home, "config.toml");
+    const env = '\n[mcp_servers.vault-mem.env]\nA = "1"\n';
+    const rest = '\n# keep me\n[profiles.p]\nnote = """\n[mcp_servers.vault-mem]\n"""\n';
+    fs.writeFileSync(file, `[mcp_servers."vault-mem"]\ncommand = "old"\n${env}${rest}`);
+
+    setupAgent("codex", { configPath: file });
+    expect(read(file)).toBe(`${block}${env}${rest}`);
+    removeAgent("codex", { configPath: file });
+    expect(read(file)).toBe(rest.slice(1));
+  });
+
+  it("refuses to duplicate an inline definition", () => {
+    const file = path.join(home, "config.toml");
+    const inline = '[mcp_servers]\nvault-mem = { command = "v" }\n';
+    fs.writeFileSync(file, inline);
+    expect(() => setupAgent("codex", { configPath: file })).toThrow(/manually/);
+    expect(read(file)).toBe(inline);
+  });
+});
+
+describe("orca JSON", () => {
+  it("sets up and removes vault-mem next to other servers", () => {
+    const file = resolveAgentConfigPath("orca", home);
+    expect(file).toBe(path.join(home, ".orca", "mcp.json"));
+    fs.mkdirSync(path.dirname(file));
+    fs.writeFileSync(file, JSON.stringify({ mcpServers: { other: {} } }));
+
+    setupAgent("orca", { configPath: file });
+    expect(readJson(file).mcpServers["vault-mem"]).toEqual({ command: "vault-mem", args: ["mcp"] });
+    expect(removeAgent("orca", { configPath: file }).removed).toBe(true);
+    expect(readJson(file)).toEqual({ mcpServers: { other: {} } });
   });
 });
 

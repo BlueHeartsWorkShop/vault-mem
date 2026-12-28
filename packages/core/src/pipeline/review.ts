@@ -1,0 +1,587 @@
+import { createHash, randomUUID } from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import type { VaultMemConfig } from "../config.js";
+import { createEmbedProvider } from "../providers/index.js";
+import { loadIgnorePatterns } from "../redact.js";
+import { buildIndex, cosineSimilarity, fromBlob, normalizeSupersededTarget } from "../search.js";
+import { tokenize } from "../tokenizer.js";
+import { assertInsideVault, formatFrontmatter, parseFrontmatter, safeWikiPath, walkMarkdown } from "../vault.js";
+import { recordEvent } from "./events.js";
+import { acquireJobLock } from "./lock.js";
+import { rebuildIndex } from "./wiki-index.js";
+
+export interface ReviewReason {
+  kind: "llm" | "tags" | "title" | "vector";
+  detail: string;
+  score?: number;
+}
+
+export interface PendingReview {
+  id: string;
+  kind: "supersede";
+  oldRel: string;
+  oldTitle: string;
+  oldSummary: string;
+  oldTags: string[];
+  oldExcerpt: string;
+  newRel: string;
+  newTitle: string;
+  newSummary: string;
+  newTags: string[];
+  newExcerpt: string;
+  reasons: ReviewReason[];
+  confidence: number;
+  diff: string;
+  createdAt: string;
+}
+
+export interface DismissedReview {
+  oldRel: string;
+  newRel: string;
+  dismissedAt: string;
+}
+
+export interface ReviewQueueState {
+  pending: PendingReview[];
+  dismissed: DismissedReview[];
+}
+
+export interface VaultPageSummary {
+  rel: string;
+  category: string;
+  title: string;
+  summary: string;
+  tags: string[];
+  status: string;
+  supersededBy: string;
+  updated: string;
+  replaces: string[];
+}
+
+export interface VaultPageDetail extends VaultPageSummary {
+  body: string;
+  raw: string;
+}
+
+type DiffLine = { prefix: " " | "-" | "+"; line: string };
+
+function diffLines(oldLines: string[], newLines: string[]): DiffLine[] {
+  const edits: DiffLine[] = [];
+  let start = 0;
+  while (start < oldLines.length && oldLines[start] === newLines[start]) {
+    edits.push({ prefix: " ", line: oldLines[start++] });
+  }
+  let oldEnd = oldLines.length;
+  let newEnd = newLines.length;
+  while (oldEnd > start && newEnd > start && oldLines[oldEnd - 1] === newLines[newEnd - 1]) {
+    oldEnd--;
+    newEnd--;
+  }
+
+  const rows = oldEnd - start;
+  const cols = newEnd - start;
+  // Bound memory for exceptionally large replacements.
+  const width = cols + 1;
+  const size = (rows + 1) * width;
+  if (rows && cols && size <= 4_000_000) {
+    const lengths = new Uint32Array(size);
+    for (let i = rows - 1; i >= 0; i--) {
+      for (let j = cols - 1; j >= 0; j--) {
+        const cell = i * width + j;
+        lengths[cell] = oldLines[start + i] === newLines[start + j]
+          ? 1 + lengths[cell + width + 1]
+          : Math.max(lengths[cell + width], lengths[cell + 1]);
+      }
+    }
+    let i = 0;
+    let j = 0;
+    while (i < rows || j < cols) {
+      if (i < rows && j < cols && oldLines[start + i] === newLines[start + j]) {
+        edits.push({ prefix: " ", line: oldLines[start + i++] });
+        j++;
+      } else if (i < rows && (j === cols || lengths[(i + 1) * width + j] >= lengths[i * width + j + 1])) {
+        edits.push({ prefix: "-", line: oldLines[start + i++] });
+      } else {
+        edits.push({ prefix: "+", line: newLines[start + j++] });
+      }
+    }
+  } else {
+    for (let i = start; i < oldEnd; i++) edits.push({ prefix: "-", line: oldLines[i] });
+    for (let j = start; j < newEnd; j++) edits.push({ prefix: "+", line: newLines[j] });
+  }
+  for (let i = oldEnd; i < oldLines.length; i++) edits.push({ prefix: " ", line: oldLines[i] });
+  return edits;
+}
+
+export function buildUnifiedDiff(oldText: string, newText: string, rel: string): string {
+  if (oldText === newText) return "";
+  const lines = (text: string) => text.match(/[^\n]*\n|[^\n]+$/g) ?? [];
+  const edits = diffLines(lines(oldText), lines(newText));
+  const hunks: Array<{ start: number; end: number }> = [];
+  for (const [index, edit] of edits.entries()) {
+    if (edit.prefix === " ") continue;
+    const start = Math.max(0, index - 2);
+    const end = Math.min(edits.length, index + 3);
+    const last = hunks.at(-1);
+    if (last && start <= last.end) last.end = end;
+    else hunks.push({ start, end });
+  }
+
+  const output = [`--- a/${rel}\n`, `+++ b/${rel}\n`];
+  const range = (before: number, count: number) =>
+    count === 1 ? String(before + 1) : `${before + (count > 0 ? 1 : 0)},${count}`;
+  let cursor = 0;
+  let oldBefore = 0;
+  let newBefore = 0;
+  for (const { start, end } of hunks) {
+    oldBefore += start - cursor;
+    newBefore += start - cursor;
+    const hunk = edits.slice(start, end);
+    const oldCount = hunk.filter(({ prefix }) => prefix !== "+").length;
+    const newCount = hunk.filter(({ prefix }) => prefix !== "-").length;
+    output.push(`@@ -${range(oldBefore, oldCount)} +${range(newBefore, newCount)} @@\n`);
+    for (const { prefix, line } of hunk) {
+      output.push(prefix, line);
+      if (!line.endsWith("\n")) output.push("\n\\ No newline at end of file\n");
+    }
+    oldBefore += oldCount;
+    newBefore += newCount;
+    cursor = end;
+  }
+  return output.join("");
+}
+
+function queuePath(vault: string): string {
+  return assertInsideVault(vault, path.join(vault, ".vault-mem", "pending-reviews.json"));
+}
+
+export function readReviewQueue(vault: string): ReviewQueueState {
+  if (!fs.existsSync(vault)) return { pending: [], dismissed: [] };
+  const file = queuePath(vault);
+  try {
+    const state = JSON.parse(fs.readFileSync(file, "utf8")) as ReviewQueueState;
+    if (!Array.isArray(state?.pending) || !Array.isArray(state?.dismissed)) {
+      throw new Error("Invalid review queue.");
+    }
+    return state;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return { pending: [], dismissed: [] };
+    throw err;
+  }
+}
+
+function writeAtomically(file: string, content: string, mode: number): void {
+  const temp = path.join(path.dirname(file), `.${path.basename(file)}-${randomUUID()}.tmp`);
+  const fd = fs.openSync(temp, "wx", mode);
+  try {
+    try {
+      fs.writeFileSync(fd, content, "utf8");
+    } finally {
+      fs.closeSync(fd);
+    }
+    fs.renameSync(temp, file);
+  } finally {
+    fs.rmSync(temp, { force: true });
+  }
+}
+
+export function writeReviewQueue(vault: string, state: ReviewQueueState): void {
+  fs.mkdirSync(vault, { recursive: true });
+  const file = queuePath(vault);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  writeAtomically(file, `${JSON.stringify(state, null, 2)}\n`, 0o600);
+}
+
+function updateFrontmatter(raw: string, fields: Record<string, string | undefined>): string {
+  const { body } = parseFrontmatter(raw);
+  const bom = raw.startsWith("\uFEFF") ? "\uFEFF" : "";
+  const header = raw.slice(bom.length, raw.length - body.length);
+  const eol = (header || body).includes("\r\n") ? "\r\n" : "\n";
+  const formatted = formatFrontmatter(fields).trimEnd().split("\n").slice(1, -1);
+  if (!header) return `${bom}${["---", ...formatted, "---", ""].join(eol)}${body}`;
+
+  const replacements = new Map(formatted.map((line) => [line.slice(0, line.indexOf(":")), line]));
+  const lines = header.trimEnd().split(/\r?\n/);
+  const result = [lines[0]];
+  for (const line of lines.slice(1, -1)) {
+    const key = /^([^\s:#][^:]*):/.exec(line)?.[1].trim();
+    if (key && Object.hasOwn(fields, key)) {
+      const replacement = replacements.get(key);
+      if (replacement) result.push(replacement);
+      replacements.delete(key);
+    } else {
+      result.push(line);
+    }
+  }
+  result.push(...replacements.values(), lines.at(-1)!);
+  return bom + result.join(eol) + (header.endsWith("\n") ? eol : "") + body;
+}
+
+export function buildSupersededContent(
+  oldRaw: string,
+  newRel: string,
+  newTitle: string,
+  today = new Date().toLocaleDateString("sv-SE"),
+): string {
+  return updateFrontmatter(oldRaw, {
+    status: "superseded",
+    superseded_by: `[[${path.posix.basename(newRel, ".md")}|${newTitle}]]`,
+    updated: today,
+  });
+}
+
+function readPage(cfg: VaultMemConfig, rel: string): VaultPageDetail {
+  const raw = fs.readFileSync(assertInsideVault(cfg.vault, path.join(cfg.vault, rel)), "utf8");
+  const { data, body } = parseFrontmatter(raw);
+  const title = data.title || /^#[ \t]+(.+)$/m.exec(body)?.[1].trim() || path.posix.basename(rel, ".md");
+  const header = raw.slice(0, raw.length - body.length);
+  const blockTags = /^tags:[ \t]*\r?\n((?:[ \t]*-[ \t]+[^\r\n]+\r?\n)+)/m.exec(header)?.[1];
+  const tagValue = (data.tags ?? "").trim();
+  const tags = blockTags
+    ? [...blockTags.matchAll(/^[ \t]*-[ \t]+(.+)$/gm)].map((match) => match[1])
+    : tagValue.startsWith("[") && tagValue.endsWith("]")
+      ? tagValue.slice(1, -1).match(/\s*(?:"(?:\\.|[^"\\])*"|'[^']*'|[^,]+)/g) ?? []
+      : tagValue.split(/[,\s]+/);
+  return {
+    rel,
+    category: rel.split("/").length > 2 ? rel.split("/")[1] : "other",
+    title,
+    summary: data.summary ?? "",
+    tags: tags.map((tag) => tag.trim().replace(/^["']|["']$/g, "")).filter(Boolean),
+    status: data.status?.trim() || "active",
+    supersededBy: data.superseded_by ?? data.supersededBy ?? "",
+    updated: data.updated ?? "",
+    replaces: [],
+    body,
+    raw,
+  };
+}
+
+function wikiPaths(cfg: VaultMemConfig): string[] {
+  return walkMarkdown(path.join(cfg.vault, "wiki"), cfg.vault, loadIgnorePatterns(cfg.vault));
+}
+
+function summarize({ body, raw, ...summary }: VaultPageDetail): VaultPageSummary {
+  return summary;
+}
+
+function replacementFor(target: string, pages: Map<string, VaultPageSummary>, byName: Map<string, VaultPageSummary>) {
+  const normalized = normalizeSupersededTarget(target);
+  if (!normalized) return undefined;
+  const rel = /\.md$/i.test(normalized) ? normalized : `${normalized}.md`;
+  return pages.get(rel) ?? pages.get(`wiki/${rel}`) ?? byName.get(path.posix.basename(rel));
+}
+
+export function listVaultPages(cfg: VaultMemConfig): VaultPageSummary[] {
+  const pages = wikiPaths(cfg).map((rel) => summarize(readPage(cfg, rel)));
+  const byRel = new Map(pages.map((page) => [page.rel, page]));
+  const byName = new Map<string, VaultPageSummary>();
+  for (const page of pages) {
+    const name = path.posix.basename(page.rel);
+    if (!byName.has(name)) byName.set(name, page);
+  }
+  for (const page of pages) {
+    const replacement = replacementFor(page.supersededBy, byRel, byName);
+    if (replacement && replacement !== page) replacement.replaces.push(page.rel);
+  }
+  return pages;
+}
+
+function requireWikiPath(rel: string): string {
+  const trimmed = rel.trim();
+  const safe = safeWikiPath(trimmed.replace(/\.md$/i, ".md"));
+  if (!safe) throw new Error(`Invalid wiki path: ${rel}`);
+  return safe.slice(0, -3) + trimmed.slice(-3);
+}
+
+export function readVaultPage(cfg: VaultMemConfig, rel: string): VaultPageDetail | null {
+  const detail = readPage(cfg, requireWikiPath(rel));
+  detail.replaces = listVaultPages(cfg).find((page) => page.rel === detail.rel)?.replaces ?? [];
+  return detail;
+}
+
+function stale(status: string): boolean {
+  return ["superseded", "deprecated"].includes(status.toLowerCase());
+}
+
+function overlap(a: Set<string>, b: Set<string>): { shared: number; jaccard: number } {
+  const shared = [...a].filter((term) => b.has(term)).length;
+  const union = a.size + b.size - shared;
+  return { shared, jaccard: union ? shared / union : 0 };
+}
+
+function vectorSimilarities(vault: string, newRel: string): Map<string, number> {
+  const scores = new Map<string, number>();
+  try {
+    const file = assertInsideVault(vault, path.join(vault, ".vault-mem", "search.db"));
+    if (!fs.existsSync(file)) return scores;
+    const db = new DatabaseSync(file, { readOnly: true });
+    try {
+      type VectorRow = { rel: string; model: string | null; vec: Uint8Array };
+      const newRows = db.prepare("SELECT rel, model, vec FROM chunks WHERE rel = ? AND vec IS NOT NULL")
+        .all(newRel) as unknown as VectorRow[];
+      const vectors = newRows.filter((row) => row.vec.byteLength % 4 === 0)
+        .map((row) => ({ model: row.model, vec: fromBlob(row.vec) }));
+      if (vectors.length === 0) return scores;
+      const oldRows = db.prepare("SELECT rel, model, vec FROM chunks WHERE rel <> ? AND vec IS NOT NULL")
+        .iterate(newRel) as unknown as Iterable<VectorRow>;
+      for (const row of oldRows) {
+        if (row.vec.byteLength % 4 !== 0) continue;
+        const oldVector = fromBlob(row.vec);
+        for (const vector of vectors) {
+          if (row.model !== vector.model) continue;
+          const sim = cosineSimilarity(oldVector, vector.vec);
+          if (sim >= 0.72 && sim > (scores.get(row.rel) ?? 0)) scores.set(row.rel, sim);
+        }
+      }
+    } finally {
+      db.close();
+    }
+  } catch {
+    // The queue can use metadata when the optional search index is unavailable.
+  }
+  return scores;
+}
+
+function excerpt(body: string): string {
+  const chars = Array.from(body.trim());
+  return chars.length > 280 ? `${chars.slice(0, 279).join("")}…` : chars.join("");
+}
+
+export function findSupersedeCandidates(
+  cfg: VaultMemConfig,
+  newRel: string,
+  llmSuggestedOldRels: string[] = [],
+): PendingReview[] {
+  const safe = requireWikiPath(newRel);
+  const next = readPage(cfg, safe);
+  if (stale(next.status)) return [];
+  const suggested = new Set(Array.isArray(llmSuggestedOldRels)
+    ? llmSuggestedOldRels.flatMap((rel) => typeof rel === "string" ? [safeWikiPath(rel)] : [])
+    : []);
+  const titleTerms = (title: string) => new Set(tokenize(title, cfg.tokenizer).split(/\s+/).filter(Boolean));
+  const tagTerms = (tags: string[]) => new Set(tags.map((tag) => tag.normalize("NFC").toLowerCase()));
+  const newTitleTerms = titleTerms(next.title);
+  const newTagTerms = tagTerms(next.tags);
+  const vectors = vectorSimilarities(cfg.vault, safe);
+  const createdAt = new Date().toISOString();
+  const candidates: Array<{ old: VaultPageDetail; reasons: ReviewReason[]; confidence: number }> = [];
+
+  for (const rel of wikiPaths(cfg)) {
+    if (rel === safe) continue;
+    const old = readPage(cfg, rel);
+    if (stale(old.status)) continue;
+    const reasons: ReviewReason[] = [];
+    let confidence = 0;
+    if (suggested.has(rel)) {
+      reasons.push({ kind: "llm", detail: "Suggested by compile LLM", score: 0.65 });
+      confidence += 0.65;
+    }
+    const tags = overlap(tagTerms(old.tags), newTagTerms);
+    if (tags.shared >= 2 || (tags.shared >= 1 && tags.jaccard >= 0.4)) {
+      const tagScore = Math.min(0.45, tags.shared * 0.2 + tags.jaccard * 0.2);
+      reasons.push({ kind: "tags", detail: `Shared tags: ${[...tagTerms(old.tags)].filter((tag) => newTagTerms.has(tag)).join(", ")}`, score: tagScore });
+      confidence += tagScore;
+    }
+    const title = overlap(titleTerms(old.title), newTitleTerms);
+    if (title.shared >= 2 || title.jaccard >= 0.35) {
+      const titleScore = Math.min(0.4, title.jaccard * 0.5);
+      reasons.push({ kind: "title", detail: "Similar title", score: titleScore });
+      confidence += titleScore;
+    }
+    const vector = vectors.get(rel);
+    if (vector !== undefined) {
+      const vectorScore = Math.min(0.45, (vector - 0.65) * 1.3);
+      reasons.push({ kind: "vector", detail: `Vector similarity ${vector.toFixed(2)}`, score: vectorScore });
+      confidence += vectorScore;
+    }
+    if (suggested.has(rel) || (confidence >= 0.45 && (safe.startsWith("wiki/decisions/") || reasons.length >= 2))) {
+      candidates.push({ old, reasons, confidence: Math.min(1, confidence) });
+    }
+  }
+
+  return candidates.sort((a, b) => b.confidence - a.confidence || a.old.rel.localeCompare(b.old.rel))
+    .slice(0, 3)
+    .map(({ old, reasons, confidence }) => ({
+      id: "rev_" + createHash("sha1").update(`${old.rel}->${next.rel}`).digest("hex").slice(0, 10),
+      kind: "supersede",
+      oldRel: old.rel,
+      oldTitle: old.title,
+      oldSummary: old.summary,
+      oldTags: old.tags,
+      oldExcerpt: excerpt(old.body),
+      newRel: next.rel,
+      newTitle: next.title,
+      newSummary: next.summary,
+      newTags: next.tags,
+      newExcerpt: excerpt(next.body),
+      reasons,
+      confidence,
+      diff: buildUnifiedDiff(old.raw, buildSupersededContent(old.raw, next.rel, next.title), old.rel),
+      createdAt,
+    }));
+}
+
+function lockReviews(vault: string) {
+  const lock = acquireJobLock(vault, "review", "review");
+  if (!lock) throw new Error("Another vault-mem review operation is already running.");
+  return lock;
+}
+
+export function enqueueSupersedeReviews(cfg: VaultMemConfig, newRel: string, llmSuggestedOldRels?: string[]): PendingReview[] {
+  const lock = lockReviews(cfg.vault);
+  try {
+    const state = readReviewQueue(cfg.vault);
+    const candidates = findSupersedeCandidates(cfg, newRel, llmSuggestedOldRels);
+    const queued = candidates.filter((candidate) =>
+      !state.pending.some(({ id }) => id === candidate.id) &&
+      !state.dismissed.some(({ oldRel, newRel }) => oldRel === candidate.oldRel && newRel === candidate.newRel),
+    );
+    if (queued.length > 0) {
+      state.pending.push(...queued);
+      writeReviewQueue(cfg.vault, state);
+    }
+    return queued;
+  } finally {
+    lock.release();
+  }
+}
+
+export function listPendingReviews(cfg: VaultMemConfig): PendingReview[] {
+  const isActiveReview = (review: PendingReview): boolean => {
+    try {
+      const oldRel = requireWikiPath(review.oldRel);
+      const newRel = requireWikiPath(review.newRel);
+      const oldAbs = assertInsideVault(cfg.vault, path.join(cfg.vault, oldRel));
+      const newAbs = assertInsideVault(cfg.vault, path.join(cfg.vault, newRel));
+      if (!fs.existsSync(oldAbs) || !fs.existsSync(newAbs)) return false;
+      const old = readPage(cfg, oldRel);
+      const next = readPage(cfg, newRel);
+      return !stale(old.status) && !stale(next.status);
+    } catch {
+      return false;
+    }
+  };
+  const state = readReviewQueue(cfg.vault);
+  const pending = state.pending.filter(isActiveReview);
+  if (pending.length !== state.pending.length) {
+    const lock = acquireJobLock(cfg.vault, "review", "review");
+    if (lock) {
+      try {
+        const latest = readReviewQueue(cfg.vault);
+        const pruned = latest.pending.filter(isActiveReview);
+        if (pruned.length !== latest.pending.length) {
+          latest.pending = pruned;
+          writeReviewQueue(cfg.vault, latest);
+        }
+      } finally {
+        lock.release();
+      }
+    }
+  }
+  return pending;
+}
+
+function requireReview(state: ReviewQueueState, id: string): PendingReview {
+  const review = state.pending.find((item) => item.id === id);
+  if (!review) throw new Error(`Pending review not found: ${id}`);
+  return review;
+}
+
+async function rebuildPageIndexes(cfg: VaultMemConfig): Promise<void> {
+  rebuildIndex(cfg);
+  const provider = createEmbedProvider(cfg);
+  await buildIndex(cfg.vault, {
+    tokenizer: cfg.tokenizer,
+    embed: provider
+      ? { enabled: true, model: provider.model, embedFn: (inputs) => provider.embed(inputs) }
+      : undefined,
+    onLog: (message) => recordEvent(cfg.vault, { level: "warn", job: "review", message }),
+  });
+}
+
+function writePage(cfg: VaultMemConfig, rel: string, raw: string): void {
+  const file = assertInsideVault(cfg.vault, path.join(cfg.vault, rel));
+  writeAtomically(file, raw, fs.statSync(file).mode & 0o777);
+}
+
+export async function approveReview(cfg: VaultMemConfig, id: string): Promise<{ ok: boolean; review?: PendingReview; error?: string }> {
+  const lock = lockReviews(cfg.vault);
+  try {
+    const state = readReviewQueue(cfg.vault);
+    let review: PendingReview;
+    try {
+      review = requireReview(state, id);
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
+    const old = readPage(cfg, requireWikiPath(review.oldRel));
+    const next = readPage(cfg, requireWikiPath(review.newRel));
+    if (old.rel === next.rel || stale(next.status)) {
+      return { ok: false, error: `Review replacement is no longer active: ${review.newRel}` };
+    }
+    const superseded = buildSupersededContent(old.raw, next.rel, next.title);
+    if (stale(old.status)) {
+      const planned = parseFrontmatter(superseded).data.superseded_by;
+      if (old.status.toLowerCase() !== "superseded" || old.supersededBy !== planned) {
+        return { ok: false, error: `Review source is no longer active: ${review.oldRel}` };
+      }
+    } else {
+      writePage(cfg, old.rel, superseded);
+    }
+    await rebuildPageIndexes(cfg);
+    recordEvent(cfg.vault, {
+      level: "info",
+      job: "review",
+      message: `approved ${id}: ${old.rel} -> ${next.rel}`,
+    });
+    state.pending = state.pending.filter((item) => item.id !== id && item.oldRel !== review.oldRel);
+    writeReviewQueue(cfg.vault, state);
+    return { ok: true, review };
+  } finally {
+    lock.release();
+  }
+}
+
+export function dismissReview(cfg: VaultMemConfig, id: string): { ok: boolean; error?: string } {
+  const lock = lockReviews(cfg.vault);
+  try {
+    const state = readReviewQueue(cfg.vault);
+    let review: PendingReview;
+    try {
+      review = requireReview(state, id);
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
+    const dismissed = { oldRel: review.oldRel, newRel: review.newRel, dismissedAt: new Date().toISOString() };
+    state.pending = state.pending.filter((item) => item.id !== id);
+    if (!state.dismissed.some((item) => item.oldRel === dismissed.oldRel && item.newRel === dismissed.newRel)) {
+      state.dismissed.push(dismissed);
+    }
+    writeReviewQueue(cfg.vault, state);
+    recordEvent(cfg.vault, { level: "info", job: "review", message: `dismissed ${id}: ${dismissed.oldRel} -> ${dismissed.newRel}` });
+    return { ok: true };
+  } finally {
+    lock.release();
+  }
+}
+
+export async function restorePage(cfg: VaultMemConfig, rel: string): Promise<{ ok: boolean; rel: string; error?: string }> {
+  const lock = lockReviews(cfg.vault);
+  try {
+    const page = readPage(cfg, requireWikiPath(rel));
+    writePage(cfg, page.rel, updateFrontmatter(page.raw, {
+      status: "active",
+      superseded_by: undefined,
+      supersededBy: undefined,
+      updated: new Date().toLocaleDateString("sv-SE"),
+    }));
+    await rebuildPageIndexes(cfg);
+    recordEvent(cfg.vault, { level: "info", job: "review", message: `restored ${page.rel}` });
+    return { ok: true, rel: page.rel };
+  } finally {
+    lock.release();
+  }
+}

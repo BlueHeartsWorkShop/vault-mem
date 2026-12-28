@@ -14,10 +14,10 @@ import {
   type SchedulerAdapter,
   type VaultMemConfig,
 } from "@blueheartsworkshop/vault-mem-core";
-import { removeAgent, setupAgent, type SetupTarget } from "./setup.js";
+import { removeAgent, resolveAgentConfigPath, setupAgent, SETUP_TARGETS, type SetupTarget } from "./setup.js";
 
 const PACKAGE_NAME = "@blueheartsworkshop/vault-mem";
-const ALL_TARGETS: SetupTarget[] = ["claude", "antigravity", "cursor"];
+const ALL_TARGETS = SETUP_TARGETS;
 
 /** Side effects that tests replace so they never touch launchctl, npm or the real PATH. */
 export interface InstallDeps {
@@ -122,6 +122,8 @@ export function detectInstalledAgents(homeDir: string = os.homedir()): SetupTarg
   if (has(".claude.json") || has(".claude")) found.push("claude");
   if (has(".gemini")) found.push("antigravity");
   if (has(".cursor")) found.push("cursor");
+  if (has(".codex")) found.push("codex");
+  if (has(".orca")) found.push("orca");
   return found;
 }
 
@@ -188,15 +190,9 @@ function resolveTargets(agent: string, homeDir: string): SetupTarget[] {
   const names = agent.split(",").map((s) => s.trim()).filter(Boolean);
   const unknown = names.filter((n) => !ALL_TARGETS.includes(n as SetupTarget));
   if (unknown.length > 0 || names.length === 0) {
-    throw new Error(`Unknown --agent value "${agent}" (use auto, all, none, claude, antigravity, cursor)`);
+    throw new Error(`Unknown --agent value "${agent}" (use auto, all, none, ${ALL_TARGETS.join(", ")})`);
   }
   return [...new Set(names)] as SetupTarget[];
-}
-
-function agentConfigPath(target: SetupTarget, homeDir: string): string {
-  if (target === "claude") return path.join(homeDir, ".claude.json");
-  if (target === "antigravity") return path.join(homeDir, ".gemini", "antigravity", "mcp_config.json");
-  return path.join(homeDir, ".cursor", "mcp.json");
 }
 
 function absoluteConfigPath(configPath?: string): string {
@@ -309,7 +305,7 @@ export async function runInstall(
   const agents: SetupTarget[] = [];
   for (const target of targets) {
     try {
-      setupAgent(target, { dryRun, configPath: agentConfigPath(target, homeDir) });
+      setupAgent(target, { dryRun, configPath: resolveAgentConfigPath(target, homeDir) });
       agents.push(target);
     } catch (err) {
       warnings.push(`${target}: ${errorMessage(err)}`);
@@ -402,7 +398,7 @@ export async function runUninstall(
   const agents: SetupTarget[] = [];
   for (const target of ALL_TARGETS) {
     try {
-      const res = removeAgent(target, { dryRun, configPath: agentConfigPath(target, homeDir) });
+      const res = removeAgent(target, { dryRun, configPath: resolveAgentConfigPath(target, homeDir) });
       if (res.removed) agents.push(target);
     } catch (err) {
       fail(`${target}: ${errorMessage(err)}`);

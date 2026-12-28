@@ -1,10 +1,23 @@
 # 변경 이력
 
-[English](./CHANGELOG.md)
+[English](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/CHANGELOG.md)
 
 vault-mem의 주요 변경 사항을 기록합니다. [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 형식과 [시맨틱 버전 관리](https://semver.org/lang/ko/spec/v2.0.0.html)를 따릅니다.
 
 ## [Unreleased]
+
+## [0.2.3] - 2026-12-28
+
+### 추가
+
+- `pipeline.supersedeMode`(기본 `"review"` / `"auto"`), supersede 검토 큐(`vault-mem review list|approve|dismiss`), `wiki-index.ts`, 백업 안전 TOML 편집을 지원하는 `codex` / `orca` setup 대상을 추가했습니다.
+- 대기 중인 supersede 검토, 위키 페이지 탐색, 페이지 복원/대체 처리를 위한 모니터 대시보드 UI 및 MCP/HTTP 엔드포인트를 확장했습니다.
+
+### 수정
+
+- `listPendingReviews`에서 `fs.existsSync` 호출 전에 `requireWikiPath` 및 `assertInsideVault`를 검증하고, 만료 항목 정리 전 `review` 락을 획득해 최신 큐를 다시 읽도록 수정했습니다.
+- `vault-mem review approve|dismiss|--all`에서 반환값의 `ok` 필드를 검사하고 실패 시 `process.exitCode = 1`을 설정하도록 수정했습니다.
+- `CHANGELOG.ko.md`의 언어 전환 링크를 절대 GitHub URL로 변경했습니다.
 
 ## [0.2.2] - 2026-12-27
 

@@ -17,8 +17,8 @@ export interface AcquiredJobLock {
   release(): void;
 }
 
-function lockDir(vault: string): string {
-  return path.join(getMetaDir(vault), "job.lock");
+function lockDir(vault: string, scope: "job" | "review" = "job"): string {
+  return path.join(getMetaDir(vault), `${scope}.lock`);
 }
 
 interface LockOwner {
@@ -105,9 +105,10 @@ export function readJobLock(vault: string): JobLockStatus {
 export function acquireJobLock(
   vault: string,
   command: string,
+  scope: "job" | "review" = "job",
 ): AcquiredJobLock | null {
   fs.mkdirSync(vault, { recursive: true });
-  const dir = assertInsideVault(vault, lockDir(vault));
+  const dir = assertInsideVault(vault, lockDir(vault, scope));
   fs.mkdirSync(path.dirname(dir), { recursive: true });
   const token = randomUUID();
   const owner = { pid: process.pid, token, command, at: Date.now() };

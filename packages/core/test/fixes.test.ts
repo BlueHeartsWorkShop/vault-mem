@@ -41,7 +41,9 @@ describe("compile dry run", () => {
         dryRun: true,
         llm,
       });
-      expect(res).toEqual({ compiled: ["raw/articles/note.md"], pagesWritten: [], superseded: [], skipped: 0 });
+      expect(res).toEqual({
+        compiled: ["raw/articles/note.md"], pagesWritten: [], superseded: [], skipped: 0, reviewsQueued: 0,
+      });
       expect(calls).toBe(0);
       expect(snapshot(vault)).toEqual(before);
     } finally {

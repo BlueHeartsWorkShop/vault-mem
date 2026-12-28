@@ -14,6 +14,11 @@ const WEB_ENTRY = path.join(PKG_ROOT, "src", "web-server.ts");
 
 fs.mkdirSync(DIST, { recursive: true });
 
+const { version } = JSON.parse(fs.readFileSync(path.join(PKG_ROOT, "package.json"), "utf8"));
+const DISPLAY_NAME = "Vault Mem Console";
+const DESCRIPTION = `${DISPLAY_NAME}: unified vault-mem MCP App dashboard.`;
+const writeJson = (file, value) => fs.writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`, "utf8");
+
 // 1. Self-contained dashboard HTML
 const uiBuild = await esbuild.build({
   entryPoints: [APP_ENTRY],
@@ -105,74 +110,108 @@ fs.copyFileSync(
 );
 
 // 4a. Claude Code plugin manifests
-fs.writeFileSync(
-  path.join(claudeDir, ".claude-plugin", "plugin.json"),
-  JSON.stringify(
-    {
-      name: "vault-mem-monitor",
-      version: "0.2.2",
-      description: "Unified vault-mem Monitor MCP App dashboard.",
-      license: "MIT",
-    },
-    null,
-    2,
-  ),
-  "utf8",
-);
+writeJson(path.join(claudeDir, ".claude-plugin", "plugin.json"), {
+  name: "vault-mem-monitor",
+  displayName: DISPLAY_NAME,
+  version,
+  description: DESCRIPTION,
+  license: "MIT",
+});
 // Use ${CLAUDE_PLUGIN_ROOT}/dist/mcp-server.mjs as the arg
-fs.writeFileSync(
-  path.join(claudeDir, ".mcp.json"),
-  JSON.stringify(
-    {
-      mcpServers: {
-        "vault-mem-monitor": {
-          command: "node",
-          args: ["--no-warnings", "${CLAUDE_PLUGIN_ROOT}/dist/mcp-server.mjs"],
-        },
-      },
+writeJson(path.join(claudeDir, ".mcp.json"), {
+  mcpServers: {
+    "vault-mem-monitor": {
+      command: "node",
+      args: ["--no-warnings", "${CLAUDE_PLUGIN_ROOT}/dist/mcp-server.mjs"],
     },
-    null,
-    2,
-  ),
-  "utf8",
-);
-fs.writeFileSync(
-  path.join(agyDir, "plugin.json"),
-  JSON.stringify(
-    {
-      name: "vault-mem-monitor",
-      displayName: "Vault Mem Monitor",
-      version: "0.2.2",
-      description: "Unified vault-mem Monitor MCP App dashboard.",
-      keywords: ["vault-mem", "obsidian", "rag", "monitor", "mcp-app"],
-      logo: "assets/logo.svg",
-      suggestedPrompts: [
-        "Show current vault-mem health, backlog, and search index status",
-        "Open Vault Mem Monitor in the side panel",
-      ],
-      author: {
-        name: "BlueHeartsWorkShop",
-      },
+  },
+});
+
+// 4b. Antigravity plugin manifests
+writeJson(path.join(agyDir, "plugin.json"), {
+  name: "vault-mem-monitor",
+  displayName: DISPLAY_NAME,
+  version,
+  description: DESCRIPTION,
+  keywords: ["vault-mem", "obsidian", "rag", "monitor", "mcp-app"],
+  logo: "assets/logo.svg",
+  suggestedPrompts: [
+    "Show current vault-mem health, backlog, and search index status",
+    `Open ${DISPLAY_NAME} in the side panel`,
+  ],
+  author: {
+    name: "BlueHeartsWorkShop",
+  },
+});
+writeJson(path.join(agyDir, "mcp_config.json"), {
+  mcpServers: {
+    monitor: {
+      command: "node",
+      args: ["--no-warnings", "${PLUGIN_ROOT}/dist/mcp-server.mjs"],
     },
-    null,
-    2,
-  ),
-  "utf8",
-);
+  },
+});
+
+/** Copy built bundles (and the logo) into a self-contained plugin directory. */
+function stagePlugin(name, bundles) {
+  const dir = path.join(DIST, "plugins", name);
+  fs.mkdirSync(path.join(dir, "dist"), { recursive: true });
+  fs.mkdirSync(path.join(dir, "assets"), { recursive: true });
+  for (const bundle of bundles) fs.copyFileSync(path.join(DIST, bundle), path.join(dir, "dist", bundle));
+  fs.copyFileSync(path.join(PKG_ROOT, "assets", "logo.svg"), path.join(dir, "assets", "logo.svg"));
+  return dir;
+}
+
+// 4c. Codex App: portable plugin.json, plus the .codex-plugin compatibility manifest
+const codexDir = stagePlugin("codex", ["mcp-server.mjs", "dashboard.html"]);
+const relativeServers = {
+  "vault-mem-monitor": { command: "node", args: ["--no-warnings", "./dist/mcp-server.mjs"] },
+};
+const codexInterface = {
+  displayName: DISPLAY_NAME,
+  shortDescription: DESCRIPTION,
+  developerName: "BlueHeartsWorkShop",
+  logo: "./assets/logo.svg",
+};
+const codexManifest = {
+  name: "vault-mem-monitor",
+  version,
+  description: DESCRIPTION,
+  license: "MIT",
+  author: { name: "BlueHeartsWorkShop" },
+};
+writeJson(path.join(codexDir, "plugin.json"), {
+  ...codexManifest,
+  displayName: DISPLAY_NAME,
+  mcpServers: relativeServers,
+  extensions: { "com.openai": { interface: codexInterface } },
+});
+fs.mkdirSync(path.join(codexDir, ".codex-plugin"), { recursive: true });
+writeJson(path.join(codexDir, ".codex-plugin", "plugin.json"), {
+  ...codexManifest,
+  mcpServers: "./mcp.json",
+  interface: codexInterface,
+});
+writeJson(path.join(codexDir, "mcp.json"), { mcpServers: relativeServers });
+
+// 4d. Orca: MCP config plus the web server for the built-in browser panel
+const orcaDir = stagePlugin("orca", ["mcp-server.mjs", "dashboard.html", "web-server.mjs"]);
+writeJson(path.join(orcaDir, "orca-mcp.json"), { mcpServers: relativeServers });
 fs.writeFileSync(
-  path.join(agyDir, "mcp_config.json"),
-  JSON.stringify(
-    {
-      mcpServers: {
-        monitor: {
-          command: "node",
-          args: ["--no-warnings", "${PLUGIN_ROOT}/dist/mcp-server.mjs"],
-        },
-      },
-    },
-    null,
-    2,
-  ),
+  path.join(orcaDir, "README.md"),
+  `# ${DISPLAY_NAME} for Orca
+
+## Built-in browser panel
+
+1. Run \`vault-mem monitor\` in an Orca terminal.
+2. Open http://127.0.0.1:4173 in Orca's built-in browser panel.
+
+## MCP
+
+Merge \`orca-mcp.json\` into your MCP client configuration. Replace
+\`./dist/mcp-server.mjs\` with the absolute path of that file on your machine,
+unless the client starts the server from this directory.
+`,
   "utf8",
 );
 
@@ -194,5 +233,5 @@ console.log(
     `  dist/dashboard.html\n` +
     `  dist/mcp-server.mjs\n` +
     `  dist/web-server.mjs\n` +
-    `  dist/plugins/{claude,antigravity}/`,
+    `  dist/plugins/{claude,antigravity,codex,orca}/`,
 );
