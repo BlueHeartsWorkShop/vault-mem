@@ -3,7 +3,7 @@
 [![npm version](https://img.shields.io/npm/v/@blueheartsworkshop/vault-mem-core)](https://www.npmjs.com/package/@blueheartsworkshop/vault-mem-core)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 
-[한국어](./README.ko.md) · [View on GitHub](https://github.com/BlueHeartsWorkShop/vault-mem/tree/main/packages/core)
+[한국어](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/packages/core/README.ko.md) · [View on GitHub](https://github.com/BlueHeartsWorkShop/vault-mem/tree/main/packages/core)
 
 The TypeScript engine for building and searching a local Markdown knowledge vault. It provides SQLite FTS5 indexing, optional hybrid vector search, configuration and provider helpers, Markdown vault utilities, secret redaction, and maintenance pipelines.
 
@@ -37,4 +37,4 @@ console.log(response.results);
 
 The package exports configuration and vault helpers, SQLite/database utilities, search and tokenization APIs, provider factories, redaction utilities, scheduler functions, ingestors, and pipeline functions. Import public APIs directly from `@blueheartsworkshop/vault-mem-core`.
 
-[Getting started](../../docs/getting-started.md) · [Architecture](../../docs/architecture.md) · [Configuration](../../docs/configuration.md)
+[Getting started](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/docs/getting-started.md) · [Architecture](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/docs/architecture.md) · [Configuration](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/docs/configuration.md)

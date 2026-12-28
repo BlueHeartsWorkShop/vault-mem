@@ -3,7 +3,7 @@
 [![npm version](https://img.shields.io/npm/v/@blueheartsworkshop/vault-mem)](https://www.npmjs.com/package/@blueheartsworkshop/vault-mem)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 
-[English](./README.md) · [GitHub에서 보기](https://github.com/BlueHeartsWorkShop/vault-mem/tree/main/packages/cli)
+[English](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/packages/cli/README.md) · [GitHub에서 보기](https://github.com/BlueHeartsWorkShop/vault-mem/tree/main/packages/cli)
 
 `vault-mem` CLI는 로컬 Markdown 저장소를 초기화하고, 인덱싱과 유지보수 파이프라인을 실행하며, SQLite FTS5와 선택적 임베딩으로 검색하고, MCP stdio 서버를 제공하며, MCP 클라이언트를 등록하고, 로컬 대시보드를 실행합니다.
 
@@ -67,4 +67,4 @@ vault-mem monitor --port 4173
 
 `http://127.0.0.1:4173`을 여세요. 수신 주소는 루프백 호스트로 제한됩니다.
 
-[시작하기](../../docs/getting-started.md) · [CLI 및 MCP 참조](../../docs/cli-and-mcp.md) · [설정](../../docs/configuration.md)
+[시작하기](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/docs/getting-started.md) · [CLI 및 MCP 참조](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/docs/cli-and-mcp.md) · [설정](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/docs/configuration.md)

@@ -120,7 +120,6 @@ cargo test --manifest-path crates/vault-mem-cli/Cargo.toml
 cargo build --release --manifest-path crates/vault-mem-cli/Cargo.toml
 ```
 
-
 ## Engineering Note
 
 Read the full architecture deep dive and design trade-offs on the engineering blog:

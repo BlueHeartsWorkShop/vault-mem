@@ -3,7 +3,7 @@
 [![npm version](https://img.shields.io/npm/v/@blueheartsworkshop/vault-mem-core)](https://www.npmjs.com/package/@blueheartsworkshop/vault-mem-core)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 
-[English](./README.md) · [GitHub에서 보기](https://github.com/BlueHeartsWorkShop/vault-mem/tree/main/packages/core)
+[English](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/packages/core/README.md) · [GitHub에서 보기](https://github.com/BlueHeartsWorkShop/vault-mem/tree/main/packages/core)
 
 로컬 Markdown 지식 저장소를 구축하고 검색하는 TypeScript 엔진입니다. SQLite FTS5 인덱싱, 선택적 하이브리드 벡터 검색, 설정 및 프로바이더 헬퍼, Markdown 저장소 유틸리티, 비밀정보 비식별화, 유지보수 파이프라인을 제공합니다.
 
@@ -37,4 +37,4 @@ console.log(response.results);
 
 이 패키지는 설정 및 저장소 헬퍼, SQLite/데이터베이스 유틸리티, 검색 및 토크나이저 API, 프로바이더 팩토리, 비식별화 유틸리티, 스케줄러 함수, 수집기와 파이프라인 함수를 내보냅니다. 공개 API는 `@blueheartsworkshop/vault-mem-core`에서 직접 가져올 수 있습니다.
 
-[시작하기](../../docs/getting-started.md) · [아키텍처](../../docs/architecture.md) · [설정](../../docs/configuration.md)
+[시작하기](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/docs/getting-started.md) · [아키텍처](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/docs/architecture.md) · [설정](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/docs/configuration.md)

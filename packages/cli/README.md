@@ -3,7 +3,7 @@
 [![npm version](https://img.shields.io/npm/v/@blueheartsworkshop/vault-mem)](https://www.npmjs.com/package/@blueheartsworkshop/vault-mem)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 
-[한국어](./README.ko.md) · [View on GitHub](https://github.com/BlueHeartsWorkShop/vault-mem/tree/main/packages/cli)
+[한국어](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/packages/cli/README.ko.md) · [View on GitHub](https://github.com/BlueHeartsWorkShop/vault-mem/tree/main/packages/cli)
 
 The `vault-mem` CLI initializes a local Markdown vault, runs indexing and maintenance pipelines, searches with SQLite FTS5 plus optional embeddings, exposes an MCP stdio server, registers MCP clients, and starts the local dashboard.
 
@@ -67,4 +67,4 @@ vault-mem monitor --port 4173
 
 Open `http://127.0.0.1:4173`. The listener is restricted to loopback hosts.
 
-[Getting started](../../docs/getting-started.md) · [CLI and MCP reference](../../docs/cli-and-mcp.md) · [Configuration](../../docs/configuration.md)
+[Getting started](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/docs/getting-started.md) · [CLI and MCP reference](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/docs/cli-and-mcp.md) · [Configuration](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/docs/configuration.md)

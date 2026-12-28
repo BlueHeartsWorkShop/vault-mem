@@ -3,7 +3,7 @@
 [![npm version](https://img.shields.io/npm/v/@blueheartsworkshop/vault-mem-monitor)](https://www.npmjs.com/package/@blueheartsworkshop/vault-mem-monitor)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 
-[한국어](./README.ko.md) · [View on GitHub](https://github.com/BlueHeartsWorkShop/vault-mem/tree/main/packages/monitor)
+[한국어](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/packages/monitor/README.ko.md) · [View on GitHub](https://github.com/BlueHeartsWorkShop/vault-mem/tree/main/packages/monitor)
 
 A local status dashboard for vault-mem. It reports provider health, scheduler and job-lock state, vault and `search.db` statistics, Git state, and recent events. It also supports maintenance actions and search tests in the dashboard or MCP App.
 
@@ -43,6 +43,34 @@ The server package also includes plugin bundles under:
 
 - `dist/plugins/claude`
 - `dist/plugins/antigravity`
+- `dist/plugins/codex`
+- `dist/plugins/orca`
+
+## App setup
+
+`vault-mem setup <claude|antigravity|codex|orca>` registers the core `vault-mem` MCP server (search and notes). The plugin bundles above add the Vault Mem Console dashboard.
+
+### Antigravity
+
+Install the `dist/plugins/antigravity` directory as a plugin, then ask to open Vault Mem Console in the side panel.
+
+### Claude Code / Claude Desktop
+
+For Claude Code, load the bundle with `claude --plugin-dir <absolute path>/dist/plugins/claude`. For Claude Desktop, add a `vault-mem-monitor` entry under `mcpServers` in its config that runs `node --no-warnings <absolute path>/dist/mcp-server.mjs`. Then ask to open the vault monitor.
+
+### Codex App
+
+Add `dist/plugins/codex` as a local plugin. If your Codex version does not load it, add this to `~/.codex/config.toml`:
+
+```toml
+[mcp_servers.vault-mem-monitor]
+command = "node"
+args = ["--no-warnings", "<absolute path>/dist/mcp-server.mjs"]
+```
+
+### Orca
+
+Run `vault-mem monitor` and open `http://127.0.0.1:4173` in Orca's built-in browser panel. To connect over MCP instead, use `dist/plugins/orca/orca-mcp.json` with an absolute server path.
 
 ## Library API
 
@@ -79,4 +107,4 @@ curl -H "Authorization: Bearer $VAULT_MEM_MONITOR_TOKEN" \
 
 The `X-Vault-Mem-Token` header is also accepted.
 
-[CLI and MCP reference](../../docs/cli-and-mcp.md) · [Configuration](../../docs/configuration.md) · [Architecture](../../docs/architecture.md)
+[CLI and MCP reference](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/docs/cli-and-mcp.md) · [Configuration](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/docs/configuration.md) · [Architecture](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/docs/architecture.md)

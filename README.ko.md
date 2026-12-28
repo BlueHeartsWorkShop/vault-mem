@@ -120,7 +120,6 @@ cargo test --manifest-path crates/vault-mem-cli/Cargo.toml
 cargo build --release --manifest-path crates/vault-mem-cli/Cargo.toml
 ```
 
-
 ## 엔지니어링 노트
 
 설계 배경과 핵심 아키텍처 트레이드오프는 기술 블로그에서 자세히 다룹니다:

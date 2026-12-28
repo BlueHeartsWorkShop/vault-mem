@@ -3,7 +3,7 @@
 [![npm version](https://img.shields.io/npm/v/@blueheartsworkshop/vault-mem-monitor)](https://www.npmjs.com/package/@blueheartsworkshop/vault-mem-monitor)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 
-[English](./README.md) · [GitHub에서 보기](https://github.com/BlueHeartsWorkShop/vault-mem/tree/main/packages/monitor)
+[English](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/packages/monitor/README.md) · [GitHub에서 보기](https://github.com/BlueHeartsWorkShop/vault-mem/tree/main/packages/monitor)
 
 vault-mem용 로컬 상태 대시보드입니다. 프로바이더 상태, 스케줄러와 작업 잠금 상태, 저장소 및 `search.db` 통계, Git 상태, 최근 이벤트를 보여줍니다. 대시보드와 MCP App에서 유지보수 작업과 검색 테스트도 지원합니다.
 
@@ -43,6 +43,34 @@ MCP 클라이언트에는 절대 패키지 경로를 설정하세요. 공개 도
 
 - `dist/plugins/claude`
 - `dist/plugins/antigravity`
+- `dist/plugins/codex`
+- `dist/plugins/orca`
+
+## 앱별 설정
+
+`vault-mem setup <claude|antigravity|codex|orca>`는 코어 `vault-mem` MCP 서버(검색·노트)를 등록합니다. Vault Mem Console 대시보드는 위의 플러그인 번들로 추가합니다.
+
+### Antigravity
+
+`dist/plugins/antigravity` 디렉터리를 플러그인으로 설치한 뒤, 사이드 패널에서 Vault Mem Console을 열어 달라고 요청하세요.
+
+### Claude Code / Claude Desktop
+
+Claude Code는 `claude --plugin-dir <절대 경로>/dist/plugins/claude`로 번들을 불러옵니다. Claude Desktop은 설정 파일의 `mcpServers`에 `node --no-warnings <절대 경로>/dist/mcp-server.mjs`를 실행하는 `vault-mem-monitor` 항목을 추가하세요. 그런 다음 vault monitor를 열어 달라고 요청합니다.
+
+### Codex App
+
+`dist/plugins/codex`를 로컬 플러그인으로 추가하세요. 사용 중인 Codex 버전에서 불러오지 못하면 `~/.codex/config.toml`에 다음을 추가합니다.
+
+```toml
+[mcp_servers.vault-mem-monitor]
+command = "node"
+args = ["--no-warnings", "<절대 경로>/dist/mcp-server.mjs"]
+```
+
+### Orca
+
+`vault-mem monitor`를 실행하고 Orca 내장 브라우저 패널에서 `http://127.0.0.1:4173`을 여세요. MCP로 연결하려면 `dist/plugins/orca/orca-mcp.json`의 서버 경로를 절대 경로로 바꿔 사용합니다.
 
 ## 라이브러리 API
 
@@ -79,4 +107,4 @@ curl -H "Authorization: Bearer $VAULT_MEM_MONITOR_TOKEN" \
 
 `X-Vault-Mem-Token` 헤더도 사용할 수 있습니다.
 
-[CLI 및 MCP 참조](../../docs/cli-and-mcp.md) · [설정](../../docs/configuration.md) · [아키텍처](../../docs/architecture.md)
+[CLI 및 MCP 참조](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/docs/cli-and-mcp.md) · [설정](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/docs/configuration.md) · [아키텍처](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/docs/architecture.md)
