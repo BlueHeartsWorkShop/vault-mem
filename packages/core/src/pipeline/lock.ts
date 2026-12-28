@@ -157,7 +157,12 @@ export function acquireJobLock(
       } catch (err) {
         const code = (err as NodeJS.ErrnoException).code;
         if (code === "ENOENT") continue;
-        if (code !== "EEXIST" && code !== "ENOTEMPTY") throw err;
+        // On Windows NTFS, renameSync onto an existing directory throws EPERM/EACCES instead of EEXIST/ENOTEMPTY.
+        const isExistingTarget =
+          code === "EEXIST" ||
+          code === "ENOTEMPTY" ||
+          ((code === "EPERM" || code === "EACCES") && fs.existsSync(dir));
+        if (!isExistingTarget) throw err;
         let files: string[];
         try {
           files = findOwnerFiles(dir);

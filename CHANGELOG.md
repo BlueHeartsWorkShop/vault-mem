@@ -6,6 +6,13 @@ This file records notable changes to vault-mem. It follows [Keep a Changelog](ht
 
 ## [Unreleased]
 
+## [0.2.5] - 2026-12-29
+
+### Fixed
+
+- Treat `EPERM` and `EACCES` from `fs.renameSync` as an existing-target collision when `dir` already exists in `acquireJobLock` (`packages/core/src/pipeline/lock.ts`), fixing Windows NTFS stale/corrupt lock recovery while still rethrowing genuine permission errors.
+- Guard the POSIX `0o600` file-mode assertion in `packages/core/test/audit-round1.test.ts` with `process.platform !== "win32"` and add regression tests simulating Windows `EPERM`/`EACCES` lock rename collisions and missing-target rethrows.
+
 ## [0.2.4] - 2026-12-28
 
 ### Fixed
@@ -138,7 +145,11 @@ This file records notable changes to vault-mem. It follows [Keep a Changelog](ht
 - Added vault path and SQLite symlink checks, expanded secret redaction, and hardened Monitor host and origin checks. ([`fcf30f2`](https://github.com/BlueHeartsWorkShop/vault-mem/commit/fcf30f2), [`ce37180`](https://github.com/BlueHeartsWorkShop/vault-mem/commit/ce37180))
 - Added optional Monitor API token authentication, restricted automatic Git commits to selected vault paths, and protected existing notes against pipeline filename collisions. ([`9034d84`](https://github.com/BlueHeartsWorkShop/vault-mem/commit/9034d84))
 
-[Unreleased]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.2.5...HEAD
+[0.2.5]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.2.4...v0.2.5
+[0.2.4]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.2.3...v0.2.4
+[0.2.3]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.2.2...v0.2.3
+[0.2.2]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.1.6...v0.2.0
 [0.1.6]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.1.5...v0.1.6

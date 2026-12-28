@@ -6,6 +6,13 @@ vault-mem의 주요 변경 사항을 기록합니다. [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+## [0.2.5] - 2026-12-29
+
+### 수정
+
+- `acquireJobLock`(`packages/core/src/pipeline/lock.ts`)에서 `fs.renameSync`가 `EPERM`/`EACCES`를 던지더라도 대상 `dir`이 이미 존재하면 기존 락 충돌로 간주해 복구 루프로 진입하도록 수정하고(Windows NTFS 대응), 대상이 없을 때의 실제 권한 오류는 그대로 다시 던지도록 보존했습니다.
+- `packages/core/test/audit-round1.test.ts`의 POSIX `0o600` 권한 비트 단언에 `process.platform !== "win32"` 가드를 추가하고, Windows `EPERM`/`EACCES` 충돌 복구 및 미존재 시 rethrow 시뮬레이션 회귀 테스트를 추가했습니다.
+
 ## [0.2.4] - 2026-12-28
 
 ### 수정
@@ -138,7 +145,11 @@ vault-mem의 주요 변경 사항을 기록합니다. [Keep a Changelog](https:/
 - 볼트 경로 및 SQLite 심볼릭 링크 검사를 추가하고, 비밀값 마스킹 범위를 넓혔으며, Monitor의 Host 및 Origin 검사를 강화했습니다. ([`fcf30f2`](https://github.com/BlueHeartsWorkShop/vault-mem/commit/fcf30f2), [`ce37180`](https://github.com/BlueHeartsWorkShop/vault-mem/commit/ce37180))
 - 선택적 Monitor API 토큰 인증을 추가하고, 자동 Git 커밋을 선택된 볼트 경로로 제한했으며, 파이프라인에서 파일 이름이 겹칠 때 기존 노트를 보호합니다. ([`9034d84`](https://github.com/BlueHeartsWorkShop/vault-mem/commit/9034d84))
 
-[Unreleased]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.2.5...HEAD
+[0.2.5]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.2.4...v0.2.5
+[0.2.4]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.2.3...v0.2.4
+[0.2.3]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.2.2...v0.2.3
+[0.2.2]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.1.6...v0.2.0
 [0.1.6]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.1.5...v0.1.6

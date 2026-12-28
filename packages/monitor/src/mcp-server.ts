@@ -73,7 +73,7 @@ export function createMonitorMcpServer(): McpServer {
   const appOnly = { ui: { visibility: ["app"] } };
   const server = new McpServer({
     name: "vault-mem-monitor",
-    version: "0.2.4",
+    version: "0.2.5",
   });
 
   server.registerResource(

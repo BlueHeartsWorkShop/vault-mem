@@ -344,6 +344,35 @@ details summary { cursor: pointer; font-weight: 600; font-size: 12px; color: var
   border-color: var(--accent);
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent), var(--shadow);
 }
+.review-summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--border));
+  border-inline-start: 3px solid var(--accent);
+  background: var(--accent-soft);
+  font-size: 12px;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+}
+.review-summary-title { font-weight: 700; color: var(--text); }
+.review-summary-lead { color: var(--text); }
+.review-summary-list {
+  margin: 0;
+  padding-inline-start: 16px;
+  display: grid;
+  gap: 3px;
+  color: var(--muted);
+  font-size: 11.5px;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+.review-summary-list li { min-inline-size: 0; overflow-wrap: anywhere; }
+.review-summary-list strong { color: var(--text); font-weight: 650; }
+.review-summary-list code { font-size: 11px; overflow-wrap: anywhere; }
 .compare { display: grid; gap: 8px; }
 .compare-item {
   min-inline-size: 0;

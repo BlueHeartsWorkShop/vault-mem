@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { loadConfig, saveConfig } from "../src/config.js";
 import { getDbStats } from "../src/db.js";
 import { ClaudeCodeIngestor } from "../src/ingestors/claude-code.js";
@@ -43,6 +43,50 @@ describe("audit round 1 — core regressions", () => {
       const lock3 = acquireJobLock(vault, "test-3");
       expect(lock3).not.toBeNull();
       lock3!.release();
+    } finally {
+      fs.rmSync(vault, { recursive: true, force: true });
+    }
+  });
+
+  it("handles Windows EPERM/EACCES renameSync when target lock dir exists, and rethrows when missing", () => {
+    const vault = makeVault();
+    try {
+      const lockDir = path.join(vault, ".vault-mem", "job.lock");
+      const origRename = fs.renameSync.bind(fs);
+
+      for (const code of ["EPERM", "EACCES"] as const) {
+        fs.mkdirSync(lockDir, { recursive: true });
+        fs.writeFileSync(path.join(lockDir, "owner.json"), "{corrupt", "utf8");
+        let injected = false;
+        const spy = vi.spyOn(fs, "renameSync").mockImplementation((oldPath, newPath) => {
+          if (!injected && path.basename(String(newPath)) === "job.lock" && fs.existsSync(newPath)) {
+            injected = true;
+            const err = Object.assign(new Error(`${code}: simulated rename failure`), { code });
+            throw err;
+          }
+          return origRename(oldPath, newPath);
+        });
+        try {
+          const lock = acquireJobLock(vault, `win-${code}`);
+          expect(injected).toBe(true);
+          expect(lock).not.toBeNull();
+          lock!.release();
+        } finally {
+          spy.mockRestore();
+        }
+      }
+
+      // Genuine permission error (target dir does not exist) must still throw.
+      expect(fs.existsSync(lockDir)).toBe(false);
+      const errSpy = vi.spyOn(fs, "renameSync").mockImplementation(() => {
+        const err = Object.assign(new Error("EPERM: real permission denied"), { code: "EPERM" });
+        throw err;
+      });
+      try {
+        expect(() => acquireJobLock(vault, "real-eperm")).toThrow(/EPERM/);
+      } finally {
+        errSpy.mockRestore();
+      }
     } finally {
       fs.rmSync(vault, { recursive: true, force: true });
     }
@@ -134,7 +178,9 @@ describe("audit round 1 — core regressions", () => {
       const cfgPath = path.join(dir, "config.json");
       const cfg = loadConfig({ vault: dir, configPath: cfgPath });
       saveConfig(cfg, cfgPath);
-      expect(fs.statSync(cfgPath).mode & 0o777).toBe(0o600);
+      if (process.platform !== "win32") {
+        expect(fs.statSync(cfgPath).mode & 0o777).toBe(0o600);
+      }
       expect(JSON.parse(fs.readFileSync(cfgPath, "utf8")).vault).toBe(dir);
 
       const linkPath = path.join(dir, "link.json");

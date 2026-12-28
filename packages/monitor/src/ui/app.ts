@@ -41,6 +41,14 @@ const en = {
   supersededBadge: "SUPERSEDED", pipeline: "Pipeline activity", noEvents: "No pipeline events yet.",
   ok: "OK", warn: "Warning", error: "Error", actionOutput: "Latest action output", noOutput: "No action run in this session.",
   failed: "Operation failed", done: "Complete", busy: "Busy",
+  changeSummary: "What will change",
+  changeSummaryLead: "Approving marks the older page as superseded and links it to the newer active page.",
+  changeModifiedLabel: "Modified file",
+  changeModifiedDetail: "frontmatter only (status -> superseded, adds superseded_by). Body is kept and can be restored anytime in Explorer.",
+  changeUnchangedLabel: "Unchanged file",
+  changeUnchangedDetail: "stays active without modification.",
+  changeIndexLabel: "Auto-update & dismiss",
+  changeIndexDetail: "Rebuilds wiki/index.md and search.db on approval. Dismissing only hides this suggestion without modifying files.",
 };
 type Label = keyof typeof en;
 
@@ -80,6 +88,14 @@ const ko: Record<Label, string> = {
   supersededBadge: "대체됨", pipeline: "파이프라인 활동", noEvents: "파이프라인 이벤트가 아직 없습니다.",
   ok: "정상", warn: "경고", error: "오류", actionOutput: "최근 작업 출력", noOutput: "이 세션에서 실행한 작업이 없습니다.",
   failed: "작업 실패", done: "완료", busy: "실행 중",
+  changeSummary: "변경 요약",
+  changeSummaryLead: "승인하면 이전 문서를 대체됨(superseded)으로 표시하고 새 활성 문서로 연결합니다.",
+  changeModifiedLabel: "수정 파일",
+  changeModifiedDetail: "프론트매터만 변경(status -> superseded, superseded_by 추가). 본문은 삭제되지 않으며 탐색기에서 언제든 복원할 수 있습니다.",
+  changeUnchangedLabel: "유지 파일",
+  changeUnchangedDetail: "수정하지 않고 활성 문서로 그대로 유지됩니다.",
+  changeIndexLabel: "자동 반영 · 기각",
+  changeIndexDetail: "승인 시 wiki/index.md와 search.db가 자동 갱신됩니다. 기각하면 파일 변경 없이 이 제안만 숨깁니다.",
 };
 
 const tabNames = ["overview", "reviews", "explorer", "search", "activity"] as const;
@@ -208,7 +224,7 @@ function applyHostContext(ctx?: ReturnType<App["getHostContext"]>): void {
 
 async function connectApp(): Promise<App | undefined> {
   if (window.parent === window) return undefined;
-  const app = new App({ name: "Vault Mem Monitor", version: "0.2.4" }, {});
+  const app = new App({ name: "Vault Mem Monitor", version: "0.2.5" }, {});
   let useResults = true;
   app.onhostcontextchanged = () => { if (useResults) applyHostContext(app.getHostContext()); };
   app.ontoolresult = (result) => {
@@ -689,6 +705,27 @@ function diffSection(review: PendingReview): HTMLElement {
   return section;
 }
 
+function reviewSummarySection(review: PendingReview): HTMLElement {
+  const box = el("div", "review-summary");
+  const list = el("ul", "review-summary-list");
+  const item = (label: string, body: (Node | string)[]): HTMLLIElement => {
+    const li = el("li");
+    li.append(el("strong", "", `${label}:`), " ", ...body);
+    return li;
+  };
+  list.append(
+    item(tr("changeModifiedLabel"), [el("code", "", review.oldRel), " — ", tr("changeModifiedDetail")]),
+    item(tr("changeUnchangedLabel"), [el("code", "", review.newRel), " — ", tr("changeUnchangedDetail")]),
+    item(tr("changeIndexLabel"), [tr("changeIndexDetail")]),
+  );
+  box.append(
+    el("div", "review-summary-title", tr("changeSummary")),
+    el("p", "review-summary-lead", tr("changeSummaryLead")),
+    list,
+  );
+  return box;
+}
+
 function reviewCard(review: PendingReview): HTMLElement {
   const card = el("article", "card stack review-card");
   card.dataset.id = review.id;
@@ -722,7 +759,7 @@ function reviewCard(review: PendingReview): HTMLElement {
   approve.disabled = dismiss.disabled = state.mutating;
   actions.append(approve, dismiss);
 
-  card.append(head, meter, reasons, compare, diffSection(review), actions);
+  card.append(head, meter, reasons, compare, reviewSummarySection(review), diffSection(review), actions);
   return card;
 }
 
