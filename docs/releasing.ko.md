@@ -79,13 +79,14 @@ git push origin v1.2.3
 | :--- | :--- |
 | `build-rust` | Linux, macOS, Windows 릴리스 빌드 후 `.tar.gz` / `.zip` 패키징 |
 | `github-release` | 압축 파일 3개 첨부. 태그에 `-`가 있으면 prerelease 표시 |
-| `publish-npm` | Environment `npm`, Node 22, pnpm 10. frozen install, build, test, pack dry run, `pnpm -r publish --access public` |
+| `publish-npm` | Environment `npm`, Node 24, pnpm 10, OIDC Trusted Publishing. frozen install, build, test, pack dry run, `pnpm -r publish --access public --no-git-checks --provenance` |
 | `publish-crates` | `cargo publish --dry-run` 후 `cargo publish` |
 
 | Secret | 사용 Job | 없을 때 |
 | :--- | :--- | :--- |
-| `NPM_TOKEN` | `publish-npm` | 게시를 건너뛰고 Job은 **성공** 처리 |
 | `CARGO_REGISTRY_TOKEN` | `publish-crates` | 게시를 건너뛰고 Job은 **성공** 처리 |
+
+> `publish-npm`은 npm OIDC Trusted Publishing을 사용하므로 `NPM_TOKEN` 시크릿이 필요하지 않습니다. 각 npm 패키지에 `BlueHeartsWorkShop/vault-mem`과 `release.yml`(environment `npm`)을 trusted publisher로 등록하세요.
 
 세 게시 Job은 서로 독립적이므로 레지스트리 게시가 실패해도 GitHub Release는 생성될 수 있습니다. 워크플로는 npm publish에 `--tag`를 넘기지 않으므로, prerelease 버전을 푸시하기 전에 어떤 dist-tag가 붙는지 확인하세요.
 

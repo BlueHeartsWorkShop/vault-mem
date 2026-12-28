@@ -79,13 +79,14 @@ push tag v*
 | :--- | :--- |
 | `build-rust` | Release build on Linux, macOS, and Windows; packages `.tar.gz` / `.zip` |
 | `github-release` | Attaches the three archives; marks a prerelease if the tag contains `-` |
-| `publish-npm` | Environment `npm`; Node 22, pnpm 10; frozen install, build, test, pack dry run, `pnpm -r publish --access public` |
+| `publish-npm` | Environment `npm`; Node 24, pnpm 10, OIDC Trusted Publishing; frozen install, build, test, pack dry run, `pnpm -r publish --access public --no-git-checks --provenance` |
 | `publish-crates` | `cargo publish --dry-run`, then `cargo publish` |
 
 | Secret | Used by | If missing |
 | :--- | :--- | :--- |
-| `NPM_TOKEN` | `publish-npm` | Publish is skipped and the job **succeeds** |
 | `CARGO_REGISTRY_TOKEN` | `publish-crates` | Publish is skipped and the job **succeeds** |
+
+> `publish-npm` uses npm OIDC Trusted Publishing (no `NPM_TOKEN` secret required). Register `BlueHeartsWorkShop/vault-mem` and `release.yml` (environment `npm`) as a trusted publisher on each npm package.
 
 The three publishing jobs are independent: a GitHub Release can exist even if a registry publish failed. The workflow passes no `--tag` to npm publish, so check how a prerelease version would be tagged before pushing one.
 
