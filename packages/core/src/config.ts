@@ -40,6 +40,7 @@ const SafePipelineSchema = z.object({
 const LlmSchema = SafeLlmSchema.extend({
   provider: z.enum(["openai-compatible", "ollama"]).default("openai-compatible"),
   url: z.string().default("http://127.0.0.1:11434/v1"),
+  fallbackUrl: z.string().optional(),
   fallbackModel: z.string().optional(),
   apiKeyEnv: z.string().optional(),
   apiKey: z.string().optional(),
@@ -276,6 +277,9 @@ export function loadConfig(
   if (includeEnvApiKeys && env.VAULT_MEM_LLM_API_KEY !== undefined && env.VAULT_MEM_LLM_API_KEY.trim() !== "") {
     candidate.llm.apiKey = env.VAULT_MEM_LLM_API_KEY.trim();
   }
+  if (env.VAULT_MEM_LLM_FALLBACK_URL !== undefined && env.VAULT_MEM_LLM_FALLBACK_URL.trim() !== "") {
+    candidate.llm.fallbackUrl = env.VAULT_MEM_LLM_FALLBACK_URL.trim();
+  }
   const embedEnabled = parseEnvBool(env.VAULT_MEM_EMBED_ENABLED);
   if (embedEnabled !== undefined) {
     candidate.embed.enabled = embedEnabled;
@@ -317,13 +321,16 @@ export function redactConfigSecrets(cfg: VaultMemConfig): VaultMemConfig {
     }
   }
 
-  function redact<T extends { apiKey?: string; url: string }>(section: T): T {
+  function redact<T extends { apiKey?: string; url: string; fallbackUrl?: string }>(section: T): T {
     const redacted = { ...section };
     if (redacted.apiKey !== undefined && redacted.apiKey !== "") {
       redacted.apiKey = "***";
     }
     if (redacted.url) {
       redacted.url = redactUrlPassword(redacted.url);
+    }
+    if (redacted.fallbackUrl) {
+      redacted.fallbackUrl = redactUrlPassword(redacted.fallbackUrl);
     }
     return redacted;
   }

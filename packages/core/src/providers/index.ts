@@ -22,6 +22,7 @@ export function createLlmProvider(cfg: VaultMemConfig): LlmProvider {
     url: cfg.llm.url,
     model: cfg.llm.model,
     fallbackModel: cfg.llm.fallbackModel,
+    fallbackUrl: cfg.llm.fallbackUrl,
     apiKey: resolveApiKey(cfg.llm, "VAULT_MEM_LLM_API_KEY"),
     timeoutMs: cfg.llm.timeoutMs,
   });

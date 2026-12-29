@@ -10,6 +10,7 @@ import {
   loadConfig,
   MAX_CONFIG_SIZE,
   migrateConfigToYaml,
+  redactConfigSecrets,
   resolveConfigDir,
   resolveConfigPath,
   resolveDefaultYamlConfigPath,
@@ -198,14 +199,44 @@ pipeline: { maxTurnsPerBatch: 100 }
     const cfg = loadConfig({
       configPath: path.join(vault, "missing.yaml"),
       vault,
-      llm: { url: "https://user:secret@host/v1", apiKey: "token" },
+      llm: { url: "https://user:secret@host/v1", apiKey: "token", fallbackUrl: "https://user:pass@host2/v1" },
       embed: { url: "https://other:p%40ss@host/v1", apiKey: "" },
     });
     expect(parseYaml(formatConfigYaml(cfg, { redactApiKeys: true }))).toMatchObject({
-      llm: { url: "https://user:***@host/v1", apiKey: "***" },
+      llm: { url: "https://user:***@host/v1", apiKey: "***", fallbackUrl: "https://user:***@host2/v1" },
       embed: { url: "https://other:***@host/v1", apiKey: "" },
     });
     expect(parseYaml(formatConfigYaml(cfg))).toEqual(cfg);
+  });
+
+  it("parses llm.fallbackUrl from config", () => {
+    const vault = makeTmp();
+    const cfgPath = path.join(vault, "config.yaml");
+    fs.writeFileSync(cfgPath, "llm:\n  fallbackUrl: http://192.168.1.50:11434/v1\n  fallbackModel: local-llama\n");
+    const cfg = loadConfig({ configPath: cfgPath, vault });
+    expect(cfg.llm.fallbackUrl).toBe("http://192.168.1.50:11434/v1");
+    expect(cfg.llm.fallbackModel).toBe("local-llama");
+  });
+
+  it("overrides llm.fallbackUrl via VAULT_MEM_LLM_FALLBACK_URL env", () => {
+    const vault = makeTmp();
+    const cfgPath = path.join(vault, "config.yaml");
+    fs.writeFileSync(cfgPath, "llm:\n  url: http://127.0.0.1:11434/v1\n");
+    vi.stubEnv("VAULT_MEM_LLM_FALLBACK_URL", "http://192.168.1.50:11434/v1");
+    const cfg = loadConfig({ configPath: cfgPath, vault });
+    expect(cfg.llm.fallbackUrl).toBe("http://192.168.1.50:11434/v1");
+    vi.unstubAllEnvs();
+  });
+
+  it("redacts password in llm.fallbackUrl via redactConfigSecrets", () => {
+    const cfg = loadConfig({
+      configPath: path.join(makeTmp(), "missing.yaml"),
+      vault: makeTmp(),
+      llm: { url: "https://user:secret@host/v1", fallbackUrl: "https://user:pass@host2/v1", apiKey: "token" },
+    });
+    const redacted = redactConfigSecrets(cfg);
+    expect(redacted.llm.fallbackUrl).toBe("https://user:***@host2/v1");
+    expect(redacted.llm.apiKey).toBe("***");
   });
 
   it.skipIf(process.platform === "win32")("rejects symlinked configs, override directories, and save targets", () => {

@@ -64,6 +64,9 @@
         "fallbackModel": {
           "type": "string"
         },
+        "fallbackUrl": {
+          "type": "string"
+        },
         "apiKeyEnv": {
           "type": "string"
         },

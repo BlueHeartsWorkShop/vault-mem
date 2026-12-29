@@ -27,19 +27,25 @@ export class OpenAiCompatLlmProvider implements LlmProvider {
   readonly url: string;
   readonly model: string;
   private readonly fallbackModel?: string;
+  private readonly fallbackUrl?: string;
   private readonly apiKey?: string;
   private readonly timeoutMs: number;
+  private primaryReachableCache?: { at: number; ok: boolean };
 
   constructor(options: {
     url: string;
     model: string;
     fallbackModel?: string;
+    fallbackUrl?: string;
     apiKey?: string;
     timeoutMs?: number;
   }) {
     this.url = normalizeBaseUrl(options.url);
     this.model = options.model;
     this.fallbackModel = options.fallbackModel;
+    this.fallbackUrl = options.fallbackUrl
+      ? normalizeBaseUrl(options.fallbackUrl)
+      : undefined;
     this.apiKey = options.apiKey;
     this.timeoutMs = options.timeoutMs ?? 120_000;
   }
@@ -48,6 +54,7 @@ export class OpenAiCompatLlmProvider implements LlmProvider {
     model: string,
     messages: ChatMessage[],
     options: ChatOptions,
+    baseUrl: string = this.url,
   ): Promise<string> {
     const body: Record<string, unknown> = {
       model,
@@ -61,7 +68,7 @@ export class OpenAiCompatLlmProvider implements LlmProvider {
         json_schema: { name: "output", schema: options.jsonSchema },
       };
     }
-    const res = await fetch(`${this.url}/chat/completions`, {
+    const res = await fetch(`${baseUrl}/chat/completions`, {
       method: "POST",
       headers: buildHeaders(this.apiKey),
       body: JSON.stringify(body),
@@ -78,14 +85,32 @@ export class OpenAiCompatLlmProvider implements LlmProvider {
   }
 
   async chat(messages: ChatMessage[], options: ChatOptions = {}): Promise<string> {
+    const hasFallback = Boolean(
+      (this.fallbackUrl && this.fallbackUrl !== this.url) ||
+        (this.fallbackModel && this.fallbackModel !== this.model),
+    );
+    const fbUrl = this.fallbackUrl ?? this.url;
+    const fbModel = this.fallbackModel ?? this.model;
+
+    if (this.fallbackUrl && this.fallbackUrl !== this.url) {
+      const primaryOk = await this.isPrimaryReachable();
+      if (!primaryOk) {
+        const text = await this.requestChat(fbModel, messages, options, fbUrl);
+        return options.jsonSchema ? text : stripCodeFence(text);
+      }
+    }
+
     try {
       const text = await this.requestChat(this.model, messages, options);
       return options.jsonSchema ? text : stripCodeFence(text);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      const retryable = /HTTP (?:429|503|507)\b|memory|timeout/i.test(msg);
-      if (retryable && this.fallbackModel && this.fallbackModel !== this.model) {
-        const text = await this.requestChat(this.fallbackModel, messages, options);
+      const retryable = /HTTP (?:429|500|502|503|504|507)\b|memory|timeout|abort|fetch failed|econnrefused|ehostunreach|enetunreach|etimedout|network|socket/i.test(msg);
+      if (retryable && hasFallback) {
+        if (this.fallbackUrl && this.fallbackUrl !== this.url) {
+          this.primaryReachableCache = { at: Date.now(), ok: false };
+        }
+        const text = await this.requestChat(fbModel, messages, options, fbUrl);
         return options.jsonSchema ? text : stripCodeFence(text);
       }
       throw err;
@@ -97,24 +122,31 @@ export class OpenAiCompatLlmProvider implements LlmProvider {
     schema: Record<string, unknown>,
     options: Omit<ChatOptions, "jsonSchema"> = {},
   ): Promise<T> {
+    const hasFallback = Boolean(
+      (this.fallbackUrl && this.fallbackUrl !== this.url) ||
+        (this.fallbackModel && this.fallbackModel !== this.model),
+    );
+    const fbUrl = this.fallbackUrl ?? this.url;
+    const fbModel = this.fallbackModel ?? this.model;
+
     const raw = await this.chat(messages, { ...options, jsonSchema: schema });
     try {
       return parseJsonResponse<T>(raw);
     } catch (err) {
-      if (this.fallbackModel && this.fallbackModel !== this.model) {
-        const fbRaw = await this.requestChat(this.fallbackModel, messages, {
+      if (hasFallback) {
+        const fbRaw = await this.requestChat(fbModel, messages, {
           ...options,
           jsonSchema: schema,
-        });
+        }, fbUrl);
         return parseJsonResponse<T>(fbRaw);
       }
       throw err;
     }
   }
 
-  async health(): Promise<ProviderHealth> {
+  private async checkHealth(baseUrl: string, model: string): Promise<ProviderHealth> {
     try {
-      const res = await fetch(`${this.url}/models`, {
+      const res = await fetch(`${baseUrl}/models`, {
         headers: buildHeaders(this.apiKey),
         signal: AbortSignal.timeout(2000),
       });
@@ -122,7 +154,7 @@ export class OpenAiCompatLlmProvider implements LlmProvider {
         return {
           online: false,
           provider: this.name,
-          url: this.url,
+          url: baseUrl,
           models: [],
           modelReachable: false,
           error: `HTTP ${res.status}`,
@@ -137,20 +169,69 @@ export class OpenAiCompatLlmProvider implements LlmProvider {
       return {
         online: true,
         provider: this.name,
-        url: this.url,
+        url: baseUrl,
         models,
-        modelReachable: models.length === 0 || models.includes(this.model),
+        modelReachable: models.length === 0 || models.includes(model),
       };
     } catch (err) {
       return {
         online: false,
         provider: this.name,
-        url: this.url,
+        url: baseUrl,
         models: [],
         modelReachable: false,
         error: err instanceof Error ? err.message : String(err),
       };
     }
+  }
+
+  private async isPrimaryReachable(): Promise<boolean> {
+    if (!this.fallbackUrl || this.fallbackUrl === this.url) {
+      return true;
+    }
+    const now = Date.now();
+    if (this.primaryReachableCache) {
+      const cache = this.primaryReachableCache;
+      if (cache.ok && now - cache.at < 15_000) {
+        return true;
+      }
+      if (!cache.ok && now - cache.at < 60_000) {
+        return false;
+      }
+    }
+    try {
+      const res = await fetch(`${this.url}/models`, {
+        headers: buildHeaders(this.apiKey),
+        signal: AbortSignal.timeout(2000),
+      });
+      const ok = res.ok;
+      this.primaryReachableCache = { at: now, ok };
+      return ok;
+    } catch {
+      this.primaryReachableCache = { at: now, ok: false };
+      return false;
+    }
+  }
+
+  async health(): Promise<ProviderHealth> {
+    const primary = await this.checkHealth(this.url, this.model);
+    if (primary.online) {
+      return primary;
+    }
+    if (this.fallbackUrl && this.fallbackUrl !== this.url) {
+      const fb = await this.checkHealth(this.fallbackUrl, this.fallbackModel ?? this.model);
+      if (fb.online) {
+        return fb;
+      }
+    }
+    return {
+      online: false,
+      provider: this.name,
+      url: this.url,
+      models: [],
+      modelReachable: false,
+      error: primary.error,
+    };
   }
 }
 
