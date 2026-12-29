@@ -6,6 +6,26 @@ This file records notable changes to vault-mem. It follows [Keep a Changelog](ht
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-29
+
+### Added
+
+- Declarative YAML configuration with file precedence `config.yaml` → `config.yml` → `config.json`, and safe per-vault overrides in `vault-mem.yaml`.
+- JSON Schema at `schemas/config.schema.json` and the `vault-mem config` subcommands `path`, `show`, `migrate`, `init-vault`, and `schema`.
+- YAML configuration and per-vault override support in the Rust companion, with the same file precedence as the Node CLI.
+
+### Changed
+
+- `vault-mem init` and `vault-mem install` default to `config.yaml` for new configurations. Existing `config.json` files remain fully supported.
+
+### Security
+
+- Both CLIs enforce a strict per-vault override allowlist that blocks privileged settings, including `vault`, `scheduler`, provider endpoints and API keys, `ingestors.markdownDirs`, `pipeline.gitAutoCommit`, and `pipeline.gitAutoPush`.
+- Reject symbolic links with time-of-check to time-of-use (TOCTOU) mitigations, cap config files at 1 MiB, and limit YAML alias expansion.
+- Harden config file and directory permissions with modes `0600` and `0700`, respectively.
+- Redact URL userinfo and API keys in `vault-mem config show`.
+- Isolate uninstall operations that use `--config` from the default installation.
+
 ## [0.3.0] - 2026-12-29
 
 ### Added
@@ -157,7 +177,8 @@ This file records notable changes to vault-mem. It follows [Keep a Changelog](ht
 - Added vault path and SQLite symlink checks, expanded secret redaction, and hardened Monitor host and origin checks. ([`fcf30f2`](https://github.com/BlueHeartsWorkShop/vault-mem/commit/fcf30f2), [`ce37180`](https://github.com/BlueHeartsWorkShop/vault-mem/commit/ce37180))
 - Added optional Monitor API token authentication, restricted automatic Git commits to selected vault paths, and protected existing notes against pipeline filename collisions. ([`9034d84`](https://github.com/BlueHeartsWorkShop/vault-mem/commit/9034d84))
 
-[Unreleased]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.2.5...v0.3.0
 [0.2.5]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.2.4...v0.2.5
 [0.2.4]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.2.3...v0.2.4

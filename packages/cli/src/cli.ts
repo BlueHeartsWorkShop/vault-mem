@@ -8,12 +8,19 @@ import {
   createEmbedProvider,
   dismissReview,
   expandTilde,
+  formatConfigYaml,
+  formatVaultOverrideTemplate,
+  getConfigJsonSchema,
   getScheduler,
   initVault,
   lint,
   listPendingReviews,
   loadConfig,
+  migrateConfigToYaml,
   promote,
+  redactConfigSecrets,
+  resolveConfigPath,
+  resolveVaultConfigPath,
   runNightly,
   runTick,
   runWeekly,
@@ -21,6 +28,8 @@ import {
   search,
   supersedePage,
   sync,
+  writeAtomically,
+  type ConfigOverrides,
   type Locale,
 } from "@blueheartsworkshop/vault-mem-core";
 import {
@@ -40,7 +49,7 @@ import { setupAgent, SETUP_TARGETS, type SetupTarget } from "./setup.js";
 // Flags that never take a value, so `install --dry-run <dir>` keeps <dir> positional.
 const BOOLEAN_FLAGS = new Set([
   "dry-run", "json", "no-schedule", "no-global", "no-sync", "no-git",
-  "keep-config", "remove-vault", "remove-global", "pull-ollama", "exclude-superseded", "all", "report",
+  "keep-config", "keep-json", "force", "remove-vault", "remove-global", "pull-ollama", "exclude-superseded", "all", "report",
 ]);
 
 function parseFlags(argv: string[]): { positional: string[]; flags: Record<string, string | boolean> } {
@@ -78,6 +87,11 @@ Remove cleanly (vault Markdown files are kept by default):
 
 Usage:
   vault-mem init [<dir> | --vault <dir>] [--locale en|ko]
+  vault-mem config path [--json]
+  vault-mem config show [--json]
+  vault-mem config migrate [--keep-json] [--dry-run] [--json]
+  vault-mem config init-vault [--vault <dir>] [--force]
+  vault-mem config schema
   vault-mem search <query> [--k 5] [--exclude-superseded] [--json]
   vault-mem index
   vault-mem sync
@@ -98,11 +112,85 @@ Usage:
 `);
 }
 
+function runConfigCommand(
+  subcommand: string | undefined,
+  overrides: ConfigOverrides,
+  flags: Record<string, string | boolean>,
+): void {
+  switch (subcommand) {
+  case "path": {
+    const configPath = path.resolve(expandTilde(overrides.configPath ?? resolveConfigPath()));
+    const { vault } = loadConfig({ ...overrides, configPath }, { includeVaultOverride: false });
+    const overridePath = resolveVaultConfigPath(vault);
+    const global = { path: configPath, exists: fs.existsSync(configPath) };
+    const local = { path: overridePath ?? path.join(vault, "vault-mem.yaml"), exists: Boolean(overridePath) };
+    console.log(flags.json ? JSON.stringify({ global, vault: local }, null, 2)
+      : [`Global config: ${global.path} (${global.exists ? "exists" : "missing"})`,
+        `Vault override: ${local.path} (${local.exists ? "exists" : "missing"})`].join("\n"));
+    break;
+  }
+  case "show": {
+    const cfg = loadConfig(overrides);
+    if (flags.json) {
+      console.log(JSON.stringify(redactConfigSecrets(cfg), null, 2));
+    } else {
+      process.stdout.write(formatConfigYaml(cfg, { redactApiKeys: true }));
+    }
+    break;
+  }
+  case "migrate": {
+    const result = migrateConfigToYaml({
+      configPath: overrides.configPath,
+      keepJson: flags["keep-json"] === true,
+      dryRun: flags["dry-run"] === true,
+    });
+    if (flags.json) {
+      console.log(JSON.stringify(result, null, 2));
+    } else if (result.status === "skipped") {
+      console.log(`YAML config already exists: ${result.targetPath}`);
+    } else {
+      console.log(`${result.dryRun ? "Would migrate" : "Migrated"} ${result.sourcePath} to ${result.targetPath}`);
+      if (result.backupPath) console.log(`${result.dryRun ? "Would back up" : "Backed up"} JSON to ${result.backupPath}`);
+    }
+    const envPath = process.env.VAULT_MEM_CONFIG?.trim();
+    if (result.status === "migrated" && envPath && path.resolve(expandTilde(envPath)) === result.sourcePath) {
+      console.warn(`Update VAULT_MEM_CONFIG to ${result.targetPath}`);
+    }
+    break;
+  }
+  case "init-vault": {
+    const vault = overrides.vault
+      ? path.resolve(expandTilde(overrides.vault))
+      : loadConfig(overrides, { includeVaultOverride: false }).vault;
+    const vaultStat = fs.lstatSync(vault, { throwIfNoEntry: false });
+    if (!vaultStat) {
+      throw new Error(`Vault directory does not exist: ${vault}. Run "vault-mem init" first.`);
+    }
+    if (!vaultStat.isDirectory() && !vaultStat.isSymbolicLink()) {
+      throw new Error(`Vault path is not a directory: ${vault}`);
+    }
+    const target = assertInsideVault(vault, path.join(vault, "vault-mem.yaml"));
+    const exclusive = flags.force !== true;
+    if (exclusive && fs.lstatSync(target, { throwIfNoEntry: false })) {
+      throw new Error(`Vault override already exists: ${target}. Use --force to replace it.`);
+    }
+    writeAtomically(target, formatVaultOverrideTemplate(), 0o600, { exclusive });
+    console.log(`Created vault override at ${target}`);
+    break;
+  }
+  case "schema":
+    console.log(JSON.stringify(getConfigJsonSchema(), null, 2));
+    break;
+  default:
+    throw new Error("Usage: vault-mem config <path|show|migrate|init-vault|schema>");
+  }
+}
+
 async function main(): Promise<void> {
   const { positional, flags } = parseFlags(process.argv.slice(2));
   const cmd = positional[0] ?? "help";
 
-  // Handle help and setup BEFORE loading config (allows malformed config.json)
+  // Handle help and setup BEFORE loading config (allows a malformed config file)
   if (cmd === "help" || cmd === "--help" || cmd === "-h") {
     printHelp();
     return;
@@ -121,6 +209,16 @@ async function main(): Promise<void> {
 
   const configPath = typeof flags.config === "string" ? flags.config : undefined;
   const vaultFlag = typeof flags.vault === "string" ? flags.vault : undefined;
+
+  if (cmd === "config") {
+    try {
+      runConfigCommand(positional[1], { configPath, vault: vaultFlag }, flags);
+    } catch (err) {
+      console.error(err instanceof Error ? err.message : String(err));
+      process.exitCode = 1;
+    }
+    return;
+  }
 
   // install/uninstall load config themselves (uninstall must survive a malformed one).
   if (cmd === "install") {
@@ -175,7 +273,9 @@ async function main(): Promise<void> {
   case "init": {
     const locale = (flags.locale === "ko" ? "ko" : flags.locale === "en" ? "en" : resolvedCfg.locale) as Locale;
     const res = initVault(vaultPath, { locale, initGit: flags["no-git"] !== true });
-    saveConfig({ ...resolvedCfg, locale }, configPath);
+    const globalCfg = loadConfig(configOverrides, { includeEnvApiKeys: false, includeVaultOverride: false });
+    const globalLocale = flags.locale === "ko" || flags.locale === "en" ? flags.locale : globalCfg.locale;
+    saveConfig({ ...globalCfg, locale: globalLocale }, configPath);
     console.log(`Initialized vault at ${res.vault} (locale: ${locale}, git: ${res.gitInitialized})`);
     console.log("Tip: `vault-mem install` sets up agents and scheduling; `vault-mem index` builds the search index.");
     break;

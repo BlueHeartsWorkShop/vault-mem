@@ -1,0 +1,228 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "vault": {
+      "default": "~/vault-mem",
+      "type": "string"
+    },
+    "locale": {
+      "default": "en",
+      "type": "string",
+      "enum": [
+        "en",
+        "ko"
+      ]
+    },
+    "tokenizer": {
+      "default": "auto",
+      "type": "string",
+      "enum": [
+        "auto",
+        "en",
+        "latin",
+        "ko",
+        "cjk"
+      ]
+    },
+    "llm": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "model": {
+          "default": "qwen2.5:7b",
+          "type": "string"
+        },
+        "maxTokens": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "temperature": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "timeoutMs": {
+          "default": 120000,
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "provider": {
+          "default": "openai-compatible",
+          "type": "string",
+          "enum": [
+            "openai-compatible",
+            "ollama"
+          ]
+        },
+        "url": {
+          "default": "http://127.0.0.1:11434/v1",
+          "type": "string"
+        },
+        "fallbackModel": {
+          "type": "string"
+        },
+        "apiKeyEnv": {
+          "type": "string"
+        },
+        "apiKey": {
+          "type": "string"
+        }
+      }
+    },
+    "embed": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "default": false,
+          "type": "boolean"
+        },
+        "model": {
+          "default": "nomic-embed-text",
+          "type": "string"
+        },
+        "dimensions": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "minSimilarity": {
+          "default": 0.42,
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "timeoutMs": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "provider": {
+          "default": "openai-compatible",
+          "type": "string",
+          "enum": [
+            "openai-compatible",
+            "ollama"
+          ]
+        },
+        "url": {
+          "default": "http://127.0.0.1:11434/v1",
+          "type": "string"
+        },
+        "apiKeyEnv": {
+          "type": "string"
+        },
+        "apiKey": {
+          "type": "string"
+        }
+      }
+    },
+    "ingestors": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "claudeCode": {
+          "default": true,
+          "type": "boolean"
+        },
+        "antigravity": {
+          "default": true,
+          "type": "boolean"
+        },
+        "codex": {
+          "type": "boolean"
+        },
+        "claudeDesktop": {
+          "type": "boolean"
+        },
+        "markdownDirs": {
+          "default": [],
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "pipeline": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "supersedeMode": {
+          "default": "review",
+          "type": "string",
+          "enum": [
+            "review",
+            "auto"
+          ]
+        },
+        "maxTurnsPerBatch": {
+          "default": 200,
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "maxPagesPerSource": {
+          "default": 4,
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "nightHour": {
+          "default": 3,
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 23
+        },
+        "weekHour": {
+          "default": 4,
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 23
+        },
+        "autoPromoteThreshold": {
+          "default": 30,
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "autoPromoteCooldownMinutes": {
+          "default": 60,
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "gitAutoCommit": {
+          "default": false,
+          "type": "boolean"
+        },
+        "gitAutoPush": {
+          "default": false,
+          "type": "boolean"
+        }
+      }
+    },
+    "scheduler": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "label": {
+          "default": "dev.vault-mem.tick",
+          "type": "string"
+        },
+        "intervalSeconds": {
+          "default": 900,
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        }
+      }
+    }
+  },
+  "$id": "https://raw.githubusercontent.com/BlueHeartsWorkShop/vault-mem/main/schemas/config.schema.json",
+  "title": "vault-mem Configuration",
+  "description": "Global configuration and per-vault overrides for vault-mem."
+}

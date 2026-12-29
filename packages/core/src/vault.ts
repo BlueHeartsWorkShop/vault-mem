@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import {
   closeSync,
   existsSync,
+  linkSync,
   lstatSync,
   mkdirSync,
   openSync,
@@ -21,9 +22,15 @@ import { isIgnored } from "./redact.js";
 
 export type Frontmatter = Record<string, unknown>;
 
-export function writeAtomically(file: string, content: string, mode = 0o644): void {
+export function writeAtomically(
+  file: string, content: string, mode = 0o644, { exclusive = false } = {},
+): void {
   const dir = path.dirname(file);
-  mkdirSync(dir, { recursive: true });
+  if (mode === 0o600) {
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+  } else {
+    mkdirSync(dir, { recursive: true });
+  }
   const temp = path.join(dir, `.${path.basename(file)}-${randomUUID()}.tmp`);
   const fd = openSync(temp, "wx", mode);
   try {
@@ -32,7 +39,8 @@ export function writeAtomically(file: string, content: string, mode = 0o644): vo
     } finally {
       closeSync(fd);
     }
-    renameSync(temp, file);
+    if (exclusive) linkSync(temp, file);
+    else renameSync(temp, file);
   } finally {
     rmSync(temp, { force: true });
   }

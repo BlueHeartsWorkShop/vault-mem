@@ -74,7 +74,7 @@ vault-mem init                              # default: ~/vault-mem, locale en
 vault-mem init --vault ~/notes --locale ko  # custom location and language
 ```
 
-`init` creates the folders and starter files, runs `git init` (skip with `--no-git`), and writes the config file (default `~/.config/vault-mem/config.json`). The vault location is given with `--vault`; a positional directory is ignored.
+`init` creates the folders and starter files, runs `git init` (skip with `--no-git`), and writes the config file (default `~/.config/vault-mem/config.yaml`). The vault location is given with `--vault`; a positional directory is ignored.
 
 ### 3.2 Decide what the pipeline may read
 
@@ -85,8 +85,10 @@ By default, `index`, `sync`, `status`, `promote` and `nightly` read local AI ses
 
 `index`/`sync` write short, secret-redacted snippets of them to `recent-mem.md` in the vault. To opt out, edit the config **before** the next step:
 
-```json
-{ "ingestors": { "claudeCode": false, "antigravity": false } }
+```yaml
+ingestors:
+  claudeCode: false
+  antigravity: false
 ```
 
 Merge these keys into the existing file.
@@ -158,7 +160,7 @@ vault-mem schedule remove
 
 This registers `vault-mem tick` every 900 seconds (launchd on macOS, a systemd user timer on Linux, Task Scheduler on Windows). `tick` only runs work that is due: nightly (promote → compile → sync) and weekly on Sunday (lint). `nightly` needs an LLM if there are pending turns or raw sources.
 
-The scheduled process does not inherit your shell's environment variables. Put settings in `config.json`.
+The scheduled process does not inherit your shell's environment variables. Put settings in `config.yaml`.
 
 ## 4. Connect AI clients
 

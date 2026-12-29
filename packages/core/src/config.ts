@@ -2,35 +2,32 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { z } from "zod";
-import { writeAtomically } from "./vault.js";
+import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
+import { assertInsideVault, writeAtomically } from "./vault.js";
 
-const LlmSchema = z.object({
-  provider: z.enum(["openai-compatible", "ollama"]).default("openai-compatible"),
-  url: z.string().default("http://127.0.0.1:11434/v1"),
+const SafeLlmSchema = z.object({
   model: z.string().default("qwen2.5:7b"),
-  fallbackModel: z.string().optional(),
-  apiKeyEnv: z.string().optional(),
-  apiKey: z.string().optional(),
+  maxTokens: z.number().int().positive().optional(),
+  temperature: z.number().min(0).max(1).optional(),
   timeoutMs: z.number().int().positive().default(120_000),
 });
 
-const EmbedSchema = z.object({
+const SafeEmbedSchema = z.object({
   enabled: z.boolean().default(false),
-  provider: z.enum(["openai-compatible", "ollama"]).default("openai-compatible"),
-  url: z.string().default("http://127.0.0.1:11434/v1"),
   model: z.string().default("nomic-embed-text"),
-  apiKeyEnv: z.string().optional(),
-  apiKey: z.string().optional(),
+  dimensions: z.number().int().positive().optional(),
   minSimilarity: z.number().min(0).max(1).default(0.42),
+  timeoutMs: z.number().int().positive().optional(),
 });
 
-const IngestorsSchema = z.object({
+const SafeIngestorsSchema = z.object({
   claudeCode: z.boolean().default(true),
   antigravity: z.boolean().default(true),
-  markdownDirs: z.array(z.string()).default([]),
+  codex: z.boolean().optional(),
+  claudeDesktop: z.boolean().optional(),
 });
 
-const PipelineSchema = z.object({
+const SafePipelineSchema = z.object({
   supersedeMode: z.enum(["review", "auto"]).default("review"),
   maxTurnsPerBatch: z.number().int().positive().default(200),
   maxPagesPerSource: z.number().int().positive().default(4),
@@ -38,6 +35,28 @@ const PipelineSchema = z.object({
   weekHour: z.number().int().min(0).max(23).default(4),
   autoPromoteThreshold: z.number().int().min(0).default(30),
   autoPromoteCooldownMinutes: z.number().int().min(0).default(60),
+});
+
+const LlmSchema = SafeLlmSchema.extend({
+  provider: z.enum(["openai-compatible", "ollama"]).default("openai-compatible"),
+  url: z.string().default("http://127.0.0.1:11434/v1"),
+  fallbackModel: z.string().optional(),
+  apiKeyEnv: z.string().optional(),
+  apiKey: z.string().optional(),
+});
+
+const EmbedSchema = SafeEmbedSchema.extend({
+  provider: z.enum(["openai-compatible", "ollama"]).default("openai-compatible"),
+  url: z.string().default("http://127.0.0.1:11434/v1"),
+  apiKeyEnv: z.string().optional(),
+  apiKey: z.string().optional(),
+});
+
+const IngestorsSchema = SafeIngestorsSchema.extend({
+  markdownDirs: z.array(z.string()).default([]),
+});
+
+const PipelineSchema = SafePipelineSchema.extend({
   gitAutoCommit: z.boolean().default(false),
   gitAutoPush: z.boolean().default(false),
 });
@@ -68,12 +87,55 @@ export function expandTilde(p: string): string {
   return p;
 }
 
+const GLOBAL_CONFIG_NAMES = ["config.yaml", "config.yml", "config.json"];
+export const MAX_CONFIG_SIZE = 1_048_576;
+const VAULT_CONFIG_NAMES = ["vault-mem.yaml", "vault-mem.yml", ".vault-mem/config.yaml"];
+const CONFIG_SCHEMA_URL = "https://raw.githubusercontent.com/BlueHeartsWorkShop/vault-mem/main/schemas/config.schema.json";
+const YAML_SCHEMA_HEADER = `# yaml-language-server: $schema=${CONFIG_SCHEMA_URL}`;
+
+export function resolveConfigDir(homeDir = os.homedir()): string {
+  const xdg = process.env.XDG_CONFIG_HOME?.trim();
+  const base = xdg ? path.resolve(expandTilde(xdg)) : path.join(homeDir, ".config");
+  return path.join(base, "vault-mem");
+}
+
+export function resolveDefaultYamlConfigPath(): string {
+  return path.join(resolveConfigDir(), "config.yaml");
+}
+
 export function resolveConfigPath(): string {
   const envPath = process.env.VAULT_MEM_CONFIG?.trim();
   if (envPath) return path.resolve(expandTilde(envPath));
-  const xdg = process.env.XDG_CONFIG_HOME?.trim();
-  if (xdg) return path.join(path.resolve(expandTilde(xdg)), "vault-mem", "config.json");
-  return path.join(os.homedir(), ".config", "vault-mem", "config.json");
+  const dir = resolveConfigDir();
+  for (const name of GLOBAL_CONFIG_NAMES) {
+    const candidate = path.join(dir, name);
+    try {
+      const stat = fs.lstatSync(candidate, { throwIfNoEntry: false });
+      if (stat?.isFile() || stat?.isSymbolicLink()) return candidate;
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code !== "ENOENT" && code !== "ENOTDIR") throw err;
+    }
+  }
+  return resolveDefaultYamlConfigPath();
+}
+
+export function resolveVaultConfigPath(vaultDir: string): string | undefined {
+  const root = path.resolve(expandTilde(vaultDir));
+  const rootStat = fs.lstatSync(root, { throwIfNoEntry: false });
+  if (rootStat?.isSymbolicLink()) throw new Error(`Vault is a symbolic link: ${root}`);
+  if (!rootStat?.isDirectory()) return undefined;
+  for (const name of VAULT_CONFIG_NAMES) {
+    const candidate = path.join(root, name);
+    const parent = path.dirname(candidate);
+    if (parent !== root) {
+      const safeParent = assertInsideVault(root, parent);
+      if (!fs.lstatSync(safeParent, { throwIfNoEntry: false })?.isDirectory()) continue;
+    }
+    const safePath = assertInsideVault(root, candidate);
+    if (fs.lstatSync(safePath, { throwIfNoEntry: false })?.isFile()) return candidate;
+  }
+  return undefined;
 }
 
 export function resolveApiKey(
@@ -101,114 +163,288 @@ function parseEnvBool(value: string | undefined): boolean | undefined {
   return undefined;
 }
 
-function readConfigFile(configPath: string): unknown {
+function readConfigFile(configPath: string, { required = false } = {}): Record<string, unknown> {
   try {
-    if (!fs.existsSync(configPath)) return {};
-    const raw = fs.readFileSync(configPath, "utf8").trim();
-    if (!raw) return {};
-    return JSON.parse(raw) as unknown;
+    const entry = fs.lstatSync(configPath, { throwIfNoEntry: false });
+    if (!entry && !required) return {};
+    if (entry?.isSymbolicLink()) throw new Error("Config path is a symbolic link");
+    if (!entry?.isFile()) throw new Error("Config path must be a regular file");
+    const fd = fs.openSync(configPath, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) |
+      (fs.constants.O_NONBLOCK ?? 0));
+    let raw: string;
+    try {
+      const stat = fs.fstatSync(fd);
+      if (!stat.isFile() || stat.dev !== entry.dev || stat.ino !== entry.ino) {
+        throw new Error("Config path changed while opening the file");
+      }
+      const sizeError = `Config file too large (maximum ${MAX_CONFIG_SIZE} bytes)`;
+      if (stat.size > MAX_CONFIG_SIZE) throw new Error(sizeError);
+      // Bound the read even if the open file grows after fstat.
+      const chunks: Buffer[] = [];
+      let total = 0;
+      while (total <= MAX_CONFIG_SIZE) {
+        const chunk = Buffer.allocUnsafe(Math.min(64 * 1024, MAX_CONFIG_SIZE + 1 - total));
+        const count = fs.readSync(fd, chunk);
+        if (count === 0) break;
+        total += count;
+        chunks.push(chunk.subarray(0, count));
+      }
+      if (total > MAX_CONFIG_SIZE) throw new Error(sizeError);
+      raw = Buffer.concat(chunks, total).toString("utf8");
+    } finally {
+      fs.closeSync(fd);
+    }
+    // Legacy JSON allowed an empty config file.
+    if (!raw.trim()) return {};
+    const isJson = configPath.toLowerCase().endsWith(".json");
+    const value: unknown = isJson ? JSON.parse(raw.trim()) : parseYaml(raw, { maxAliasCount: 50 });
+    if (value == null) return {};
+    if (typeof value !== "object" || Object.getPrototypeOf(value) !== Object.prototype) {
+      throw new Error("Expected a configuration object at the top level");
+    }
+    return value as Record<string, unknown>;
   } catch (err) {
     throw new Error(`Failed to read config at ${configPath}: ${err instanceof Error ? err.message : String(err)}`);
   }
 }
 
-export type ConfigOverrides = Partial<VaultMemConfig> & { configPath?: string };
+const VaultOverrideSchema = VaultMemConfigSchema
+  .pick({ locale: true, tokenizer: true })
+  .partial()
+  .extend({
+    llm: SafeLlmSchema.partial().strict().optional(),
+    embed: SafeEmbedSchema.partial().strict().optional(),
+    ingestors: SafeIngestorsSchema.partial().strict().optional(),
+    pipeline: SafePipelineSchema.partial().strict().optional(),
+  }).strict();
+
+const OVERRIDE_SECTIONS = ["llm", "embed", "ingestors", "pipeline"] as const;
+type NestedSection = typeof OVERRIDE_SECTIONS[number] | "scheduler";
+type ConfigValues = Partial<Omit<VaultMemConfig, NestedSection>> & {
+  [K in NestedSection]?: Partial<VaultMemConfig[K]>;
+};
+export type ConfigOverrides = ConfigValues & { configPath?: string };
+
+function readVaultOverride(overridePath: string): ConfigValues {
+  const raw = readConfigFile(overridePath, { required: true });
+  const parsed = VaultOverrideSchema.parse(raw);
+  // Zod's partial schemas still apply defaults on omitted fields.
+  const supplied = (input: unknown, values: object) =>
+    Object.fromEntries(Object.entries(values).filter(([key]) => Object.hasOwn(input as object, key)));
+  const result = supplied(raw, parsed);
+  for (const section of OVERRIDE_SECTIONS) {
+    if (Object.hasOwn(raw, section) && parsed[section]) {
+      result[section] = supplied(raw[section], parsed[section]);
+    }
+  }
+  return result;
+}
+
+function mergeConfig(base: VaultMemConfig, values: ConfigValues) {
+  return {
+    ...base,
+    ...values,
+    llm: { ...base.llm, ...values.llm },
+    embed: { ...base.embed, ...values.embed },
+    ingestors: { ...base.ingestors, ...values.ingestors },
+    pipeline: { ...base.pipeline, ...values.pipeline },
+    scheduler: { ...base.scheduler, ...values.scheduler },
+  };
+}
 
 export function loadConfig(
   overrides: ConfigOverrides = {},
-  { includeEnvApiKeys = true } = {},
+  { includeEnvApiKeys = true, includeVaultOverride = true } = {},
 ): VaultMemConfig {
   const { configPath: overridePath, ...restOverrides } = overrides;
   const configPath = path.resolve(expandTilde(overridePath ?? resolveConfigPath()));
-
   const fileConfig = VaultMemConfigSchema.parse(readConfigFile(configPath));
   const env = process.env;
+  const vault = path.resolve(expandTilde(restOverrides.vault ?? (env.VAULT_MEM_VAULT?.trim() || fileConfig.vault)));
+  const vaultOverride = includeVaultOverride ? resolveVaultConfigPath(vault) : undefined;
+  const candidate = mergeConfig(fileConfig, vaultOverride ? readVaultOverride(vaultOverride) : {});
 
-  const candidate: Record<string, unknown> = {
-    ...fileConfig,
-    llm: { ...fileConfig.llm },
-    embed: { ...fileConfig.embed },
-    ingestors: { ...fileConfig.ingestors },
-    pipeline: { ...fileConfig.pipeline },
-    scheduler: { ...fileConfig.scheduler },
-  };
-
-  if (env.VAULT_MEM_VAULT !== undefined && env.VAULT_MEM_VAULT.trim() !== "") {
-    candidate.vault = env.VAULT_MEM_VAULT.trim();
-  }
-  if (env.VAULT_MEM_LOCALE !== undefined && env.VAULT_MEM_LOCALE.trim() !== "") {
-    candidate.locale = env.VAULT_MEM_LOCALE.trim();
+  if (restOverrides.locale === undefined && env.VAULT_MEM_LOCALE?.trim()) {
+    candidate.locale = VaultMemConfigSchema.shape.locale.parse(env.VAULT_MEM_LOCALE.trim());
   }
   if (env.VAULT_MEM_LLM_URL !== undefined && env.VAULT_MEM_LLM_URL.trim() !== "") {
-    (candidate.llm as Record<string, unknown>).url = env.VAULT_MEM_LLM_URL.trim();
+    candidate.llm.url = env.VAULT_MEM_LLM_URL.trim();
   }
   if (env.VAULT_MEM_LLM_MODEL !== undefined && env.VAULT_MEM_LLM_MODEL.trim() !== "") {
-    (candidate.llm as Record<string, unknown>).model = env.VAULT_MEM_LLM_MODEL.trim();
+    candidate.llm.model = env.VAULT_MEM_LLM_MODEL.trim();
   }
   if (includeEnvApiKeys && env.VAULT_MEM_LLM_API_KEY !== undefined && env.VAULT_MEM_LLM_API_KEY.trim() !== "") {
-    (candidate.llm as Record<string, unknown>).apiKey = env.VAULT_MEM_LLM_API_KEY.trim();
+    candidate.llm.apiKey = env.VAULT_MEM_LLM_API_KEY.trim();
   }
   const embedEnabled = parseEnvBool(env.VAULT_MEM_EMBED_ENABLED);
   if (embedEnabled !== undefined) {
-    (candidate.embed as Record<string, unknown>).enabled = embedEnabled;
+    candidate.embed.enabled = embedEnabled;
   }
   if (env.VAULT_MEM_EMBED_URL !== undefined && env.VAULT_MEM_EMBED_URL.trim() !== "") {
-    (candidate.embed as Record<string, unknown>).url = env.VAULT_MEM_EMBED_URL.trim();
+    candidate.embed.url = env.VAULT_MEM_EMBED_URL.trim();
   }
   if (env.VAULT_MEM_EMBED_MODEL !== undefined && env.VAULT_MEM_EMBED_MODEL.trim() !== "") {
-    (candidate.embed as Record<string, unknown>).model = env.VAULT_MEM_EMBED_MODEL.trim();
+    candidate.embed.model = env.VAULT_MEM_EMBED_MODEL.trim();
   }
   if (includeEnvApiKeys && env.VAULT_MEM_EMBED_API_KEY !== undefined && env.VAULT_MEM_EMBED_API_KEY.trim() !== "") {
-    (candidate.embed as Record<string, unknown>).apiKey = env.VAULT_MEM_EMBED_API_KEY.trim();
+    candidate.embed.apiKey = env.VAULT_MEM_EMBED_API_KEY.trim();
   }
 
-  const merged: Record<string, unknown> = {
-    ...candidate,
-    ...restOverrides,
-  };
-  if (restOverrides.llm) {
-    merged.llm = { ...(candidate.llm as Record<string, unknown>), ...restOverrides.llm };
-  }
-  if (restOverrides.embed) {
-    merged.embed = { ...(candidate.embed as Record<string, unknown>), ...restOverrides.embed };
-  }
-  if (restOverrides.ingestors) {
-    merged.ingestors = {
-      ...(candidate.ingestors as Record<string, unknown>),
-      ...restOverrides.ingestors,
-    };
-  }
-  if (restOverrides.pipeline) {
-    merged.pipeline = {
-      ...(candidate.pipeline as Record<string, unknown>),
-      ...restOverrides.pipeline,
-    };
-  }
-  if (restOverrides.scheduler) {
-    merged.scheduler = {
-      ...(candidate.scheduler as Record<string, unknown>),
-      ...restOverrides.scheduler,
-    };
-  }
-
-  const cfg = VaultMemConfigSchema.parse(merged);
-  cfg.vault = path.resolve(expandTilde(cfg.vault));
+  const cfg = VaultMemConfigSchema.parse(mergeConfig(candidate, { ...restOverrides, vault }));
   cfg.ingestors.markdownDirs = cfg.ingestors.markdownDirs.map(expandTilde);
   return cfg;
 }
 
-export function saveConfig(cfg: VaultMemConfig, configPath?: string): string {
+const CONFIG_SECTION_HEADINGS = {
+  llm: "LLM Provider",
+  embed: "Embeddings",
+  ingestors: "Ingestors",
+  pipeline: "Pipeline",
+  scheduler: "Scheduler",
+};
+
+export function redactConfigSecrets(cfg: VaultMemConfig): VaultMemConfig {
+  function redactUrlPassword(urlStr: string): string {
+    try {
+      const url = new URL(urlStr);
+      if (url.password) {
+        url.password = "***";
+        return url.href;
+      }
+      return urlStr;
+    } catch {
+      return urlStr;
+    }
+  }
+
+  function redact<T extends { apiKey?: string; url: string }>(section: T): T {
+    const redacted = { ...section };
+    if (redacted.apiKey !== undefined && redacted.apiKey !== "") {
+      redacted.apiKey = "***";
+    }
+    if (redacted.url) {
+      redacted.url = redactUrlPassword(redacted.url);
+    }
+    return redacted;
+  }
+  return { ...cfg, llm: redact(cfg.llm), embed: redact(cfg.embed) };
+}
+
+export function formatConfigYaml(cfg: VaultMemConfig, { redactApiKeys = false } = {}): string {
+  const { llm, embed, ingestors, pipeline, scheduler, ...vaultSettings } = redactApiKeys ? redactConfigSecrets(cfg) : cfg;
+  const sections = { llm, embed, ingestors, pipeline, scheduler };
+  return [
+    YAML_SCHEMA_HEADER,
+    `# Vault & Language
+${stringifyYaml(vaultSettings).trimEnd()}`,
+    ...Object.entries(CONFIG_SECTION_HEADINGS).map(([key, heading]) =>
+      `# ${heading}
+${stringifyYaml({ [key]: sections[key as NestedSection] }).trimEnd()}`,
+    ),
+  ].join("\n\n") + "\n";
+}
+
+export function formatVaultOverrideTemplate(): string {
+  const defaults = VaultOverrideSchema.parse({
+    llm: { maxTokens: 4096, temperature: 0.2 },
+    embed: { dimensions: 768, timeoutMs: 60_000 },
+    ingestors: { codex: true, claudeDesktop: true },
+    pipeline: {},
+  });
+  const sections = [
+    ["Vault & Language", { locale: defaults.locale, tokenizer: defaults.tokenizer }],
+    ...OVERRIDE_SECTIONS.map((key) =>
+      [CONFIG_SECTION_HEADINGS[key], { [key]: defaults[key] }] as const,
+    ),
+  ] as const;
+  return [
+    YAML_SCHEMA_HEADER,
+    "# Vault overrides. Uncomment only the settings you want to override.",
+    ...sections.map(([heading, values]) =>
+      `# ${heading}
+${stringifyYaml(values).trimEnd().split("\n").map((line) => `# ${line}`).join("\n")}`,
+    ),
+  ].join("\n\n") + "\n";
+}
+
+export function getConfigJsonSchema() {
+  return {
+    ...z.toJSONSchema(VaultMemConfigSchema, { io: "input" }),
+    $id: CONFIG_SCHEMA_URL,
+    title: "vault-mem Configuration",
+    description: "Global configuration and per-vault overrides for vault-mem.",
+  };
+}
+
+export function saveConfig(
+  cfg: VaultMemConfig,
+  configPath?: string,
+  { exclusive = false } = {},
+): string {
   const target = path.resolve(expandTilde(configPath ?? resolveConfigPath()));
   const parsed = VaultMemConfigSchema.parse(cfg);
-  fs.mkdirSync(path.dirname(target), { recursive: true });
   if (fs.lstatSync(target, { throwIfNoEntry: false })?.isSymbolicLink()) {
     throw new Error(`Config target is a symbolic link: ${target}`);
   }
-  writeAtomically(target, `${JSON.stringify(parsed, null, 2)}\n`, 0o600);
-  try {
-    fs.chmodSync(target, 0o600);
-  } catch {}
+  const content = target.toLowerCase().endsWith(".json") ? `${JSON.stringify(parsed, null, 2)}\n` : formatConfigYaml(parsed);
+  writeAtomically(target, content, 0o600, { exclusive });
   return target;
+}
+
+export function migrateConfigToYaml({
+  configPath,
+  targetPath,
+  keepJson = false,
+  dryRun = false,
+}: { configPath?: string; targetPath?: string; keepJson?: boolean; dryRun?: boolean } = {}) {
+  const envPath = process.env.VAULT_MEM_CONFIG?.trim();
+  if (configPath === undefined && envPath && /\.ya?ml$/i.test(envPath)) {
+    throw new Error(`VAULT_MEM_CONFIG already points to a YAML config: ${envPath}`);
+  }
+  const source = path.resolve(expandTilde(configPath ?? (envPath && /\.json$/i.test(envPath)
+    ? envPath : path.join(resolveConfigDir(), "config.json"))));
+  const target = path.resolve(expandTilde(targetPath ?? source.replace(/\.json$/i, ".yaml")));
+  if (!/\.json$/i.test(source) || !/\.yaml$/i.test(target)) {
+    throw new Error("Migration requires a .json source and a .yaml target");
+  }
+
+  const backupPath = keepJson ? undefined : `${source}.bak`;
+  const result = { sourcePath: source, targetPath: target, backupPath, dryRun };
+  if (fs.lstatSync(target, { throwIfNoEntry: false })) {
+    return { ...result, status: "skipped" as const };
+  }
+  if (!fs.lstatSync(source, { throwIfNoEntry: false })?.isFile()) {
+    throw new Error(`Migration source must be a regular JSON file: ${source}`);
+  }
+  const cfg = VaultMemConfigSchema.parse(readConfigFile(source, { required: true }));
+  if (backupPath && fs.lstatSync(backupPath, { throwIfNoEntry: false })) {
+    throw new Error(`Migration backup already exists: ${backupPath}`);
+  }
+  if (dryRun) return { ...result, status: "planned" as const };
+
+  let createdTarget = false;
+  try {
+    saveConfig(cfg, target, { exclusive: true });
+    createdTarget = true;
+    if (backupPath) {
+      fs.renameSync(source, backupPath);
+      try {
+        fs.chmodSync(backupPath, 0o600);
+      } catch {
+        // The migration has already completed.
+      }
+    }
+  } catch (err) {
+    if (createdTarget) {
+      try {
+        fs.unlinkSync(target);
+      } catch {
+        // Preserve the original migration error if rollback fails.
+      }
+    }
+    throw err;
+  }
+  return { ...result, status: "migrated" as const };
 }
 
 export function getMetaDir(vault: string): string {

@@ -12,7 +12,7 @@ See also: [Getting started](./getting-started.md) · [Configuration](./configura
 | `mcp` | Yes | Yes |
 | `search` | Yes | Yes |
 | `context` | Yes | Yes |
-| `init`, `install`, `uninstall`, `index`, `sync`, `promote`, `compile`, `review`, `lint`, `nightly`, `weekly`, `tick`, `status`, `supersede`, `setup`, `schedule`, `monitor` | Yes | No |
+| `init`, `install`, `uninstall`, `index`, `sync`, `promote`, `compile`, `review`, `lint`, `nightly`, `weekly`, `tick`, `status`, `supersede`, `setup`, `schedule`, `monitor`, `config` | Yes | No |
 | MCP tools | `vault_search`, `vault_index`, `vault_note` | `vault_search` |
 | `--config`, `--vault` flags | Yes | No (use env vars or config file) |
 | Creates the index | Yes | No. Fails with "No search index yet. Run `vault-mem index` first." |
@@ -20,6 +20,8 @@ See also: [Getting started](./getting-started.md) · [Configuration](./configura
 | `tokenizer` config key | Applied | Ignored (always behaves like `auto`) |
 
 The two implement tokenization separately (the Rust suffix and stopword lists are shorter), so ranking can differ slightly for the same query. The Rust binary reads the index that Node built, so keep `tokenizer: "auto"` if you use both.
+
+The Rust companion also supports `VAULT_MEM_CONFIG`, the same global file precedence (`config.yaml` → `config.yml` → `config.json`), and safe per-vault `vault-mem.yaml` overrides. See the [configuration reference](./configuration.md) for path selection and allowed fields.
 
 ## `vault-mem` commands
 
@@ -47,6 +49,7 @@ vault-mem context
 vault-mem setup <claude|antigravity|cursor|codex|orca> [--dry-run]
 vault-mem schedule <install|remove|status>
 vault-mem monitor [--port 4173]
+vault-mem config <path|show|migrate|init-vault|schema>
 ```
 
 `vault-mem help`, `--help`, or `-h` prints this list.
@@ -54,7 +57,7 @@ vault-mem monitor [--port 4173]
 ### Flag rules
 
 - `--config <path>` and `--vault <dir>` work with every command except `help` and `setup`.
-- Known boolean flags (`--dry-run`, `--json`, `--no-schedule`, `--no-global`, `--no-sync`, `--no-git`, `--keep-config`, `--remove-vault`, `--remove-global`, `--pull-ollama`, `--exclude-superseded`, `--all`, `--report`) never consume the following positional argument.
+- Known boolean flags (`--dry-run`, `--json`, `--no-schedule`, `--no-global`, `--no-sync`, `--no-git`, `--keep-config`, `--remove-vault`, `--remove-global`, `--pull-ollama`, `--exclude-superseded`, `--all`, `--report`, `--keep-json`, `--force`) never consume the following positional argument.
 - Use `--flag value`, not `--flag=value`.
 - Unknown flags are ignored. `vault-mem init --help` therefore runs `init`.
 - There is no per-command help.
@@ -96,6 +99,16 @@ vault-mem monitor [--port 4173]
 | `setup <target>` | `--dry-run` | Registers the MCP entry for `claude`, `antigravity`, `cursor`, `codex`, or `orca`. Prints `{target, configPath, dryRun, entry, written}`. |
 | `schedule <sub>` | `install`, `remove`, `status` (default) | Manages the periodic `tick` job. `install` carries `--config`/`--vault` into the job. |
 | `monitor` | `--port <n>` (default 4173) | Loopback web dashboard. There is no `--host` flag. |
+
+### Configuration
+
+| Command | Purpose |
+| :--- | :--- |
+| `vault-mem config path [--json]` | Show the global and vault config paths and whether each file exists. |
+| `vault-mem config show [--json]` | Print the merged configuration and redact literal LLM and embedding API keys and URL userinfo. YAML is the default. |
+| `vault-mem config migrate [--keep-json] [--dry-run] [--json]` | Convert legacy JSON to YAML. By default, the source is renamed to `config.json.bak`. `--keep-json` retains it and `--dry-run` previews the operation. An existing YAML target is skipped. |
+| `vault-mem config init-vault [--vault <dir>] [--force]` | Write a commented `vault-mem.yaml` template at the vault root. `--force` replaces an existing file. |
+| `vault-mem config schema` | Print the JSON Schema. |
 
 ## `vault-mem-mcp` commands
 

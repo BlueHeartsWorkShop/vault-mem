@@ -4,27 +4,48 @@
 
 함께 보기: [시작하기](./getting-started.ko.md) · [CLI·MCP 레퍼런스](./cli-and-mcp.ko.md) · [아키텍처](./architecture.ko.md)
 
-## 적용 순서
+## 설정 파일 위치
 
-### 설정 파일 위치
+Node CLI는 `--config <path>`, `VAULT_MEM_CONFIG` 순서로 설정 파일 경로를 확인합니다. 둘 다 없으면 `$XDG_CONFIG_HOME/vault-mem`에서, XDG가 설정되지 않았으면 `~/.config/vault-mem`에서 `config.yaml` → `config.yml` → `config.json` 순으로 처음 발견한 파일을 읽습니다. 새 설정 파일의 기본 이름은 `config.yaml`입니다. 기존 `config.json`도 계속 사용할 수 있으며, 해당 경로로 읽고 쓸 때는 JSON 형식을 유지합니다.
 
-1. `--config <path>` (Node CLI 전용)
-2. `VAULT_MEM_CONFIG`
-3. `$XDG_CONFIG_HOME/vault-mem/config.json`
-4. `~/.config/vault-mem/config.json`
+Rust 바이너리 `vault-mem-mcp`도 `VAULT_MEM_CONFIG`와 동일한 파일 검색 우선순위를 사용하며 볼트별 재정의를 지원합니다. Node CLI와 Rust 바이너리 모두 전역 및 볼트별 설정 파일의 심볼릭 링크를 거부하고, 파일 크기를 1 MiB로 제한합니다.
 
-파일은 하나만 읽습니다. 파일이 없거나 비어 있으면 모두 기본값을 사용합니다. 잘못된 JSON이나 값은 오류입니다.
+### 값 적용 순서
 
-### 값 우선순위 (높은 순)
+낮은 우선순위부터 내장 기본값 → 전역 설정 → 볼트 오버라이드 → 환경 변수 → `--vault` 같은 CLI 플래그 또는 코드에서 전달한 오버라이드 순으로 적용합니다.
 
-1. CLI 플래그 (`--vault`)
-2. 환경 변수
-3. `config.json`
-4. 내장 기본값
+볼트 디렉터리는 전역 설정, `VAULT_MEM_VAULT`, `--vault` 순으로 먼저 결정합니다. `vault`와 `ingestors.markdownDirs`의 앞쪽 `~`는 홈 디렉터리로 확장하며, 상대 `vault` 경로는 현재 디렉터리를 기준으로 해석합니다.
 
-`vault`와 `ingestors.markdownDirs`의 앞쪽 `~`는 확장됩니다. 상대 경로 `vault`는 현재 디렉터리를 기준으로 해석되므로 절대 경로나 `~` 경로를 권장합니다.
+### 볼트별 오버라이드
 
-`vault-mem init`은 URL·모델 같은 환경 변수 오버라이드까지 반영된 설정을 저장합니다. `VAULT_MEM_*_API_KEY`에서 읽은 API 키는 저장하지 **않습니다**. 파일은 `0600` 권한으로 기록되며, 대상이 심볼릭 링크면 거부합니다.
+선택된 볼트에서 `vault-mem.yaml` → `vault-mem.yml` → `.vault-mem/config.yaml` 순으로 처음 발견한 파일을 읽습니다. 두 CLI 모두 중첩 객체를 필드별로 병합하며 아래 필드만 허용합니다.
+
+- `locale`, `tokenizer`
+- `llm.model`, `llm.maxTokens`, `llm.temperature`, `llm.timeoutMs`
+- `embed.enabled`, `embed.model`, `embed.dimensions`, `embed.minSimilarity`, `embed.timeoutMs`
+- `ingestors.claudeCode`, `ingestors.antigravity`, `ingestors.codex`, `ingestors.claudeDesktop`
+- `pipeline.supersedeMode`, `pipeline.maxTurnsPerBatch`, `pipeline.maxPagesPerSource`, `pipeline.nightHour`, `pipeline.weekHour`, `pipeline.autoPromoteThreshold`, `pipeline.autoPromoteCooldownMinutes`
+
+두 CLI 모두 `vault`, `scheduler`, `llm` 및 `embed`의 `provider`, `url`, `apiKey`, `apiKeyEnv`, 그리고 `ingestors.markdownDirs`, `pipeline.gitAutoCommit`, `pipeline.gitAutoPush` 등 허용 목록 밖의 필드를 거부합니다. 아래 예시는 전역 URL과 타임아웃을 유지하면서 모델만 바꿉니다.
+
+```yaml
+llm:
+  model: your-local-model
+```
+
+`vault-mem init`은 URL·모델 같은 환경 변수 값을 전역 설정에 반영하며, `VAULT_MEM_*_API_KEY`로 전달한 키는 저장 대상에서 제외합니다. 설정 파일은 `0600` 모드로 기록하며, 저장 대상이 심볼릭 링크면 거부합니다.
+
+## 설정 명령어
+
+| 명령어 | 동작 |
+| :--- | :--- |
+| `vault-mem config path [--json]` | 전역 설정과 볼트 설정의 경로 및 존재 여부를 표시합니다. |
+| `vault-mem config show [--json]` | 병합된 설정을 출력하며 LLM·임베딩 API 키 값과 URL의 사용자 인증 정보(userinfo)를 가립니다. 기본 출력 형식은 YAML입니다. |
+| `vault-mem config migrate [--keep-json] [--dry-run] [--json]` | 기존 JSON을 YAML로 변환합니다. 기본적으로 원본 이름을 `config.json.bak`으로 바꿉니다. `--keep-json`은 원본을 유지하고 `--dry-run`은 작업을 미리 보여 줍니다. 대상 YAML이 이미 있으면 변환을 건너뜁니다. |
+| `vault-mem config init-vault [--vault <dir>] [--force]` | 볼트 루트에 주석이 달린 `vault-mem.yaml` 템플릿을 생성합니다. `--force`를 주면 기존 파일을 교체합니다. |
+| `vault-mem config schema` | JSON Schema를 출력합니다. |
+
+`VAULT_MEM_CONFIG`가 변환한 JSON 파일을 가리키는 경우 마이그레이션 뒤 YAML 경로로 바꿉니다. 전역 및 볼트 템플릿에는 스키마 지시문이 들어 있어 YAML Language Server를 지원하는 편집기에서 유효성 검사와 자동완성을 사용할 수 있습니다.
 
 ## 스키마와 기본값
 
@@ -63,45 +84,39 @@
 
 ### 전체 예시
 
-```json
-{
-  "vault": "~/vault-mem",
-  "locale": "ko",
-  "tokenizer": "auto",
-  "llm": {
-    "provider": "openai-compatible",
-    "url": "http://127.0.0.1:11434/v1",
-    "model": "qwen2.5:7b",
-    "timeoutMs": 120000
-  },
-  "embed": {
-    "enabled": false,
-    "provider": "openai-compatible",
-    "url": "http://127.0.0.1:11434/v1",
-    "model": "nomic-embed-text",
-    "minSimilarity": 0.42
-  },
-  "ingestors": {
-    "claudeCode": true,
-    "antigravity": true,
-    "markdownDirs": []
-  },
-  "pipeline": {
-    "maxTurnsPerBatch": 200,
-    "maxPagesPerSource": 4,
-    "nightHour": 3,
-    "weekHour": 4,
-    "gitAutoCommit": false,
-    "gitAutoPush": false,
-    "supersedeMode": "review",
-    "autoPromoteThreshold": 30,
-    "autoPromoteCooldownMinutes": 60
-  },
-  "scheduler": {
-    "label": "dev.vault-mem.tick",
-    "intervalSeconds": 900
-  }
-}
+```yaml
+# yaml-language-server: $schema=https://raw.githubusercontent.com/BlueHeartsWorkShop/vault-mem/main/schemas/config.schema.json
+vault: ~/vault-mem
+locale: ko
+tokenizer: auto
+llm:
+  provider: openai-compatible
+  url: http://127.0.0.1:11434/v1
+  model: qwen2.5:7b
+  timeoutMs: 120000
+embed:
+  enabled: false
+  provider: openai-compatible
+  url: http://127.0.0.1:11434/v1
+  model: nomic-embed-text
+  minSimilarity: 0.42
+ingestors:
+  claudeCode: true
+  antigravity: true
+  markdownDirs: []
+pipeline:
+  maxTurnsPerBatch: 200
+  maxPagesPerSource: 4
+  nightHour: 3
+  weekHour: 4
+  gitAutoCommit: false
+  gitAutoPush: false
+  supersedeMode: review
+  autoPromoteThreshold: 30
+  autoPromoteCooldownMinutes: 60
+scheduler:
+  label: dev.vault-mem.tick
+  intervalSeconds: 900
 ```
 
 ## 환경 변수
@@ -142,8 +157,10 @@ curl -H "Authorization: Bearer $VAULT_MEM_MONITOR_TOKEN" http://127.0.0.1:4173/a
 
 `init`, `index`, `search`, `vault_note`는 설정 없이 동작합니다. LLM이 없다면 `nightly`가 처리할 세션 턴이 생기지 않도록 ingestor도 끄세요.
 
-```json
-{ "ingestors": { "claudeCode": false, "antigravity": false } }
+```yaml
+ingestors:
+  claudeCode: false
+  antigravity: false
 ```
 
 단, `raw/`에 컴파일되지 않은 파일이 있으면 `compile`(따라서 `nightly`)에는 여전히 LLM이 필요합니다.
@@ -155,39 +172,35 @@ ollama pull qwen2.5:7b
 ollama pull nomic-embed-text
 ```
 
-```json
-{
-  "llm": { "provider": "ollama", "url": "http://127.0.0.1:11434", "model": "qwen2.5:7b" },
-  "embed": {
-    "enabled": true,
-    "provider": "ollama",
-    "url": "http://127.0.0.1:11434",
-    "model": "nomic-embed-text"
-  }
-}
+```yaml
+llm:
+  provider: ollama
+  url: http://127.0.0.1:11434
+  model: qwen2.5:7b
+embed:
+  enabled: true
+  provider: ollama
+  url: http://127.0.0.1:11434
+  model: nomic-embed-text
 ```
 
 `ollama` 프로바이더는 `/api/chat`, `/api/embed`, `/api/tags`를 사용하며 끝의 `/v1`은 제거합니다. 설정 후 `vault-mem index`를 실행하세요.
 
 ### OpenAI 호환
 
-```json
-{
-  "llm": {
-    "provider": "openai-compatible",
-    "url": "https://api.example.com/v1",
-    "model": "your-chat-model",
-    "fallbackModel": "your-fallback-model",
-    "apiKeyEnv": "EXAMPLE_API_KEY"
-  },
-  "embed": {
-    "enabled": true,
-    "provider": "openai-compatible",
-    "url": "https://api.example.com/v1",
-    "model": "your-embedding-model",
-    "apiKeyEnv": "EXAMPLE_API_KEY"
-  }
-}
+```yaml
+llm:
+  provider: openai-compatible
+  url: https://api.example.com/v1
+  model: your-chat-model
+  fallbackModel: your-fallback-model
+  apiKeyEnv: EXAMPLE_API_KEY
+embed:
+  enabled: true
+  provider: openai-compatible
+  url: https://api.example.com/v1
+  model: your-embedding-model
+  apiKeyEnv: EXAMPLE_API_KEY
 ```
 
 사용하는 엔드포인트: `/chat/completions`(`json_schema` 응답 형식), `/embeddings`, `/models`.

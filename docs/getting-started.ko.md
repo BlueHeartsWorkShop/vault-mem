@@ -74,7 +74,7 @@ vault-mem init                              # 기본값: ~/vault-mem, locale en
 vault-mem init --vault ~/notes --locale ko  # 위치와 언어 지정
 ```
 
-`init`은 폴더와 기본 파일을 만들고, `git init`을 실행하며(`--no-git`으로 생략), 설정 파일(기본 `~/.config/vault-mem/config.json`)을 저장합니다. vault 위치는 `--vault`로 지정하며, 위치 인자로 넘긴 디렉터리는 무시됩니다.
+`init`은 폴더와 기본 파일을 만들고, `git init`을 실행하며(`--no-git`으로 생략), 설정 파일(기본 `~/.config/vault-mem/config.yaml`)을 저장합니다. vault 위치는 `--vault`로 지정하며, 위치 인자로 넘긴 디렉터리는 무시됩니다.
 
 ### 3.2 파이프라인이 읽을 대상 결정
 
@@ -85,8 +85,10 @@ vault-mem init --vault ~/notes --locale ko  # 위치와 언어 지정
 
 `index`/`sync`는 비밀정보를 마스킹한 짧은 발췌를 vault의 `recent-mem.md`에 기록합니다. 원하지 않으면 다음 단계 **전에** 설정을 수정하세요.
 
-```json
-{ "ingestors": { "claudeCode": false, "antigravity": false } }
+```yaml
+ingestors:
+  claudeCode: false
+  antigravity: false
 ```
 
 이 키를 기존 설정 파일에 병합합니다.
@@ -158,7 +160,7 @@ vault-mem schedule remove
 
 900초마다 `vault-mem tick`을 실행하도록 등록합니다(macOS는 launchd, Linux는 systemd user timer, Windows는 Task Scheduler). `tick`은 실행 시점이 된 작업만 수행합니다. nightly(promote → compile → sync)와 일요일의 weekly(lint)입니다. 대기 중인 턴이나 raw 원본이 있으면 `nightly`에는 LLM이 필요합니다.
 
-스케줄러 프로세스는 셸의 환경 변수를 상속하지 않습니다. 설정은 `config.json`에 넣으세요.
+스케줄러 프로세스는 셸의 환경 변수를 상속하지 않습니다. 설정은 `config.yaml`에 넣으세요.
 
 ## 4. AI 클라이언트 연결
 

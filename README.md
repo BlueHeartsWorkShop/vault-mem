@@ -82,7 +82,7 @@ The native companion searches the same `.vault-mem/search.db` that `vault-mem in
 
 ## Configuration
 
-The CLI resolves the configuration file from `--config`, `VAULT_MEM_CONFIG`, or `$XDG_CONFIG_HOME/vault-mem/config.json`, in that order. The default is `~/.config/vault-mem/config.json`. Use `--vault` or `VAULT_MEM_VAULT` to select a vault. The native companion also uses `VAULT_MEM_CONFIG`, `XDG_CONFIG_HOME`, and `VAULT_MEM_VAULT` to find the configuration and vault. See the [configuration reference](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/docs/configuration.md).
+The CLI resolves the config path from `--config` and then `VAULT_MEM_CONFIG`. Otherwise, it searches `$XDG_CONFIG_HOME/vault-mem` (default `~/.config/vault-mem`) in order of `config.yaml`, `config.yml`, then legacy `config.json`. New declarative configs are saved as `config.yaml`. Select a vault with `--vault` or `VAULT_MEM_VAULT` and use its `vault-mem.yaml` to override allowlisted settings. The Rust companion supports the same file precedence and per-vault overrides, with environment variables for path selection. The Node CLI provides `vault-mem config show`, `path`, `migrate`, `init-vault`, and `schema`. See the [configuration reference](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/docs/configuration.md).
 
 ## Architecture
 

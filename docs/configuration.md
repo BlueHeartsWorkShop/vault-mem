@@ -4,27 +4,48 @@
 
 See also: [Getting started](./getting-started.md) · [CLI & MCP reference](./cli-and-mcp.md) · [Architecture](./architecture.md)
 
-## Resolution order
+## Config file location
 
-### Config file location
+The Node CLI uses `--config <path>` first, then `VAULT_MEM_CONFIG`. Without either, it searches `$XDG_CONFIG_HOME/vault-mem` or, if XDG is unset, `~/.config/vault-mem`. The search order is `config.yaml`, `config.yml`, `config.json`. New configs default to `config.yaml`. Existing JSON files remain supported and are parsed and saved as JSON.
 
-1. `--config <path>` (Node CLI only)
-2. `VAULT_MEM_CONFIG`
-3. `$XDG_CONFIG_HOME/vault-mem/config.json`
-4. `~/.config/vault-mem/config.json`
+The Rust companion, `vault-mem-mcp`, also uses `VAULT_MEM_CONFIG` and the same file search order, and supports per-vault overrides. Both the Node CLI and the Rust companion reject symlinked global and per-vault config files and enforce a 1 MiB file size limit.
 
-Only one file is read. A missing or empty file means all defaults. Invalid JSON or an invalid value is an error.
+### Value precedence
 
-### Value precedence (highest first)
+In ascending priority, the loader applies built-in defaults, global config, vault override, environment variables, then CLI flags such as `--vault` or programmatic overrides.
 
-1. CLI flags (`--vault`)
-2. Environment variables
-3. `config.json`
-4. Built-in defaults
+The global setting, `VAULT_MEM_VAULT`, and `--vault` determine the vault directory before the loader looks for an override. It expands a leading `~` in `vault` and `ingestors.markdownDirs` and resolves a relative `vault` against the current directory.
 
-A leading `~` is expanded in `vault` and `ingestors.markdownDirs`. A relative `vault` is resolved against the current directory, so prefer absolute or `~` paths.
+### Per-vault overrides
 
-`vault-mem init` saves the resolved configuration, including environment overrides such as URLs and models. API keys taken from `VAULT_MEM_*_API_KEY` are **not** saved. The file is written with mode `0600`, and a symlinked config target is refused.
+In the selected vault, both CLIs read the first file found in this order: `vault-mem.yaml`, `vault-mem.yml`, `.vault-mem/config.yaml`. They merge nested objects field by field and accept only the following keys.
+
+- `locale`, `tokenizer`
+- `llm.model`, `llm.maxTokens`, `llm.temperature`, `llm.timeoutMs`
+- `embed.enabled`, `embed.model`, `embed.dimensions`, `embed.minSimilarity`, `embed.timeoutMs`
+- `ingestors.claudeCode`, `ingestors.antigravity`, `ingestors.codex`, `ingestors.claudeDesktop`
+- `pipeline.supersedeMode`, `pipeline.maxTurnsPerBatch`, `pipeline.maxPagesPerSource`, `pipeline.nightHour`, `pipeline.weekHour`, `pipeline.autoPromoteThreshold`, `pipeline.autoPromoteCooldownMinutes`
+
+Both CLIs reject fields outside the allowlist, including `vault`, `scheduler`, `provider`, `url`, `apiKey`, and `apiKeyEnv` under either `llm` or `embed`, plus `ingestors.markdownDirs`, `pipeline.gitAutoCommit`, and `pipeline.gitAutoPush`. This example changes the local model and keeps the global URL and timeout.
+
+```yaml
+llm:
+  model: your-local-model
+```
+
+`vault-mem init` saves the global configuration with environment settings such as URLs and models, excluding API keys supplied via `VAULT_MEM_*_API_KEY`. Config files are written with mode `0600`, and symbolic links are rejected as save targets.
+
+## Configuration commands
+
+| Command | Purpose |
+| :--- | :--- |
+| `vault-mem config path [--json]` | Show the global and vault config paths and whether each file exists. |
+| `vault-mem config show [--json]` | Print the merged configuration and redact literal LLM and embedding API keys and URL userinfo. YAML is the default. |
+| `vault-mem config migrate [--keep-json] [--dry-run] [--json]` | Convert legacy JSON to YAML. By default, the source is renamed to `config.json.bak`. `--keep-json` retains it and `--dry-run` previews the operation. An existing YAML target is skipped. |
+| `vault-mem config init-vault [--vault <dir>] [--force]` | Write a commented `vault-mem.yaml` template at the vault root. `--force` replaces an existing file. |
+| `vault-mem config schema` | Print the JSON Schema. |
+
+If `VAULT_MEM_CONFIG` points to the migrated JSON file, update it to the YAML path after migration. Global and vault templates include a schema directive that enables validation and autocomplete in editors with YAML language server support.
 
 ## Schema and defaults
 
@@ -63,45 +84,39 @@ A leading `~` is expanded in `vault` and `ingestors.markdownDirs`. A relative `v
 
 ### Full example
 
-```json
-{
-  "vault": "~/vault-mem",
-  "locale": "en",
-  "tokenizer": "auto",
-  "llm": {
-    "provider": "openai-compatible",
-    "url": "http://127.0.0.1:11434/v1",
-    "model": "qwen2.5:7b",
-    "timeoutMs": 120000
-  },
-  "embed": {
-    "enabled": false,
-    "provider": "openai-compatible",
-    "url": "http://127.0.0.1:11434/v1",
-    "model": "nomic-embed-text",
-    "minSimilarity": 0.42
-  },
-  "ingestors": {
-    "claudeCode": true,
-    "antigravity": true,
-    "markdownDirs": []
-  },
-  "pipeline": {
-    "maxTurnsPerBatch": 200,
-    "maxPagesPerSource": 4,
-    "nightHour": 3,
-    "weekHour": 4,
-    "gitAutoCommit": false,
-    "gitAutoPush": false,
-    "supersedeMode": "review",
-    "autoPromoteThreshold": 30,
-    "autoPromoteCooldownMinutes": 60
-  },
-  "scheduler": {
-    "label": "dev.vault-mem.tick",
-    "intervalSeconds": 900
-  }
-}
+```yaml
+# yaml-language-server: $schema=https://raw.githubusercontent.com/BlueHeartsWorkShop/vault-mem/main/schemas/config.schema.json
+vault: ~/vault-mem
+locale: en
+tokenizer: auto
+llm:
+  provider: openai-compatible
+  url: http://127.0.0.1:11434/v1
+  model: qwen2.5:7b
+  timeoutMs: 120000
+embed:
+  enabled: false
+  provider: openai-compatible
+  url: http://127.0.0.1:11434/v1
+  model: nomic-embed-text
+  minSimilarity: 0.42
+ingestors:
+  claudeCode: true
+  antigravity: true
+  markdownDirs: []
+pipeline:
+  maxTurnsPerBatch: 200
+  maxPagesPerSource: 4
+  nightHour: 3
+  weekHour: 4
+  gitAutoCommit: false
+  gitAutoPush: false
+  supersedeMode: review
+  autoPromoteThreshold: 30
+  autoPromoteCooldownMinutes: 60
+scheduler:
+  label: dev.vault-mem.tick
+  intervalSeconds: 900
 ```
 
 ## Environment variables
@@ -142,8 +157,10 @@ The token protects `/api/*` only. When the server answers `401`, the built-in br
 
 No configuration is needed for `init`, `index`, `search`, and `vault_note`. Without an LLM, also turn off the ingestors so `nightly` has no session turns to process:
 
-```json
-{ "ingestors": { "claudeCode": false, "antigravity": false } }
+```yaml
+ingestors:
+  claudeCode: false
+  antigravity: false
 ```
 
 `compile` (and therefore `nightly`) still needs an LLM while `raw/` has uncompiled files.
@@ -155,39 +172,35 @@ ollama pull qwen2.5:7b
 ollama pull nomic-embed-text
 ```
 
-```json
-{
-  "llm": { "provider": "ollama", "url": "http://127.0.0.1:11434", "model": "qwen2.5:7b" },
-  "embed": {
-    "enabled": true,
-    "provider": "ollama",
-    "url": "http://127.0.0.1:11434",
-    "model": "nomic-embed-text"
-  }
-}
+```yaml
+llm:
+  provider: ollama
+  url: http://127.0.0.1:11434
+  model: qwen2.5:7b
+embed:
+  enabled: true
+  provider: ollama
+  url: http://127.0.0.1:11434
+  model: nomic-embed-text
 ```
 
 The `ollama` provider uses `/api/chat`, `/api/embed`, and `/api/tags`; a trailing `/v1` is stripped. Then run `vault-mem index`.
 
 ### OpenAI-compatible
 
-```json
-{
-  "llm": {
-    "provider": "openai-compatible",
-    "url": "https://api.example.com/v1",
-    "model": "your-chat-model",
-    "fallbackModel": "your-fallback-model",
-    "apiKeyEnv": "EXAMPLE_API_KEY"
-  },
-  "embed": {
-    "enabled": true,
-    "provider": "openai-compatible",
-    "url": "https://api.example.com/v1",
-    "model": "your-embedding-model",
-    "apiKeyEnv": "EXAMPLE_API_KEY"
-  }
-}
+```yaml
+llm:
+  provider: openai-compatible
+  url: https://api.example.com/v1
+  model: your-chat-model
+  fallbackModel: your-fallback-model
+  apiKeyEnv: EXAMPLE_API_KEY
+embed:
+  enabled: true
+  provider: openai-compatible
+  url: https://api.example.com/v1
+  model: your-embedding-model
+  apiKeyEnv: EXAMPLE_API_KEY
 ```
 
 Endpoints used: `/chat/completions` (with a `json_schema` response format), `/embeddings`, `/models`.

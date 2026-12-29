@@ -6,6 +6,26 @@ vault-mem의 주요 변경 사항을 기록합니다. [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-29
+
+### 추가
+
+- 선언형 YAML 설정을 추가했습니다. 파일 검색 우선순위는 `config.yaml` → `config.yml` → `config.json`이며, `vault-mem.yaml`에서 볼트별로 허용된 설정을 재정의할 수 있습니다.
+- `schemas/config.schema.json`에 JSON Schema를 추가하고, `vault-mem config`에 `path`, `show`, `migrate`, `init-vault`, `schema` 하위 명령을 추가했습니다.
+- Rust 바이너리도 Node CLI와 동일한 파일 우선순위로 YAML 설정과 볼트별 재정의를 지원합니다.
+
+### 변경
+
+- `vault-mem init`과 `vault-mem install`은 새 설정을 기본적으로 `config.yaml`에 저장합니다. 기존 `config.json` 파일도 계속 완전히 지원합니다.
+
+### 보안
+
+- 두 CLI는 엄격한 볼트별 설정 허용 목록을 적용해 `vault`, `scheduler`, 공급자 엔드포인트와 API 키, `ingestors.markdownDirs`, `pipeline.gitAutoCommit`, `pipeline.gitAutoPush` 같은 권한이 필요한 설정의 재정의를 차단합니다.
+- 심볼릭 링크를 거부하고 검사와 사용 사이의 경쟁 조건(TOCTOU)을 완화했습니다. 설정 파일 크기는 1 MiB로 제한하며 YAML 별칭 확장도 제한합니다.
+- 설정 파일과 디렉터리 권한을 각각 `0600`과 `0700`으로 강화했습니다.
+- `vault-mem config show`에서 URL의 사용자 인증 정보(userinfo)와 API 키를 가립니다.
+- `--config`를 지정한 제거 작업을 기본 설치에서 격리했습니다.
+
 ## [0.3.0] - 2026-12-29
 
 ### 추가
@@ -157,7 +177,8 @@ vault-mem의 주요 변경 사항을 기록합니다. [Keep a Changelog](https:/
 - 볼트 경로 및 SQLite 심볼릭 링크 검사를 추가하고, 비밀값 마스킹 범위를 넓혔으며, Monitor의 Host 및 Origin 검사를 강화했습니다. ([`fcf30f2`](https://github.com/BlueHeartsWorkShop/vault-mem/commit/fcf30f2), [`ce37180`](https://github.com/BlueHeartsWorkShop/vault-mem/commit/ce37180))
 - 선택적 Monitor API 토큰 인증을 추가하고, 자동 Git 커밋을 선택된 볼트 경로로 제한했으며, 파이프라인에서 파일 이름이 겹칠 때 기존 노트를 보호합니다. ([`9034d84`](https://github.com/BlueHeartsWorkShop/vault-mem/commit/9034d84))
 
-[Unreleased]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.2.5...v0.3.0
 [0.2.5]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.2.4...v0.2.5
 [0.2.4]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.2.3...v0.2.4

@@ -10,7 +10,10 @@ use regex::Regex;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
+use std::fs::File;
 use std::io::{self, BufRead, Read, Write};
+#[cfg(unix)]
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -66,29 +69,198 @@ fn expand_tilde(p: &str) -> PathBuf {
     PathBuf::from(p)
 }
 
+fn resolve_config_path_from_env(value: Option<std::ffi::OsString>) -> Option<PathBuf> {
+    let raw = value.filter(|p| !p.is_empty())?;
+    match raw.to_str() {
+        Some(s) => {
+            let trimmed = s.trim();
+            (!trimmed.is_empty()).then(|| expand_tilde(trimmed))
+        }
+        None => Some(PathBuf::from(raw)),
+    }
+}
+
 fn resolve_config_path() -> PathBuf {
-    if let Ok(p) = std::env::var("VAULT_MEM_CONFIG") {
-        if !p.trim().is_empty() {
-            return expand_tilde(p.trim());
+    if let Some(p) = resolve_config_path_from_env(std::env::var_os("VAULT_MEM_CONFIG")) {
+        return p;
+    }
+    let base = std::env::var("XDG_CONFIG_HOME")
+        .ok()
+        .filter(|xdg| !xdg.trim().is_empty())
+        .map(|xdg| expand_tilde(xdg.trim()))
+        .unwrap_or_else(|| home_dir().join(".config"));
+    select_config_path(&base.join("vault-mem"))
+}
+
+fn select_config_path(dir: &Path) -> PathBuf {
+    ["config.yaml", "config.yml", "config.json"]
+        .into_iter()
+        .map(|name| dir.join(name))
+        .find(|path| {
+            path.symlink_metadata()
+                .is_ok_and(|meta| meta.is_file() || meta.is_symlink())
+        })
+        .unwrap_or_else(|| dir.join("config.yaml"))
+}
+
+fn parse_config_str(path: &Path, contents: &str) -> Result<Value, String> {
+    if contents.trim().is_empty() {
+        return Ok(json!({}));
+    }
+    let parsed = if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("json")) {
+        serde_json::from_str(contents).map_err(|err| err.to_string())
+    } else {
+        // Count raw markers conservatively before serde_yaml_ng can expand aliases.
+        if contents.bytes().filter(|c| matches!(c, b'&' | b'*')).nth(10).is_some() {
+            return Err(format!("YAML alias/anchor marker limit exceeded in {}", path.display()));
+        }
+        serde_yaml_ng::from_str::<serde_yaml_ng::Value>(contents)
+            .map_err(|err| err.to_string())
+            .and_then(|yaml| serde_json::to_value(yaml).map_err(|err| err.to_string()))
+    }
+    .map_err(|err| format!("Failed to parse config {}: {err}", path.display()))?;
+    match parsed {
+        Value::Null => Ok(json!({})),
+        Value::Object(_) => Ok(parsed),
+        _ => Err(format!("Expected a configuration object at {}", path.display())),
+    }
+}
+
+const MAX_CONFIG_SIZE: u64 = 1_048_576;
+
+fn read_config_file(path: &Path, required: bool) -> Result<Value, String> {
+    let Some(entry) = config_metadata(path)? else {
+        return if required {
+            Err(format!("Config file does not exist: {}", path.display()))
+        } else {
+            Ok(json!({}))
+        };
+    };
+    if !entry.is_file() {
+        return Err(format!("Config path must be a regular file: {}", path.display()));
+    }
+    let read_error = |err| format!("Failed to read config {}: {err}", path.display());
+    let file = File::open(path).map_err(read_error)?;
+    let meta = file.metadata().map_err(read_error)?;
+    if !meta.is_file() {
+        return Err(format!("Config path must be a regular file: {}", path.display()));
+    }
+    #[cfg(unix)]
+    if meta.dev() != entry.dev() || meta.ino() != entry.ino() {
+        return Err(format!("Config path changed while opening: {}", path.display()));
+    }
+    let too_large = || format!(
+        "Config file too large (maximum {MAX_CONFIG_SIZE} bytes): {}", path.display()
+    );
+    if meta.len() > MAX_CONFIG_SIZE {
+        return Err(too_large());
+    }
+    let mut bytes = Vec::new();
+    file.take(MAX_CONFIG_SIZE + 1).read_to_end(&mut bytes).map_err(read_error)?;
+    if bytes.len() as u64 > MAX_CONFIG_SIZE {
+        return Err(too_large());
+    }
+    let contents = std::str::from_utf8(&bytes)
+        .map_err(|err| format!("Invalid UTF-8 in config {}: {err}", path.display()))?;
+    parse_config_str(path, contents)
+}
+
+fn config_metadata(path: &Path) -> Result<Option<std::fs::Metadata>, String> {
+    match std::fs::symlink_metadata(path) {
+        Ok(meta) if meta.is_symlink() => Err(format!("Config path is a symbolic link: {}", path.display())),
+        Ok(meta) => Ok(Some(meta)),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(err) => Err(format!("Failed to inspect config {}: {err}", path.display())),
+    }
+}
+
+fn resolve_vault_override(vault: &Path) -> Result<Option<PathBuf>, String> {
+    if !config_metadata(vault)?.is_some_and(|meta| meta.is_dir()) {
+        return Ok(None);
+    }
+    for name in ["vault-mem.yaml", "vault-mem.yml", ".vault-mem/config.yaml"] {
+        let path = vault.join(name);
+        if name.starts_with(".vault-mem/")
+            && !config_metadata(&vault.join(".vault-mem"))?.is_some_and(|meta| meta.is_dir())
+        {
+            continue;
+        }
+        if config_metadata(&path)?.is_some_and(|meta| meta.is_file()) {
+            return Ok(Some(path));
         }
     }
-    if let Ok(xdg) = std::env::var("XDG_CONFIG_HOME") {
-        if !xdg.trim().is_empty() {
-            return expand_tilde(xdg.trim()).join("vault-mem/config.json");
+    Ok(None)
+}
+
+fn validate_override_field(section: &str, key: &str, value: &Value) -> Result<(), String> {
+    let integer = |min, max| value.as_f64()
+        .is_some_and(|n| n.fract() == 0.0 && (min..=max).contains(&n));
+    let safe_max = 9_007_199_254_740_991.0;
+    let valid = match (section, key) {
+        ("llm" | "embed", "model") => value.is_string(),
+        ("llm", "maxTokens" | "timeoutMs") | ("embed", "dimensions" | "timeoutMs")
+        | ("pipeline", "maxTurnsPerBatch" | "maxPagesPerSource") => integer(1.0, safe_max),
+        ("llm", "temperature") | ("embed", "minSimilarity") => value.as_f64()
+            .is_some_and(|n| (0.0..=1.0).contains(&n)),
+        ("embed", "enabled")
+        | ("ingestors", "claudeCode" | "antigravity" | "codex" | "claudeDesktop") => value.is_boolean(),
+        ("pipeline", "supersedeMode") => matches!(value.as_str(), Some("review" | "auto")),
+        ("pipeline", "nightHour" | "weekHour") => integer(0.0, 23.0),
+        ("pipeline", "autoPromoteThreshold" | "autoPromoteCooldownMinutes") => integer(0.0, safe_max),
+        _ => return Err(format!("Disallowed vault override key: {section}.{key}")),
+    };
+    if !valid {
+        return Err(format!("Invalid vault override value: {section}.{key}"));
+    }
+    Ok(())
+}
+
+fn validate_vault_override(local: &serde_json::Map<String, Value>) -> Result<(), String> {
+    for (key, value) in local {
+        let valid = match key.as_str() {
+            "locale" => matches!(value.as_str(), Some("en" | "ko")),
+            "tokenizer" => matches!(value.as_str(), Some("auto" | "en" | "latin" | "ko" | "cjk")),
+            "llm" | "embed" | "ingestors" | "pipeline" => {
+                let fields = value.as_object()
+                    .ok_or_else(|| format!("Vault override section {key} must be an object"))?;
+                for (field, value) in fields {
+                    validate_override_field(key, field, value)?;
+                }
+                true
+            }
+            _ => return Err(format!("Disallowed vault override key: {key}")),
+        };
+        if !valid {
+            return Err(format!("Invalid vault override value: {key}"));
         }
     }
-    home_dir().join(".config/vault-mem/config.json")
+    Ok(())
+}
+
+fn merge_vault_config(mut global: Value, vault: &Path) -> Result<Value, String> {
+    let Some(path) = resolve_vault_override(vault)? else {
+        return Ok(global);
+    };
+    let Value::Object(local) = read_config_file(&path, true)? else {
+        return Err(format!("Expected a vault override object at {}", path.display()));
+    };
+    validate_vault_override(&local)
+        .map_err(|err| format!("Invalid vault override {}: {err}", path.display()))?;
+    let base = global.as_object_mut().ok_or("Expected a global configuration object")?;
+    for (key, value) in local {
+        let entry = base.entry(key).or_insert(Value::Null);
+        match (entry, value) {
+            (Value::Object(base), Value::Object(local)) => base.extend(local),
+            (entry, value) => *entry = value,
+        }
+    }
+    Ok(global)
 }
 
 fn read_config() -> Result<Value, String> {
-    let cfg_path = resolve_config_path();
-    let contents = match std::fs::read_to_string(&cfg_path) {
-        Ok(contents) => contents,
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(json!({})),
-        Err(err) => return Err(format!("Failed to read config {}: {err}", cfg_path.display())),
-    };
-    serde_json::from_str(&contents)
-        .map_err(|err| format!("Failed to parse config {}: {err}", cfg_path.display()))
+    let global = read_config_file(&resolve_config_path(), false)?;
+    let vault = resolve_vault(&global);
+    merge_vault_config(global, &vault)
 }
 
 fn resolve_vault(cfg: &Value) -> PathBuf {
@@ -830,6 +1002,175 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct ConfigTestDir(PathBuf);
+
+    impl ConfigTestDir {
+        fn new() -> Self {
+            let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+            let dir = std::env::temp_dir().join(format!("vault-mem-config-{}-{nonce}", std::process::id()));
+            std::fs::create_dir(&dir).unwrap();
+            Self(dir)
+        }
+    }
+
+    impl Drop for ConfigTestDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn parses_yaml_config_and_keeps_json_strict() {
+        let yaml = "locale: ko\nembed:\n  enabled: true\n";
+        assert_eq!(
+            parse_config_str(Path::new("config.yaml"), yaml).unwrap(),
+            json!({"locale": "ko", "embed": {"enabled": true}})
+        );
+        assert!(parse_config_str(Path::new("config.json"), yaml).is_err());
+        assert!(parse_config_str(Path::new("config.JsOn"), yaml).is_err());
+        assert_eq!(
+            parse_config_str(Path::new("config.JSON"), r#"{"model":"***********"}"#).unwrap(),
+            json!({"model": "***********"})
+        );
+        assert!(parse_config_str(Path::new("config.yaml"), "- invalid").is_err());
+    }
+
+    #[test]
+    fn bounds_yaml_aliases_before_deserialization() {
+        let path = Path::new("config.yaml");
+        assert_eq!(
+            parse_config_str(path, "llm: { model: 'test * & model' }\n").unwrap(),
+            json!({"llm": {"model": "test * & model"}})
+        );
+        let aliases = ["*model"; 9].join(", ");
+        let yaml = format!("model: &model local\nmodels: [{aliases}]\n");
+        assert!(parse_config_str(path, &yaml).is_ok());
+        let yaml = format!("model: &model local\nmodels: [{aliases}, *model]\n");
+        assert!(parse_config_str(path, &yaml).unwrap_err().contains("marker limit"));
+        assert!(parse_config_str(path, "model: *missing\n").is_err());
+        assert!(parse_config_str(path, "a: &a [*a]\n").is_err());
+        assert!(parse_config_str(path, "embed: null\nembed: {}\n")
+            .unwrap_err().contains("duplicate entry"));
+    }
+
+    #[test]
+    fn rejects_oversized_and_non_regular_config_files() {
+        let temp = ConfigTestDir::new();
+        let global = temp.0.join("config.yaml");
+        let local = temp.0.join("vault-mem.yaml");
+        for path in [&global, &local] {
+            let mut contents = vec![b' '; MAX_CONFIG_SIZE as usize];
+            std::fs::write(path, &contents).unwrap();
+            assert_eq!(read_config_file(path, true).unwrap(), json!({}));
+            contents.push(b' ');
+            std::fs::write(path, &contents).unwrap();
+            let result = if *path == global {
+                read_config_file(path, true)
+            } else {
+                merge_vault_config(json!({}), &temp.0)
+            };
+            assert!(result.unwrap_err().contains("maximum 1048576 bytes"));
+        }
+        assert!(read_config_file(&temp.0, false).unwrap_err().contains("regular file"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rejects_global_and_vault_config_symlinks() {
+        let temp = ConfigTestDir::new();
+        let actual = temp.0.join("actual");
+        std::fs::write(&actual, "locale: ko\n").unwrap();
+        let global = temp.0.join("config.yml");
+        std::os::unix::fs::symlink(&actual, &global).unwrap();
+        std::fs::write(temp.0.join("config.json"), "{}").unwrap();
+        assert_eq!(select_config_path(&temp.0), global);
+        assert!(read_config_file(&global, false).unwrap_err().contains("symbolic link"));
+        std::os::unix::fs::symlink(&actual, temp.0.join("vault-mem.yaml")).unwrap();
+        assert!(merge_vault_config(json!({}), &temp.0).unwrap_err().contains("symbolic link"));
+        std::fs::remove_file(&actual).unwrap();
+        assert!(read_config_file(&global, false).unwrap_err().contains("symbolic link"));
+    }
+
+    #[test]
+    fn resolves_env_config_path_with_trim_and_tilde() {
+        assert_eq!(
+            resolve_config_path_from_env(Some(std::ffi::OsString::from("  ~/custom/config.yaml  "))),
+            Some(home_dir().join("custom/config.yaml"))
+        );
+        assert_eq!(resolve_config_path_from_env(Some(std::ffi::OsString::from("   "))), None);
+        assert_eq!(resolve_config_path_from_env(Some(std::ffi::OsString::from(""))), None);
+        assert_eq!(
+            resolve_config_path_from_env(Some(std::ffi::OsString::from("/abs/config.yaml"))),
+            Some(PathBuf::from("/abs/config.yaml"))
+        );
+    }
+
+    #[test]
+    fn selects_yaml_before_yml_and_json() {
+        let temp = ConfigTestDir::new();
+        let dir = &temp.0;
+        assert_eq!(select_config_path(dir), dir.join("config.yaml"));
+        for name in ["config.json", "config.yml", "config.yaml"] {
+            std::fs::write(dir.join(name), "{}").unwrap();
+            assert_eq!(select_config_path(dir), dir.join(name));
+        }
+    }
+
+    #[test]
+    fn merges_vault_override_without_changing_vault() {
+        let temp = ConfigTestDir::new();
+        let dir = &temp.0;
+        std::fs::write(dir.join("vault-mem.yml"), "locale: en").unwrap();
+        std::fs::write(
+            dir.join("vault-mem.yaml"),
+            "locale: ko\nllm: { maxTokens: 1024, temperature: 0.2 }\nembed: { enabled: true, dimensions: 768, timeoutMs: 500 }\ningestors: { codex: true, claudeDesktop: false }\npipeline: { nightHour: 4 }\n",
+        ).unwrap();
+        let global = json!({"vault": dir, "embed": {"enabled": false, "model": "retained"}});
+        assert_eq!(
+            merge_vault_config(global, dir).unwrap(),
+            json!({
+                "vault": dir,
+                "locale": "ko",
+                "llm": {"maxTokens": 1024, "temperature": 0.2},
+                "embed": {"enabled": true, "model": "retained", "dimensions": 768, "timeoutMs": 500},
+                "ingestors": {"codex": true, "claudeDesktop": false},
+                "pipeline": {"nightHour": 4}
+            })
+        );
+    }
+
+    #[test]
+    fn rejects_disallowed_keys_and_malformed_vault_sections() {
+        let temp = ConfigTestDir::new();
+        let path = temp.0.join("vault-mem.yaml");
+        for (yaml, key) in [
+            ("vault: other", "vault"),
+            ("scheduler: {}", "scheduler"),
+            ("unknown: true", "unknown"),
+            ("llm: { provider: ollama }", "llm.provider"),
+            ("llm: { url: other }", "llm.url"),
+            ("llm: { apiKey: secret }", "llm.apiKey"),
+            ("llm: { apiKeyEnv: SECRET }", "llm.apiKeyEnv"),
+            ("llm: { fallbackModel: other }", "llm.fallbackModel"),
+            ("llm: x", "section llm must be an object"),
+            ("embed: { provider: ollama }", "embed.provider"),
+            ("embed: { url: other }", "embed.url"),
+            ("embed: { apiKey: secret }", "embed.apiKey"),
+            ("embed: { apiKeyEnv: SECRET }", "embed.apiKeyEnv"),
+            ("embed: null", "section embed must be an object"),
+            ("embed: { enabled: 'true' }", "embed.enabled"),
+            ("ingestors: { markdownDirs: [] }", "ingestors.markdownDirs"),
+            ("pipeline: { gitAutoCommit: false }", "pipeline.gitAutoCommit"),
+            ("pipeline: { gitAutoPush: false }", "pipeline.gitAutoPush"),
+            ("pipeline: { unknown: 1 }", "pipeline.unknown"),
+            ("llm: { __proto__: {} }", "llm.__proto__"),
+        ] {
+            std::fs::write(&path, yaml).unwrap();
+            let error = merge_vault_config(json!({}), &temp.0).unwrap_err();
+            assert!(error.contains(key), "{yaml}: {error}");
+        }
+    }
 
     #[test]
     fn test_korean_stem() {

@@ -228,6 +228,40 @@ describe("runInstall / runUninstall", () => {
     expect(deps.exec).not.toHaveBeenCalledWith("npm", expect.anything());
   });
 
+  it("isolates explicit and environment-selected configs from default uninstall cleanup", async () => {
+    const deps = fakeDeps();
+    const { vault, configPath } = paths();
+    await install(deps);
+    const xdg = path.join(home, "xdg");
+    vi.stubEnv("XDG_CONFIG_HOME", xdg);
+    const dir = path.join(xdg, "vault-mem");
+    fs.mkdirSync(dir, { recursive: true });
+    const configs = ["config.yaml", "config.yml", "config.json"].map((name) => path.join(dir, name));
+    const backup = path.join(dir, "config.json.bak");
+    const local = path.join(vault, "vault-mem.yaml");
+    for (const file of [...configs, backup, local]) fs.writeFileSync(file, "{}\n");
+
+    await runUninstall({ configPath, keepConfig: true }, deps);
+    for (const file of [...configs, configPath]) expect(fs.existsSync(file)).toBe(true);
+
+    const result = await runUninstall({ configPath }, deps);
+    expect(result).toMatchObject({ ok: true, configRemoved: true });
+    expect(fs.existsSync(configPath)).toBe(false);
+    for (const file of configs) expect(fs.existsSync(file)).toBe(true);
+
+    fs.writeFileSync(configPath, "{}");
+    vi.stubEnv("VAULT_MEM_CONFIG", `  ${configPath}  `);
+    expect(await runUninstall({}, deps)).toMatchObject({ ok: true, configRemoved: true });
+    expect(fs.existsSync(configPath)).toBe(false);
+    for (const file of configs) expect(fs.existsSync(file)).toBe(true);
+
+    vi.stubEnv("VAULT_MEM_CONFIG", "  ");
+    expect(await runUninstall({}, deps)).toMatchObject({ ok: true, configRemoved: true });
+    for (const file of configs) expect(fs.existsSync(file)).toBe(false);
+    expect(fs.existsSync(backup)).toBe(true);
+    expect(fs.existsSync(local)).toBe(true);
+  });
+
   it("--remove-vault deletes a real vault but never the home directory", async () => {
     const deps = fakeDeps();
     const { vault, configPath } = paths();
@@ -307,6 +341,21 @@ describe("runInstall / runUninstall", () => {
     const cfg = readJson(paths().configPath);
     expect(cfg.llm).toMatchObject({ url: OLLAMA, model: "qwen2.5:7b" });
     expect(cfg.embed).toMatchObject({ enabled: true, url: OLLAMA, model: "nomic-embed-text" });
+  });
+
+  it("uses the effective install config and keeps vault settings out of the global file", async () => {
+    const deps = fakeDeps();
+    const { vault, configPath } = paths();
+    fs.mkdirSync(vault);
+    fs.mkdirSync(path.dirname(configPath), { recursive: true });
+    fs.writeFileSync(configPath, JSON.stringify({ llm: { model: "global", timeoutMs: 500 } }));
+    fs.writeFileSync(path.join(vault, "vault-mem.yaml"), "llm: { model: local, timeoutMs: 1000 }");
+    const result = await runInstall({ configPath, vault, dryRun: true, agent: "none" }, deps);
+    expect(result.llm).toMatchObject({ source: "existing", model: "local" });
+
+    const pulled = await pullInstall(deps);
+    expect(pulled.llm).toMatchObject({ source: "pulled", model: "qwen2.5:7b" });
+    expect(readJson(configPath).llm).toMatchObject({ model: "qwen2.5:7b", timeoutMs: 500 });
   });
 
   it("--pull-ollama wires up only the models that were pulled", async () => {

@@ -7,7 +7,9 @@ import {
   getScheduler,
   initVault,
   loadConfig,
+  resolveConfigDir,
   resolveConfigPath,
+  resolveVaultConfigPath,
   saveConfig,
   sync,
   type Locale,
@@ -286,18 +288,33 @@ export async function runInstall(
     }
   }
 
-  const hadConfig = fs.existsSync(configPath);
-  const loaded = loadConfig(
-    { configPath, ...(options.vault ? { vault: options.vault } : {}) },
-    { includeEnvApiKeys: false },
-  );
-  const locale = options.locale ?? (hadConfig ? loaded.locale : detectSystemLocale());
-  const cfg: VaultMemConfig = { ...loaded, locale };
+  const overrides = { configPath, ...(options.vault ? { vault: options.vault } : {}) };
+  const loaded = loadConfig(overrides, { includeEnvApiKeys: false, includeVaultOverride: false });
+  const globalLocale = options.locale ?? (loaded.locale);
+  const cfg: VaultMemConfig = { ...loaded, locale: globalLocale };
+  const vaultOverrides = { ...overrides, ...(options.locale ? { locale: options.locale } : {}) };
+  const hasVaultConfig = Boolean(resolveVaultConfigPath(cfg.vault));
+  const effective = hasVaultConfig
+    ? loadConfig(vaultOverrides, { includeEnvApiKeys: false })
+    : cfg;
+  const locale = effective.locale;
 
-  const pulled = options.pullOllama ? pullOllamaModels(cfg, options, exec, warnings) : null;
-  const llm = pulled ?? (await resolveLlm(cfg, hadConfig, deps.fetchImpl));
+  const hadConfig = fs.existsSync(configPath);
+  const pulled = options.pullOllama ? pullOllamaModels(effective, options, exec, warnings) : null;
+  const llm = pulled ?? (await resolveLlm(effective, hadConfig, deps.fetchImpl));
 
   if (!dryRun) {
+    // Persist the installer changes without copying vault overrides into global config.
+    if (hasVaultConfig && (llm.source === "pulled" || llm.source === "detected")) {
+      if (llm.model) {
+        const { provider, url, model } = effective.llm;
+        cfg.llm = { ...cfg.llm, provider, url, model };
+      }
+      if (llm.embedModel) {
+        const { enabled, provider, url, model } = effective.embed;
+        cfg.embed = { ...cfg.embed, enabled, provider, url, model };
+      }
+    }
     initVault(cfg.vault, { locale, initGit: !options.noGit });
     saveConfig(cfg, configPath);
   }
@@ -320,8 +337,8 @@ export async function runInstall(
     } else {
       try {
         const res = await (deps.scheduler ?? getScheduler()).install({
-          label: cfg.scheduler.label,
-          intervalSeconds: cfg.scheduler.intervalSeconds,
+          label: effective.scheduler.label,
+          intervalSeconds: effective.scheduler.intervalSeconds,
           command: realpathOr(process.execPath),
           args: [
             "--no-warnings", cliPath, "tick",
@@ -340,7 +357,8 @@ export async function runInstall(
   let synced = false;
   if (!options.noSync && !dryRun) {
     try {
-      const res = await sync(cfg);
+      const syncConfig = hasVaultConfig ? loadConfig(vaultOverrides, { includeEnvApiKeys: false }) : cfg;
+      const res = await sync(syncConfig);
       synced = !res.git.error;
       if (res.git.error) warnings.push(res.git.error);
     } catch (err) {
@@ -406,12 +424,33 @@ export async function runUninstall(
   }
 
   let configRemoved = false;
-  if (!options.keepConfig && !dryRun && fs.existsSync(configPath)) {
-    try {
-      fs.unlinkSync(configPath);
-      configRemoved = true;
-    } catch (err) {
-      fail(`Config: ${errorMessage(err)}`);
+  if (!options.keepConfig && !dryRun) {
+    const configDir = resolveConfigDir(homeDir);
+    const candidates = new Set([configPath]);
+    if (!options.configPath && !process.env.VAULT_MEM_CONFIG?.trim()) {
+      try {
+        const stat = fs.lstatSync(configDir, { throwIfNoEntry: false });
+        if (stat?.isSymbolicLink() && path.dirname(configPath) === configDir) {
+          candidates.delete(configPath);
+        }
+        if (stat?.isDirectory()) {
+          for (const name of ["config.yaml", "config.yml", "config.json"]) {
+            candidates.add(path.join(configDir, name));
+          }
+        }
+      } catch (err) {
+        fail(`Config: ${errorMessage(err)}`);
+      }
+    }
+    for (const candidate of candidates) {
+      try {
+        const stat = fs.lstatSync(candidate, { throwIfNoEntry: false });
+        if (!stat?.isFile() && !stat?.isSymbolicLink()) continue;
+        fs.unlinkSync(candidate);
+        configRemoved = true;
+      } catch (err) {
+        fail(`Config: ${errorMessage(err)}`);
+      }
     }
   }
 
@@ -492,8 +531,8 @@ export function formatInstallResult(r: InstallResult): string {
   if (r.llm.source === "none") {
     lines.push(
       ko
-        ? "  안내: 자동 위키 컴파일·벡터 검색을 켜려면 `vault-mem install --pull-ollama`를 실행하거나 config.json에 LLM/API를 설정하세요."
-        : "  Tip: For auto wiki compilation & vector search, run `vault-mem install --pull-ollama` or configure an LLM/API in config.json.",
+        ? "  안내: 자동 위키 컴파일·벡터 검색을 켜려면 `vault-mem install --pull-ollama`를 실행하거나 config.yaml에 LLM/API를 설정하세요."
+        : "  Tip: For auto wiki compilation & vector search, run `vault-mem install --pull-ollama` or configure an LLM/API in config.yaml.",
     );
   }
   lines.push(ko ? '다음: vault-mem search "<질문>"' : 'Next: vault-mem search "<question>"');

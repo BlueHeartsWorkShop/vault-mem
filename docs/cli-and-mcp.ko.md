@@ -12,7 +12,7 @@
 | `mcp` | 지원 | 지원 |
 | `search` | 지원 | 지원 |
 | `context` | 지원 | 지원 |
-| `init`, `install`, `uninstall`, `index`, `sync`, `promote`, `compile`, `review`, `lint`, `nightly`, `weekly`, `tick`, `status`, `supersede`, `setup`, `schedule`, `monitor` | 지원 | 미지원 |
+| `init`, `install`, `uninstall`, `index`, `sync`, `promote`, `compile`, `review`, `lint`, `nightly`, `weekly`, `tick`, `status`, `supersede`, `setup`, `schedule`, `monitor`, `config` | 지원 | 미지원 |
 | MCP 도구 | `vault_search`, `vault_index`, `vault_note` | `vault_search` |
 | `--config`, `--vault` 플래그 | 지원 | 미지원 (환경 변수 또는 설정 파일 사용) |
 | 인덱스 생성 | 가능 | 불가. "No search index yet. Run `vault-mem index` first." 오류 |
@@ -20,6 +20,8 @@
 | `tokenizer` 설정 키 | 적용 | 무시 (항상 `auto`처럼 동작) |
 
 토큰화는 두 구현이 별도로 되어 있어(Rust의 접미사·불용어 목록이 더 짧음) 같은 질의라도 순위가 약간 다를 수 있습니다. Rust 바이너리는 Node가 만든 인덱스를 읽으므로, 둘을 함께 쓴다면 `tokenizer: "auto"`를 유지하세요.
+
+Rust 바이너리도 `VAULT_MEM_CONFIG`와 전역 설정 파일 우선순위(`config.yaml` → `config.yml` → `config.json`), 볼트별 `vault-mem.yaml`의 안전한 재정의를 지원합니다. 경로 선택과 허용 필드는 [설정 레퍼런스](./configuration.ko.md)를 참고하세요.
 
 ## `vault-mem` 명령
 
@@ -47,6 +49,7 @@ vault-mem context
 vault-mem setup <claude|antigravity|cursor|codex|orca> [--dry-run]
 vault-mem schedule <install|remove|status>
 vault-mem monitor [--port 4173]
+vault-mem config <path|show|migrate|init-vault|schema>
 ```
 
 `vault-mem help`, `--help`, `-h`는 이 목록을 출력합니다.
@@ -54,7 +57,7 @@ vault-mem monitor [--port 4173]
 ### 플래그 규칙
 
 - `--config <path>`와 `--vault <dir>`는 `help`, `setup`을 제외한 모든 명령에서 동작합니다.
-- 알려진 불리언 플래그(`--dry-run`, `--json`, `--no-schedule`, `--no-global`, `--no-sync`, `--no-git`, `--keep-config`, `--remove-vault`, `--remove-global`, `--pull-ollama`, `--exclude-superseded`, `--all`, `--report`)는 뒤따르는 위치 인자를 소비하지 않습니다.
+- 알려진 불리언 플래그(`--dry-run`, `--json`, `--no-schedule`, `--no-global`, `--no-sync`, `--no-git`, `--keep-config`, `--remove-vault`, `--remove-global`, `--pull-ollama`, `--exclude-superseded`, `--all`, `--report`, `--keep-json`, `--force`)는 뒤따르는 위치 인자를 소비하지 않습니다.
 - `--flag=value`가 아니라 `--flag value` 형식을 사용합니다.
 - 알 수 없는 플래그는 무시됩니다. 따라서 `vault-mem init --help`는 `init`을 실행합니다.
 - 명령별 도움말은 없습니다.
@@ -96,6 +99,16 @@ vault-mem monitor [--port 4173]
 | `setup <target>` | `--dry-run` | `claude`, `antigravity`, `cursor`, `codex`, `orca`에 MCP 항목 등록. `{target, configPath, dryRun, entry, written}` 출력 |
 | `schedule <sub>` | `install`, `remove`, `status` (기본) | 주기 `tick` 작업 관리. `install`은 `--config`/`--vault`를 작업에 전달 |
 | `monitor` | `--port <n>` (기본 4173) | loopback 웹 대시보드. `--host` 플래그는 없음 |
+
+### 설정
+
+| 명령 | 동작 |
+| :--- | :--- |
+| `vault-mem config path [--json]` | 전역 설정과 볼트 설정의 경로 및 존재 여부를 표시합니다. |
+| `vault-mem config show [--json]` | 병합된 설정을 출력하며 LLM·임베딩 API 키 값과 URL의 사용자 인증 정보(userinfo)를 가립니다. 기본 출력 형식은 YAML입니다. |
+| `vault-mem config migrate [--keep-json] [--dry-run] [--json]` | 기존 JSON을 YAML로 변환합니다. 기본적으로 원본 이름을 `config.json.bak`으로 바꿉니다. `--keep-json`은 원본을 유지하고 `--dry-run`은 작업을 미리 보여 줍니다. 대상 YAML이 이미 있으면 변환을 건너뜁니다. |
+| `vault-mem config init-vault [--vault <dir>] [--force]` | 볼트 루트에 주석이 달린 `vault-mem.yaml` 템플릿을 생성합니다. `--force`를 주면 기존 파일을 교체합니다. |
+| `vault-mem config schema` | JSON Schema를 출력합니다. |
 
 ## `vault-mem-mcp` 명령
 
