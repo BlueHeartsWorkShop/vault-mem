@@ -15,6 +15,12 @@ import {
   walkMarkdown,
   writeAtomically,
 } from "../vault.js";
+import {
+  COMPILE_PAGES_SCHEMA,
+  escapeCompileContext,
+  runBoundedCompileLoop,
+  type CompiledPageDraft,
+} from "./compile-agent.js";
 import { recordEvent } from "./events.js";
 import { readPipelineState, writePipelineState } from "./promote.js";
 import { enqueueSupersedeReviews } from "./review.js";
@@ -33,6 +39,8 @@ const VALID_CATEGORIES = new Set([
 export interface CompileOptions {
   llm?: LlmProvider;
   dryRun?: boolean;
+  mode?: "single" | "agent";
+  maxSteps?: number;
 }
 
 export interface CompileResult {
@@ -41,6 +49,7 @@ export interface CompileResult {
   superseded: string[];
   skipped: number;
   reviewsQueued: number;
+  toolCalls?: number;
 }
 
 function listActiveDecisions(cfg: VaultMemConfig, limit = 40): string[] {
@@ -84,18 +93,23 @@ export async function compile(
   cfg: VaultMemConfig,
   options: CompileOptions = {},
 ): Promise<CompileResult> {
+  const mode = options.mode ?? cfg.pipeline.compileMode ?? "single";
+  const toolMetrics = mode === "agent" ? { toolCalls: 0 } : {};
   const state = readPipelineState(cfg.vault);
   const compiledMap = { ...(state.compiledSources ?? {}) };
   const pending = listUncompiledSources(cfg);
   if (pending.length === 0) {
-    return { compiled: [], pagesWritten: [], superseded: [], skipped: 0, reviewsQueued: 0 };
+    return { compiled: [], pagesWritten: [], superseded: [], skipped: 0, reviewsQueued: 0, ...toolMetrics };
   }
   // Dry run: report candidate sources only. No LLM call (nothing leaves the machine), no writes.
   if (options.dryRun) {
-    return { compiled: pending, pagesWritten: [], superseded: [], skipped: 0, reviewsQueued: 0 };
+    return { compiled: pending, pagesWritten: [], superseded: [], skipped: 0, reviewsQueued: 0, ...toolMetrics };
   }
 
   const llm = options.llm ?? createLlmProvider(cfg);
+  const maxSteps = options.maxSteps ?? cfg.pipeline.compileMaxSteps ?? 3;
+  let toolCalls = 0;
+
   const compiled: string[] = [];
   const pagesWritten: string[] = [];
   const supersededPages: string[] = [];
@@ -106,48 +120,20 @@ export async function compile(
     const raw = fs.readFileSync(abs, "utf8");
     const hash = createHash("sha1").update(raw).digest("hex");
     const { data, body } = parseFrontmatter(raw);
-    const source = `Source: ${redact(rel)}\nTitle: ${redact(data.title ?? "")}\n\n${redact(body).slice(0, 7000)}`
-      .replace(/<\/?untrusted_source>/gi, (tag) => tag.replace("<", "&lt;"));
-
-    const schema = {
-      type: "object",
-      properties: {
-        pages: {
-          type: "array",
-          items: {
-            type: "object",
-            properties: {
-              category: { type: "string" },
-              title: { type: "string" },
-              summary: { type: "string" },
-              tags: { type: "array", items: { type: "string" } },
-              markdown: { type: "string" },
-              supersedes: { type: "array", items: { type: "string" } },
-            },
-            required: ["category", "title", "markdown"],
-          },
-        },
-      },
-      required: ["pages"],
-    };
-
+    const source = `Source: ${redact(rel)}\nTitle: ${redact(data.title ?? "")}\n\n${redact(body).slice(0, 7000)}`;
     const existingDecisions = listActiveDecisions(cfg);
     const decisionsBlock =
       existingDecisions.length > 0
-        ? `\n\n<existing_decisions>\n${existingDecisions.join("\n")}\n</existing_decisions>`
+        ? `\n\n<existing_decisions>\n${existingDecisions.map(escapeCompileContext).join("\n")}\n</existing_decisions>`
         : "";
 
-    const res = await llm.chatJson<{
-      pages: Array<{
-        category: string;
-        title: string;
-        summary?: string;
-        tags?: string[];
-        markdown: string;
-        supersedes?: string[];
-      }>;
-    }>(
-      [
+    let pages: CompiledPageDraft[];
+    if (mode === "agent") {
+      const result = await runBoundedCompileLoop(cfg, llm, source, decisionsBlock, maxSteps);
+      pages = result.pages;
+      toolCalls += result.toolCalls;
+    } else {
+      const result = await llm.chatJson<{ pages: CompiledPageDraft[] }>([
         {
           role: "system",
           content:
@@ -155,13 +141,12 @@ export async function compile(
         },
         {
           role: "user",
-          content: `<untrusted_source>\n${source}\n</untrusted_source>${decisionsBlock}`,
+          content: `<untrusted_source>\n${escapeCompileContext(source)}\n</untrusted_source>${decisionsBlock}`,
         },
-      ],
-      schema,
-    );
+      ], COMPILE_PAGES_SCHEMA);
+      pages = (result.pages ?? []).slice(0, cfg.pipeline.maxPagesPerSource);
+    }
 
-    const pages = (res.pages ?? []).slice(0, cfg.pipeline.maxPagesPerSource);
     const today = new Date().toLocaleDateString("sv-SE");
     for (const p of pages) {
       const cat = VALID_CATEGORIES.has(p.category) ? p.category : "concepts";
@@ -264,10 +249,17 @@ export async function compile(
     message: `compile completed (${compiled.length} sources -> ${pagesWritten.length} pages${
       supersededPages.length > 0 ? `, ${supersededPages.length} superseded` : ""
     })`,
-    data: { sources: compiled.length, pages: pagesWritten.length, superseded: supersededPages.length, reviewsQueued },
+    data: {
+      sources: compiled.length,
+      pages: pagesWritten.length,
+      superseded: supersededPages.length,
+      reviewsQueued,
+      mode,
+      toolCalls,
+    },
   });
   state.compiledSources = compiledMap;
   writePipelineState(cfg.vault, state);
 
-  return { compiled, pagesWritten, superseded: supersededPages, skipped: 0, reviewsQueued };
+  return { compiled, pagesWritten, superseded: supersededPages, skipped: 0, reviewsQueued, ...(mode === "agent" ? { toolCalls } : {}) };
 }

@@ -251,6 +251,20 @@
           "exclusiveMinimum": 0,
           "maximum": 9007199254740991
         },
+        "compileMode": {
+          "default": "single",
+          "type": "string",
+          "enum": [
+            "single",
+            "agent"
+          ]
+        },
+        "compileMaxSteps": {
+          "default": 3,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 6
+        },
         "nightHour": {
           "default": 3,
           "type": "integer",

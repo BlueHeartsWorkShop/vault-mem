@@ -50,6 +50,7 @@ import { setupAgent, SETUP_TARGETS, type SetupTarget } from "./setup.js";
 const BOOLEAN_FLAGS = new Set([
   "dry-run", "json", "no-schedule", "no-global", "no-sync", "no-git",
   "keep-config", "keep-json", "force", "remove-vault", "remove-global", "pull-ollama", "exclude-superseded", "all", "report",
+  "agent", "single",
 ]);
 
 function parseFlags(argv: string[]): { positional: string[]; flags: Record<string, string | boolean> } {
@@ -96,7 +97,7 @@ Usage:
   vault-mem index
   vault-mem sync
   vault-mem promote [--dry-run]
-  vault-mem compile [--dry-run]
+  vault-mem compile [--dry-run] [--agent | --single] [--max-steps <1..6>]
   vault-mem review [list | approve <id|--all> | dismiss <id>] [--json]
   vault-mem lint [--report]
   vault-mem nightly
@@ -362,9 +363,22 @@ async function main(): Promise<void> {
   }
 
   case "compile": {
+    if (flags.agent && flags.single) {
+      console.error("--agent and --single cannot be used together.");
+      process.exitCode = 1;
+      break;
+    }
+    const mode = flags.agent ? "agent" : flags.single ? "single" : undefined;
+    const steps = flags["max-steps"];
+    if (steps !== undefined && (typeof steps !== "string" || !/^[1-6]$/.test(steps))) {
+      console.error("--max-steps must be an integer from 1 to 6.");
+      process.exitCode = 1;
+      break;
+    }
+    const maxSteps = steps === undefined ? undefined : Number(steps);
     if (flags["dry-run"] === true) {
       // Read-only, so no job lock (which would write a lock file).
-      const res = await compile(resolvedCfg, { dryRun: true });
+      const res = await compile(resolvedCfg, { dryRun: true, mode, maxSteps });
       console.log(`compile (dry run): ${res.compiled.length} sources would be compiled`);
       for (const rel of res.compiled) console.log(`- ${rel}`);
       break;
@@ -376,9 +390,11 @@ async function main(): Promise<void> {
       break;
     }
     try {
-      const res = await compile(resolvedCfg);
+      const res = await compile(resolvedCfg, { mode, maxSteps });
       const reviews = res.reviewsQueued > 0 ? `, ${res.reviewsQueued} reviews queued (vault-mem review)` : "";
-      console.log(`compile: ${res.compiled.length} sources -> ${res.pagesWritten.length} pages${reviews}`);
+      const toolCalls = res.toolCalls ?? 0;
+      const tools = toolCalls > 0 ? `, ${toolCalls} tool calls` : "";
+      console.log(`compile: ${res.compiled.length} sources -> ${res.pagesWritten.length} pages${reviews}${tools}`);
     } finally {
       lock.release();
     }

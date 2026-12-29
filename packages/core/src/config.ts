@@ -53,6 +53,8 @@ const SafePipelineSchema = z.object({
   supersedeMode: z.enum(["review", "auto"]).default("review"),
   maxTurnsPerBatch: z.number().int().positive().default(200),
   maxPagesPerSource: z.number().int().positive().default(4),
+  compileMode: z.enum(["single", "agent"]).default("single"),
+  compileMaxSteps: z.number().int().min(1).max(6).default(3),
   nightHour: z.number().int().min(0).max(23).default(3),
   weekHour: z.number().int().min(0).max(23).default(4),
   autoPromoteThreshold: z.number().int().min(0).default(30),
