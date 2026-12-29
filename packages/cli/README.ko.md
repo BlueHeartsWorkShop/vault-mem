@@ -38,7 +38,7 @@ vault-mem config <path|show|migrate|init-vault|schema>
 vault-mem search <query> [--k 5] [--json]
 vault-mem index | sync
 vault-mem promote [--dry-run]
-vault-mem compile [--dry-run]
+vault-mem compile [--dry-run] [--agent | --single] [--max-steps <1..6>]
 vault-mem lint [--report]
 vault-mem nightly | weekly | tick
 vault-mem status [--json]

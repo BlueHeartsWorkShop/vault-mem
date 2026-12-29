@@ -20,6 +20,9 @@ features:
   - title: 다중 엔드포인트 LLM 폴백
     details: 여러 기기의 OpenAI 호환 및 Ollama 엔드포인트에 우선순위를 지정하고, 모니터에서 후보별 상태를 확인할 수 있습니다.
     link: /ko/configuration
+  - title: 바운디드 툴-루프 에이전트 컴파일
+    details: 외부 의존성 없는 선택형 에이전트 모드(compile --agent, compileMaxSteps 1..6)로 읽기 전용 search_wiki·마스킹된 read_page 도구를 안전하게 호출하고 마지막 단계에서 JSON으로 수렴합니다.
+    link: /ko/architecture
   - title: 선언형 YAML 설정
     details: config.yaml을 기본으로 사용하며 config.yml과 config.json을 차례로 찾습니다. vault-mem.yaml에서 볼트별 허용 항목을 안전하게 재정의할 수 있고, JSON Schema와 vault-mem config 명령을 제공합니다.
     link: /ko/configuration

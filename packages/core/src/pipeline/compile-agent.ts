@@ -141,9 +141,10 @@ export async function runBoundedCompileLoop(
     context.push(`<vault_context tool="${action}">\n${escapeCompileContext(result).slice(0, 3500)}\n</vault_context>`);
   }
 
-  const { pages } = await llm.chatJson<{ pages: CompiledPageDraft[] }>([
+  const finalResponse = await llm.chatJson<{ pages?: CompiledPageDraft[] }>([
     { role: "system", content: `${COMPILE_INSTRUCTIONS} Finish now by returning strict JSON with a pages array.` },
     { role: "user", content: context.join("\n") },
   ], COMPILE_PAGES_SCHEMA);
+  const pages = finalResponse?.pages;
   return { pages: (Array.isArray(pages) ? pages : []).slice(0, cfg.pipeline.maxPagesPerSource), stepsUsed: stepLimit, toolCalls: seen.size };
 }

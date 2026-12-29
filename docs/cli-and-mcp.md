@@ -36,7 +36,7 @@ vault-mem search <query> [--k 5] [--exclude-superseded] [--json]
 vault-mem index
 vault-mem sync
 vault-mem promote [--dry-run]
-vault-mem compile [--dry-run]
+vault-mem compile [--dry-run] [--agent | --single] [--max-steps <1..6>]
 vault-mem review [list | approve <id|--all> | dismiss <id>] [--json]
 vault-mem lint [--report]
 vault-mem nightly
@@ -80,7 +80,7 @@ vault-mem config <path|show|migrate|init-vault|schema>
 | Command | Options | Behavior | LLM |
 | :--- | :--- | :--- | :--- |
 | `promote` | `--dry-run` | Session turns → `raw/sessions/`. Dry run only counts pending turns. | Yes (not for dry run) |
-| `compile` | `--dry-run` | `raw/` → `wiki/`. Dry run only lists the `raw/` files that would be compiled: no LLM call, no writes, no job lock. | Yes (not for dry run) |
+| `compile` | `--dry-run`, `--agent \| --single`, `--max-steps <1..6>` | `raw/` → `wiki/`. Dry run only lists the `raw/` files that would be compiled: no LLM call, no writes, no job lock. `--agent` enables bounded tool-loop mode; `--single` forces single-shot (default). `--max-steps` sets `compileMaxSteps` 1..6 (default 3). `--agent` and `--single` are mutually exclusive. Output includes tool-call count when `toolCalls > 0`. | Yes (not for dry run) |
 | `review` | `list` (default), `approve <id\|--all>`, `dismiss <id>`, `--json` | Inspect, approve, or dismiss pending supersede reviews queued by `compile`. | No |
 | `lint` | `--report` | Prints JSON (broken links, orphans, missing summaries). `--report` writes `outputs/reports/YYYY-MM-DD-lint.md`. | No |
 | `nightly` | none | `promote` → `compile` → `sync`. | If there is pending work |

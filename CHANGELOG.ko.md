@@ -6,6 +6,15 @@ vault-mem의 주요 변경 사항을 기록합니다. [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-30
+
+### 추가
+
+- `compile`에 의존성 없는 선택형 제한 도구 루프(bounded tool-loop) 에이전트 모드를 추가했습니다. `packages/core/src/pipeline/compile-agent.ts`의 `runBoundedCompileLoop`은 로컬 FTS5를 사용하는 읽기 전용 `search_wiki`와 볼트 경로 검증·비밀값 마스킹·3,500자 제한을 적용한 `read_page` 도구를 제공합니다.
+- 루프 가드레일을 추가했습니다. `compileMaxSteps`(`1..6`, 기본값 `3`), 중복 도구 호출 제거, `<untrusted_source>` 및 `<vault_context>` 태그 이스케이프, 최종 단계의 강제 `pages` JSON 스키마 수렴을 지원합니다.
+- 선언형 설정과 볼트별 재정의를 추가했습니다. `pipeline.compileMode`(`single` | `agent`, 기본값 `single`)와 `pipeline.compileMaxSteps`(`1..6`, 기본값 `3`)를 `schemas/config.schema.json`과 동기화했습니다.
+- `vault-mem compile [--agent | --single] [--max-steps <1..6>]`과 도구 호출 횟수 표시를 추가하고, compile 이벤트 telemetry에 `mode`와 `toolCalls`를 포함했습니다.
+
 ## [0.5.0] - 2026-12-29
 
 ### 추가
@@ -202,7 +211,8 @@ vault-mem의 주요 변경 사항을 기록합니다. [Keep a Changelog](https:/
 - 볼트 경로 및 SQLite 심볼릭 링크 검사를 추가하고, 비밀값 마스킹 범위를 넓혔으며, Monitor의 Host 및 Origin 검사를 강화했습니다. ([`fcf30f2`](https://github.com/BlueHeartsWorkShop/vault-mem/commit/fcf30f2), [`ce37180`](https://github.com/BlueHeartsWorkShop/vault-mem/commit/ce37180))
 - 선택적 Monitor API 토큰 인증을 추가하고, 자동 Git 커밋을 선택된 볼트 경로로 제한했으며, 파이프라인에서 파일 이름이 겹칠 때 기존 노트를 보호합니다. ([`9034d84`](https://github.com/BlueHeartsWorkShop/vault-mem/commit/9034d84))
 
-[Unreleased]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.3.0...v0.4.0

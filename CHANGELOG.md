@@ -6,6 +6,15 @@ This file records notable changes to vault-mem. It follows [Keep a Changelog](ht
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-30
+
+### Added
+
+- Added an optional zero-dependency bounded tool-loop agent mode for `compile`. `runBoundedCompileLoop` in `packages/core/src/pipeline/compile-agent.ts` provides read-only `search_wiki` access through local FTS5 and `read_page` access with vault-path validation, secret redaction, and a 3,500-character cap.
+- Added loop guardrails: configurable `compileMaxSteps` (`1..6`, default `3`), duplicate tool-call deduplication, escaping for `<untrusted_source>` and `<vault_context>` tags, and forced final-step `pages` JSON schema convergence.
+- Added declarative configuration and per-vault overrides with `pipeline.compileMode` (`single` | `agent`, default `single`) and `pipeline.compileMaxSteps` (`1..6`, default `3`), synchronized with `schemas/config.schema.json`.
+- Added `vault-mem compile [--agent | --single] [--max-steps <1..6>]`, tool-call count reporting, and compile event telemetry with `mode` and `toolCalls` fields.
+
 ## [0.5.0] - 2026-12-29
 
 ### Added
@@ -202,7 +211,8 @@ This file records notable changes to vault-mem. It follows [Keep a Changelog](ht
 - Added vault path and SQLite symlink checks, expanded secret redaction, and hardened Monitor host and origin checks. ([`fcf30f2`](https://github.com/BlueHeartsWorkShop/vault-mem/commit/fcf30f2), [`ce37180`](https://github.com/BlueHeartsWorkShop/vault-mem/commit/ce37180))
 - Added optional Monitor API token authentication, restricted automatic Git commits to selected vault paths, and protected existing notes against pipeline filename collisions. ([`9034d84`](https://github.com/BlueHeartsWorkShop/vault-mem/commit/9034d84))
 
-[Unreleased]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.3.0...v0.4.0

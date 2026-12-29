@@ -224,7 +224,7 @@ function applyHostContext(ctx?: ReturnType<App["getHostContext"]>): void {
 
 async function connectApp(): Promise<App | undefined> {
   if (window.parent === window) return undefined;
-  const app = new App({ name: "Vault Mem Monitor", version: "0.5.0" }, {});
+  const app = new App({ name: "Vault Mem Monitor", version: "0.6.0" }, {});
   let useResults = true;
   app.onhostcontextchanged = () => { if (useResults) applyHostContext(app.getHostContext()); };
   app.ontoolresult = (result) => {

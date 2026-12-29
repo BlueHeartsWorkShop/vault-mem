@@ -24,7 +24,7 @@ Rust 바이너리 `vault-mem-mcp`도 `VAULT_MEM_CONFIG`와 동일한 파일 검�
 - `llm.model`, `llm.maxTokens`, `llm.temperature`, `llm.timeoutMs`
 - `embed.enabled`, `embed.model`, `embed.dimensions`, `embed.minSimilarity`, `embed.timeoutMs`
 - `ingestors.claudeCode`, `ingestors.antigravity`, `ingestors.codex`, `ingestors.claudeDesktop`
-- `pipeline.supersedeMode`, `pipeline.maxTurnsPerBatch`, `pipeline.maxPagesPerSource`, `pipeline.nightHour`, `pipeline.weekHour`, `pipeline.autoPromoteThreshold`, `pipeline.autoPromoteCooldownMinutes`
+- `pipeline.compileMode`, `pipeline.compileMaxSteps`, `pipeline.supersedeMode`, `pipeline.maxTurnsPerBatch`, `pipeline.maxPagesPerSource`, `pipeline.nightHour`, `pipeline.weekHour`, `pipeline.autoPromoteThreshold`, `pipeline.autoPromoteCooldownMinutes`
 
 두 CLI 모두 `vault`, `scheduler`, `llm` 및 `embed`의 `provider`, `url`, `apiKey`, `apiKeyEnv`, 그리고 `ingestors.markdownDirs`, `pipeline.gitAutoCommit`, `pipeline.gitAutoPush` 등 허용 목록 밖의 필드를 거부합니다. 아래 예시는 전역 URL과 타임아웃을 유지하면서 모델만 바꿉니다.
 
@@ -82,6 +82,8 @@ llm:
 | `pipeline.gitAutoCommit` | boolean | `false` | `sync`, `weekly` 후 커밋 |
 | `pipeline.gitAutoPush` | boolean | `false` | 자동 커밋 단계 후 push. `gitAutoCommit` 필요 |
 | `pipeline.supersedeMode` | `review` \| `auto` | `review` | `review`: 대체 후보를 검토 큐에 추가, `auto`: `compile` 중 즉시 대체 표시 |
+| `pipeline.compileMode` | `single` \| `agent` | `single` | 싱글샷 (`single`) 또는 바운드드 툴-루프 (`agent`) 컴파일 모드 |
+| `pipeline.compileMaxSteps` | 정수 1–6 | `3` | 바운드드 툴-루프 모드 (`agent`)를 위한 최대 반복 횟수 |
 | `pipeline.autoPromoteThreshold` | 0 이상 정수 | `30` | `tick` 중 `auto-promote`를 실행할 대기 턴 임계값 (`0`이면 비활성화) |
 | `pipeline.autoPromoteCooldownMinutes` | 0 이상 정수 | `60` | `auto-promote` 실행 간 최소 쿨다운(분) |
 | `scheduler.label` | string | `dev.vault-mem.tick` | 영문, 숫자, `.`, `_`, `-` |
@@ -112,6 +114,8 @@ ingestors:
 pipeline:
   maxTurnsPerBatch: 200
   maxPagesPerSource: 4
+  compileMode: single
+  compileMaxSteps: 3
   nightHour: 3
   weekHour: 4
   gitAutoCommit: false

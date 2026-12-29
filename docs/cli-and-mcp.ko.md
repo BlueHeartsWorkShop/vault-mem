@@ -36,7 +36,7 @@ vault-mem search <query> [--k 5] [--exclude-superseded] [--json]
 vault-mem index
 vault-mem sync
 vault-mem promote [--dry-run]
-vault-mem compile [--dry-run]
+vault-mem compile [--dry-run] [--agent | --single] [--max-steps <1..6>]
 vault-mem review [list | approve <id|--all> | dismiss <id>] [--json]
 vault-mem lint [--report]
 vault-mem nightly
@@ -80,7 +80,7 @@ vault-mem config <path|show|migrate|init-vault|schema>
 | 명령 | 옵션 | 동작 | LLM |
 | :--- | :--- | :--- | :--- |
 | `promote` | `--dry-run` | 세션 턴 → `raw/sessions/`. dry run은 대기 턴 수만 계산 | 필요 (dry run 제외) |
-| `compile` | `--dry-run` | `raw/` → `wiki/`. dry run은 컴파일 대상 `raw/` 파일 목록만 출력: LLM 호출, 파일 쓰기, 작업 lock 없음 | 필요 (dry run 제외) |
+| `compile` | `--dry-run`, `--agent \| --single`, `--max-steps <1..6>` | `raw/` → `wiki/`. dry run은 컴파일 대상 `raw/` 파일 목록만 출력: LLM 호출, 파일 쓰기, 작업 lock 없음. `--agent`는 바운디드 툴-루프 모드를 활성화하고, `--single`은 싱글샷 강제(기본값). `--max-steps`는 `compileMaxSteps` 1..6(기본값 3)을 설정. `--agent`와 `--single`은 상호 배타적이며, `toolCalls > 0`일 때 도구 호출 횟수를 출력 | 필요 (dry run 제외) |
 | `review` | `list`(기본), `approve <id\|--all>`, `dismiss <id>`, `--json` | `compile`이 큐에 넣은 대체 검토 항목 조회·승인·무시 | 불필요 |
 | `lint` | `--report` | JSON 출력(깨진 링크, 고아 페이지, summary 누락). `--report`는 `outputs/reports/YYYY-MM-DD-lint.md` 작성 | 불필요 |
 | `nightly` | 없음 | `promote` → `compile` → `sync` | 대기 작업이 있으면 필요 |

@@ -24,7 +24,7 @@ In the selected vault, both CLIs read the first file found in this order: `vault
 - `llm.model`, `llm.maxTokens`, `llm.temperature`, `llm.timeoutMs`
 - `embed.enabled`, `embed.model`, `embed.dimensions`, `embed.minSimilarity`, `embed.timeoutMs`
 - `ingestors.claudeCode`, `ingestors.antigravity`, `ingestors.codex`, `ingestors.claudeDesktop`
-- `pipeline.supersedeMode`, `pipeline.maxTurnsPerBatch`, `pipeline.maxPagesPerSource`, `pipeline.nightHour`, `pipeline.weekHour`, `pipeline.autoPromoteThreshold`, `pipeline.autoPromoteCooldownMinutes`
+- `pipeline.compileMode`, `pipeline.compileMaxSteps`, `pipeline.supersedeMode`, `pipeline.maxTurnsPerBatch`, `pipeline.maxPagesPerSource`, `pipeline.nightHour`, `pipeline.weekHour`, `pipeline.autoPromoteThreshold`, `pipeline.autoPromoteCooldownMinutes`
 
 Both CLIs reject fields outside the allowlist, including `vault`, `scheduler`, `provider`, `url`, `apiKey`, and `apiKeyEnv` under either `llm` or `embed`, plus `ingestors.markdownDirs`, `pipeline.gitAutoCommit`, and `pipeline.gitAutoPush`. This example changes the local model and keeps the global URL and timeout.
 
@@ -82,6 +82,8 @@ If `VAULT_MEM_CONFIG` points to the migrated JSON file, update it to the YAML pa
 | `pipeline.gitAutoCommit` | boolean | `false` | Commit after `sync` and `weekly` |
 | `pipeline.gitAutoPush` | boolean | `false` | Push after an auto-commit step; requires `gitAutoCommit` |
 | `pipeline.supersedeMode` | `review` \| `auto` | `review` | `review`: queue candidate supersedes for approval; `auto`: mark superseded immediately during `compile` |
+| `pipeline.compileMode` | `single` \| `agent` | `single` | Single-shot (`single`) or bounded tool-loop (`agent`) compile mode |
+| `pipeline.compileMaxSteps` | integer 1–6 | `3` | Maximum iterations for bounded tool-loop mode (`agent`) |
 | `pipeline.autoPromoteThreshold` | non-negative integer | `30` | Pending turn threshold that triggers `auto-promote` during `tick` (`0` disables) |
 | `pipeline.autoPromoteCooldownMinutes` | non-negative integer | `60` | Minimum minutes between `auto-promote` runs |
 | `scheduler.label` | string | `dev.vault-mem.tick` | Letters, digits, `.`, `_`, `-` |
@@ -112,6 +114,8 @@ ingestors:
 pipeline:
   maxTurnsPerBatch: 200
   maxPagesPerSource: 4
+  compileMode: single
+  compileMaxSteps: 3
   nightHour: 3
   weekHour: 4
   gitAutoCommit: false

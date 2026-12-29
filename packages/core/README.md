@@ -11,6 +11,8 @@ Declarative YAML configuration supports allowlisted per-vault `vault-mem.yaml` o
 
 Use `llm.fallbacks[]` to try OpenAI-compatible and Ollama endpoints in priority order across devices.
 
+For bounded `compile` agent runs, use `runBoundedCompileLoop` with `pipeline.compileMode` (`single` or `agent`) and `pipeline.compileMaxSteps` (`1..6`).
+
 ## Install
 
 Requires Node.js 22.13.0 or newer.

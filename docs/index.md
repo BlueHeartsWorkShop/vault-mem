@@ -20,6 +20,9 @@ features:
   - title: Multi-Endpoint LLM Fallback
     details: Prioritize OpenAI-compatible and Ollama endpoints across devices and see which candidates are available in the monitor.
     link: /configuration
+  - title: Bounded Tool-Loop Agent Compile
+    details: Opt-in zero-dependency agent mode (compile --agent, compileMaxSteps 1..6) lets the compiler call read-only search_wiki and redacted read_page tools with strict path validation and final-step JSON convergence.
+    link: /architecture
   - title: Declarative YAML Configuration
     details: Use config.yaml with config.yml and config.json fallbacks, safe allowlisted per-vault vault-mem.yaml overrides, JSON Schema, and vault-mem config commands.
     link: /configuration

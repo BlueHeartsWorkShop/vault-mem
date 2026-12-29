@@ -11,6 +11,8 @@
 
 여러 기기의 OpenAI 호환 및 Ollama 엔드포인트를 우선순위대로 시도하려면 `llm.fallbacks[]`를 설정하세요.
 
+제한된 `compile` 에이전트 실행에는 `runBoundedCompileLoop`과 `pipeline.compileMode`(`single` 또는 `agent`), `pipeline.compileMaxSteps`(`1..6`)를 사용하세요.
+
 ## 설치
 
 Node.js 22.13.0 이상이 필요합니다.

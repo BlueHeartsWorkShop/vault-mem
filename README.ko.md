@@ -76,7 +76,7 @@ Rust stable을 사용한다면 저장소를 체크아웃한 뒤 `cargo build --r
 ## 주요 기능
 
 - **다국어 검색.** SQLite FTS5와 라틴 문자, 한국어, CJK 문자용 토크나이저로 Markdown을 인덱싱합니다. OpenAI 호환 또는 Ollama 임베딩을 연결하면 키워드 검색과 벡터 검색 결과를 Reciprocal Rank Fusion으로 결합합니다.
-- **지식 처리 파이프라인.** Claude Code와 Antigravity의 세션 데이터 또는 설정에 지정한 Markdown 디렉터리에서 자료를 수집합니다. 설정한 LLM을 사용해 원본 노트를 위키 페이지로 정리합니다. macOS의 launchd, Linux의 systemd 사용자 타이머, Windows의 작업 스케줄러로 작업을 예약할 수 있습니다.
+- **지식 처리 파이프라인.** Claude Code와 Antigravity의 세션 데이터 또는 설정에 지정한 Markdown 디렉터리에서 자료를 수집합니다. 설정한 LLM을 사용해 원본 노트를 위키 페이지로 정리합니다. 선택형 의존성 없는 Bounded Tool-Loop 모드는 `vault-mem compile --agent`로 사용하며 `search_wiki`와 `read_page`를 활용합니다. `pipeline.compileMode: agent`와 `compileMaxSteps: 1..6`으로 설정할 수 있습니다. macOS의 launchd, Linux의 systemd 사용자 타이머, Windows의 작업 스케줄러로 작업을 예약할 수 있습니다.
 - **볼트 모니터링.** 로컬 웹 Monitor 또는 호환 MCP App 호스트에서 볼트 상태, 처리 대기 항목, 검색 결과, 최근 이벤트를 확인할 수 있습니다.
 - **데이터 보호.** 생성한 노트의 일반적인 자격 증명 패턴을 마스킹하고 `.vaultmemignore`에 지정한 파일을 인덱싱에서 제외합니다. 웹 Monitor는 루프백에서만 실행됩니다. 자세한 내용은 [보안 정책](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/SECURITY.md)을 참고하세요.
 

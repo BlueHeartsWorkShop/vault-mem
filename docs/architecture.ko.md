@@ -109,6 +109,20 @@ vault_note ───────────────> raw/remote/ ───�
 
 - **promote:** 새 턴을 프로젝트별로 묶어 LLM에서 지속 가치가 있는 지식을 추출합니다. 턴은 발화자별 1200자로 자릅니다. `state.json`의 watermark와 ID로 재처리를 막습니다.
 - **compile:** 해시가 바뀐 `raw/` 파일을 처리합니다(본문 앞 7000자). 프롬프트에서 원본은 신뢰할 수 없는 데이터로 감쌉니다. 결과는 다섯 개 wiki 카테고리에만 기록하며, 기존 페이지는 병합하고 `superseded` 페이지는 건드리지 않습니다.
+
+### 바운디드 툴-루프 (`agent` 모드)
+
+기본적으로 `compile`은 싱글샷 모드(`single`)로 동작합니다: 변경된 파일에 대해 한 번 실행된 후 출력을 한 번 씁니다. `--agent`(또는 `pipeline.compileMode: agent`)와 `pipeline.compileMaxSteps`(1..6, 기본값 3)를 사용하면 바운디드 툴-루프 모드가 활성화됩니다. 각 단계에서:
+
+- 읽기 전용 도구 호출: `search_wiki`(로컬 FTS5 BM25 키워드 검색)와 `read_page`(`safeWikiPath` + `assertInsideVault` + `redact` + 3,500자 제한).
+- 동일한 컴파일 실행 내 중복 도구 호출을 자동 중복 제거.
+- 프롬프트 인젝션 경계 태그 이스케이프: `<untrusted_source>`, `<existing_decisions>`, `<vault_context>` 태그를 프롬프트 삽입 전 `&lt;`/`&gt;`로 이스케이프 처리.
+- 마지막 단계에서 `pages` JSON 강제 수렴: 중간 도구 호출 횟수와 무관하게 상한 스텝 내에서 안전하게 종료되도록 최종 단계는 `pages` 스키마만 허용.
+
+가드레일:
+- **중복 콜 deduplication:** 동일한 컴파일 주기 내 동일한 `search_wiki`/`read_page` 호출은 충돌됨.
+- **프롬프트 인젝션 태그 이스케이핑:** `<untrusted_source>`와 `<vault_context>`는 중화됨.
+- **강제 최종-step `pages` JSON 수렴:** 루프는 항상 마지막 단계에서 완전한 `pages` JSON을 출력함.
 - **sync:** 스냅샷, 인덱싱, 선택적 커밋.
 - **lint:** 깨진 `[[위키링크]]`, 고아 페이지, summary 누락.
 

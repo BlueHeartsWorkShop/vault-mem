@@ -109,6 +109,20 @@ vault_note ────────────────────> raw/rem
 
 - **promote:** groups new turns by project and asks the LLM for durable knowledge. Each turn is cut to 1200 characters per side. A watermark and IDs in `state.json` prevent reprocessing.
 - **compile:** processes `raw/` files whose hash changed (first 7000 characters of the body). Source text is wrapped as untrusted data in the prompt. Output goes only to the five wiki categories; existing pages are merged, and `superseded` pages are left alone.
+
+### Bounded Tool-Loop (`agent` mode)
+
+By default, `compile` runs in single-shot mode (`single`): one pass over changed files, output written once. With `--agent` (or `pipeline.compileMode: agent`), the compiler enters a bounded tool-loop with `pipeline.compileMaxSteps` (1..6, default 3). Each iteration:
+
+- Calls read-only tools: `search_wiki` (local FTS5 BM25 keyword search) and `read_page` (`safeWikiPath` + `assertInsideVault` + `redact` + 3,500-char cap).
+- Deduplicates identical tool calls within the same compile run.
+- Escapes prompt-injection boundary tags: `<untrusted_source>`, `<existing_decisions>`, and `<vault_context>` are HTML-escaped (`&lt;`/`&gt;`) before prompt insertion.
+- Converges to a final `pages` JSON output at the forced last step, ensuring bounded termination regardless of intermediate tool calls.
+
+Guardrails:
+- **Duplicate call deduplication:** identical `search_wiki`/`read_page` calls in one compile cycle are collapsed.
+- **Prompt-injection tag escaping:** `<untrusted_source>` and `<vault_context>` are neutralized.
+- **Forced final-step `pages` JSON convergence:** the loop always produces a complete `pages` JSON on the last step, preventing partial outputs.
 - **sync:** snapshot, index, optional commit.
 - **lint:** broken `[[wikilinks]]`, orphan pages, missing summaries.
 
