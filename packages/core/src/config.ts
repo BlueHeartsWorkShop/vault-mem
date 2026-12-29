@@ -12,6 +12,28 @@ const SafeLlmSchema = z.object({
   timeoutMs: z.number().int().positive().default(120_000),
 });
 
+const LlmFallbackEntrySchema = z.object({
+  id: z.string().min(1).optional(),
+  key: z.string().min(1).optional(),
+  enabled: z.boolean().default(true),
+  provider: z.enum(["openai-compatible", "ollama"]).optional(),
+  url: z.string().refine((value) => {
+    try {
+      new URL(value);
+      return /^https?:\/\//.test(value);
+    } catch {
+      return false;
+    }
+  }, "Expected an HTTP or HTTPS URL").meta({ pattern: "^https?://" }).optional(),
+  model: z.string().min(1).optional(),
+  apiKeyEnv: z.string().optional(),
+  apiKey: z.string().optional(),
+  maxRetries: z.number().int().min(0).default(2),
+  timeoutMs: z.number().int().positive().default(5000),
+  enableTimeout: z.boolean().default(true),
+  maxInputChars: z.number().int().min(0).optional(),
+});
+
 const SafeEmbedSchema = z.object({
   enabled: z.boolean().default(false),
   model: z.string().default("nomic-embed-text"),
@@ -44,6 +66,10 @@ const LlmSchema = SafeLlmSchema.extend({
   fallbackModel: z.string().optional(),
   apiKeyEnv: z.string().optional(),
   apiKey: z.string().optional(),
+  fallbacks: z.array(LlmFallbackEntrySchema).optional(),
+  maxInputChars: z.number().int().min(0).optional(),
+  probeTimeoutMs: z.number().int().positive().optional(),
+  cooldownMs: z.number().int().min(0).optional(),
 });
 
 const EmbedSchema = SafeEmbedSchema.extend({
@@ -80,12 +106,193 @@ export const VaultMemConfigSchema = z.object({
 
 export type VaultMemConfig = z.infer<typeof VaultMemConfigSchema>;
 
+export type LlmFallbackEntry = z.infer<typeof LlmFallbackEntrySchema>;
+
+export interface ResolvedLlmEndpoint {
+  id: string;
+  role: "primary" | "fallback";
+  provider: "openai-compatible" | "ollama";
+  url: string;
+  model: string;
+  apiKey?: string;
+  timeoutMs: number;
+  maxInputChars: number;
+}
+
 export function expandTilde(p: string): string {
   if (p === "~") return os.homedir();
   if (p.startsWith("~/") || p.startsWith("~\\")) {
     return path.join(os.homedir(), p.slice(2));
   }
   return p;
+}
+
+export function normalizeUrl(url: string, provider: ResolvedLlmEndpoint["provider"]): string {
+  let normalized = url;
+  try {
+    normalized = new URL(url).href;
+  } catch {
+    // Preserve legacy endpoint strings that cannot be parsed as URLs.
+  }
+  const base = normalized.replace(/\/+$/, "");
+  return provider === "ollama" ? base.replace(/\/v1$/i, "") : base;
+}
+
+export function sameOrigin(urlA: string, urlB: string): boolean {
+  try {
+    const origin = new URL(urlA).origin;
+    return origin !== "null" && origin === new URL(urlB).origin;
+  } catch {
+    return false;
+  }
+}
+
+export function resolveLlmEndpoints(cfg: VaultMemConfig): ResolvedLlmEndpoint[] {
+  const endpoints: ResolvedLlmEndpoint[] = [];
+  const dedup = new Set<string>();
+
+  // Primary entry
+  const primaryApiKey = resolveApiKey(cfg.llm, "VAULT_MEM_LLM_API_KEY");
+  endpoints.push({
+    id: "primary",
+    role: "primary",
+    provider: cfg.llm.provider,
+    url: cfg.llm.url,
+    model: cfg.llm.model,
+    apiKey: primaryApiKey,
+    timeoutMs: cfg.llm.timeoutMs,
+    maxInputChars: cfg.llm.maxInputChars ?? 0,
+  });
+  dedup.add(`${cfg.llm.provider}|${normalizeUrl(cfg.llm.url, cfg.llm.provider)}|${cfg.llm.model}`);
+
+  // Fallbacks from cfg.llm.fallbacks
+  const fallbacks = (cfg.llm.fallbacks ?? []).filter((f) => f.enabled !== false);
+  const assignedIds = new Set<string>(["primary"]);
+  const reservedIds = new Set<string>(fallbacks.flatMap((f) => f.id === undefined ? [] : [f.id]));
+  let nextFallbackId = 1;
+  const allocateId = (preferredId?: string): string => {
+    if (preferredId !== undefined && !assignedIds.has(preferredId)) {
+      assignedIds.add(preferredId);
+      return preferredId;
+    }
+    let id: string;
+    do {
+      id = `fallback-${nextFallbackId++}`;
+    } while (assignedIds.has(id) || reservedIds.has(id));
+    assignedIds.add(id);
+    return id;
+  };
+  for (const f of fallbacks) {
+    const provider = f.provider ?? cfg.llm.provider;
+    const url = f.url ?? cfg.llm.url;
+    const model = f.model ?? cfg.llm.model;
+    const timeoutMs = f.timeoutMs ?? cfg.llm.timeoutMs;
+    const maxInputChars = f.maxInputChars ?? 0;
+
+    // API key isolation: only inherit primary apiKey if neither f.apiKey nor f.apiKeyEnv is set
+    // AND sameOrigin(url, cfg.llm.url) is true
+    const apiKey = f.apiKey !== undefined || f.apiKeyEnv !== undefined
+      ? resolveApiKey(f)
+      : sameOrigin(url, cfg.llm.url) ? primaryApiKey : undefined;
+
+    const key = `${provider}|${normalizeUrl(url, provider)}|${model}`;
+    if (!dedup.has(key)) {
+      dedup.add(key);
+      endpoints.push({
+        id: allocateId(f.id),
+        role: "fallback",
+        provider,
+        url,
+        model,
+        apiKey,
+        timeoutMs,
+        maxInputChars,
+      });
+    }
+  }
+
+  // Backwards compatibility: if cfg.llm.fallbackUrl or cfg.llm.fallbackModel is set
+  if (cfg.llm.fallbackUrl || cfg.llm.fallbackModel) {
+    const legacyUrl = cfg.llm.fallbackUrl ?? cfg.llm.url;
+    const legacyModel = cfg.llm.fallbackModel ?? cfg.llm.model;
+    const legacyKey = `${cfg.llm.provider}|${normalizeUrl(legacyUrl, cfg.llm.provider)}|${legacyModel}`;
+    if (!dedup.has(legacyKey)) {
+      dedup.add(legacyKey);
+      // Same origin apiKey isolation rule for legacy fallback
+      let apiKey: string | undefined;
+      if (sameOrigin(legacyUrl, cfg.llm.url)) {
+        apiKey = primaryApiKey;
+      }
+      // If different origin, do NOT inherit primary apiKey (security: never leak to different host)
+      endpoints.push({
+        id: allocateId("legacy-fallback"),
+        role: "fallback",
+        provider: cfg.llm.provider,
+        url: legacyUrl,
+        model: legacyModel,
+        apiKey,
+        timeoutMs: cfg.llm.timeoutMs,
+        maxInputChars: 0,
+      });
+    }
+  }
+
+  return endpoints;
+}
+
+export function redactUrlPassword(urlStr: string): string {
+  try {
+    const url = new URL(urlStr);
+    if (url.password) {
+      url.password = "***";
+      return url.href;
+    }
+    if (url.username) {
+      url.username = "***";
+      return url.href;
+    }
+    return urlStr;
+  } catch {
+    return urlStr.replace(/\/\/[^@/\s]+@/, "//***@");
+  }
+}
+
+export function redactSensitiveText(text: string): string {
+  return text.replace(/\/\/[^@/\s]+@/g, "//***@").replace(/\bBearer\s+\S+/gi, "Bearer ***");
+}
+
+function redactFallbackEntry(entry: LlmFallbackEntry): LlmFallbackEntry {
+  const redacted = { ...entry };
+  if (redacted.apiKey !== undefined && redacted.apiKey !== "") {
+    redacted.apiKey = "***";
+  }
+  if (redacted.url) {
+    redacted.url = redactUrlPassword(redacted.url);
+  }
+  return redacted;
+}
+
+export function redactConfigSecrets(cfg: VaultMemConfig): VaultMemConfig {
+  function redact<T extends { apiKey?: string; url: string; fallbackUrl?: string }>(section: T): T {
+    const redacted = { ...section };
+    if (redacted.apiKey !== undefined && redacted.apiKey !== "") {
+      redacted.apiKey = "***";
+    }
+    if (redacted.url) {
+      redacted.url = redactUrlPassword(redacted.url);
+    }
+    if (redacted.fallbackUrl) {
+      redacted.fallbackUrl = redactUrlPassword(redacted.fallbackUrl);
+    }
+    return redacted;
+  }
+
+  const { fallbacks, ...llmConfig } = cfg.llm;
+  const llm: VaultMemConfig["llm"] = redact(llmConfig);
+  if (fallbacks !== undefined) {
+    llm.fallbacks = fallbacks.map(redactFallbackEntry);
+  }
+  return { ...cfg, llm, embed: redact(cfg.embed) };
 }
 
 const GLOBAL_CONFIG_NAMES = ["config.yaml", "config.yml", "config.json"];
@@ -306,36 +513,6 @@ const CONFIG_SECTION_HEADINGS = {
   pipeline: "Pipeline",
   scheduler: "Scheduler",
 };
-
-export function redactConfigSecrets(cfg: VaultMemConfig): VaultMemConfig {
-  function redactUrlPassword(urlStr: string): string {
-    try {
-      const url = new URL(urlStr);
-      if (url.password) {
-        url.password = "***";
-        return url.href;
-      }
-      return urlStr;
-    } catch {
-      return urlStr;
-    }
-  }
-
-  function redact<T extends { apiKey?: string; url: string; fallbackUrl?: string }>(section: T): T {
-    const redacted = { ...section };
-    if (redacted.apiKey !== undefined && redacted.apiKey !== "") {
-      redacted.apiKey = "***";
-    }
-    if (redacted.url) {
-      redacted.url = redactUrlPassword(redacted.url);
-    }
-    if (redacted.fallbackUrl) {
-      redacted.fallbackUrl = redactUrlPassword(redacted.fallbackUrl);
-    }
-    return redacted;
-  }
-  return { ...cfg, llm: redact(cfg.llm), embed: redact(cfg.embed) };
-}
 
 export function formatConfigYaml(cfg: VaultMemConfig, { redactApiKeys = false } = {}): string {
   const { llm, embed, ingestors, pipeline, scheduler, ...vaultSettings } = redactApiKeys ? redactConfigSecrets(cfg) : cfg;

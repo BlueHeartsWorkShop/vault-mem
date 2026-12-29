@@ -6,6 +6,23 @@ This file records notable changes to vault-mem. It follows [Keep a Changelog](ht
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-29
+
+### Added
+
+- Device-agnostic multi-endpoint LLM fallback with `llm.fallbacks[]`. Configure any number of endpoints in priority order, mix `openai-compatible` and `ollama` providers, and set per-endpoint `id`, `enabled`, `timeoutMs`, `maxInputChars`, and `apiKeyEnv` or `apiKey`.
+- Fast reachability probes share in-flight checks for the same candidate to prevent probe stampedes. Failed probes have an independent 60-second cache TTL, and chat failures trigger a per-candidate cooldown controlled by `llm.cooldownMs`. `chatJson()` proceeds to the next endpoint after invalid JSON without repeating the request to the same candidate.
+- Monitor UI and CLI status show per-endpoint chain health in English and Korean, with online, model missing, cooldown, and offline states.
+
+### Changed
+
+- Existing `llm.fallbackUrl`, `llm.fallbackModel`, and `VAULT_MEM_LLM_FALLBACK_URL` settings remain supported. The legacy candidate follows the configured fallback list, with duplicate targets removed.
+
+### Security
+
+- Isolated API keys by origin, including support for explicit `apiKey: ""` to suppress inheritance. Fallback URLs accept HTTP(S) only. The per-vault `vault-mem.yaml` allowlist continues to prevent endpoint and credential overrides, preserving the SSRF boundary.
+- Redacted URL credentials and Bearer tokens in config and health output and error strings, including the paths through `redactConfigSecrets()`, `formatConfigYaml()`, `health()`, and `chain[]`.
+
 ## [0.4.1] - 2026-12-29
 
 ### Changed
@@ -185,7 +202,8 @@ This file records notable changes to vault-mem. It follows [Keep a Changelog](ht
 - Added vault path and SQLite symlink checks, expanded secret redaction, and hardened Monitor host and origin checks. ([`fcf30f2`](https://github.com/BlueHeartsWorkShop/vault-mem/commit/fcf30f2), [`ce37180`](https://github.com/BlueHeartsWorkShop/vault-mem/commit/ce37180))
 - Added optional Monitor API token authentication, restricted automatic Git commits to selected vault paths, and protected existing notes against pipeline filename collisions. ([`9034d84`](https://github.com/BlueHeartsWorkShop/vault-mem/commit/9034d84))
 
-[Unreleased]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.4.1...HEAD
+[Unreleased]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.2.5...v0.3.0

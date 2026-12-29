@@ -61,10 +61,10 @@
           "default": "http://127.0.0.1:11434/v1",
           "type": "string"
         },
-        "fallbackModel": {
+        "fallbackUrl": {
           "type": "string"
         },
-        "fallbackUrl": {
+        "fallbackModel": {
           "type": "string"
         },
         "apiKeyEnv": {
@@ -72,6 +72,83 @@
         },
         "apiKey": {
           "type": "string"
+        },
+        "fallbacks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "key": {
+                "type": "string",
+                "minLength": 1
+              },
+              "enabled": {
+                "default": true,
+                "type": "boolean"
+              },
+              "provider": {
+                "type": "string",
+                "enum": [
+                  "openai-compatible",
+                  "ollama"
+                ]
+              },
+              "url": {
+                "type": "string",
+                "pattern": "^https?://"
+              },
+              "model": {
+                "type": "string",
+                "minLength": 1
+              },
+              "apiKeyEnv": {
+                "type": "string"
+              },
+              "apiKey": {
+                "type": "string"
+              },
+              "maxRetries": {
+                "default": 2,
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "timeoutMs": {
+                "default": 5000,
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "enableTimeout": {
+                "default": true,
+                "type": "boolean"
+              },
+              "maxInputChars": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            }
+          }
+        },
+        "maxInputChars": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "probeTimeoutMs": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "cooldownMs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
         }
       }
     },

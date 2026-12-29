@@ -57,7 +57,12 @@ If `VAULT_MEM_CONFIG` points to the migrated JSON file, update it to the YAML pa
 | `llm.provider` | `openai-compatible` \| `ollama` | `openai-compatible` | |
 | `llm.url` | string | `http://127.0.0.1:11434/v1` | Base URL |
 | `llm.model` | string | `qwen2.5:7b` | |
-| `llm.fallbackModel` | string | unset | `openai-compatible` only; used on 429/503/507, memory/timeout errors, or invalid JSON |
+| `llm.fallbacks` | array | unset | Ordered fallback endpoints |
+| `llm.fallbackUrl` | string | unset | Legacy fallback base URL |
+| `llm.fallbackModel` | string | unset | Legacy fallback model |
+| `llm.maxInputChars` | non-negative integer | unlimited | Primary endpoint input limit. `0` means unlimited |
+| `llm.probeTimeoutMs` | positive integer | `2000` | Reachability probe timeout in milliseconds |
+| `llm.cooldownMs` | non-negative integer | `60000` | Cooldown per failed candidate in milliseconds. `0` disables cooldown |
 | `llm.apiKeyEnv` | string | unset | Name of an env var holding the key |
 | `llm.apiKey` | string | unset | Literal key (avoid) |
 | `llm.timeoutMs` | positive integer | `120000` | |
@@ -128,6 +133,7 @@ scheduler:
 | `VAULT_MEM_VAULT` | `vault` | Yes |
 | `VAULT_MEM_LOCALE` | `locale` (`en` \| `ko`) | No |
 | `VAULT_MEM_LLM_URL` | `llm.url` | No |
+| `VAULT_MEM_LLM_FALLBACK_URL` | `llm.fallbackUrl` | No |
 | `VAULT_MEM_LLM_MODEL` | `llm.model` | No |
 | `VAULT_MEM_LLM_API_KEY` | `llm.apiKey` | No |
 | `VAULT_MEM_EMBED_ENABLED` | `embed.enabled`: `1/true/yes/on` or `0/false/no/off` | Yes (any other value means off) |
@@ -150,6 +156,52 @@ curl -H "Authorization: Bearer $VAULT_MEM_MONITOR_TOKEN" http://127.0.0.1:4173/a
 ```
 
 The token protects `/api/*` only. When the server answers `401`, the built-in browser dashboard asks for the token and sends it as `Authorization: Bearer <token>`. It is kept in `sessionStorage` for that tab only; **Clear token** removes it. The Monitor MCP App is unaffected.
+
+## Multi-Endpoint Fallback Chain (`llm.fallbacks[]`)
+
+In the global configuration, list fallback endpoints in priority order after the primary `llm` endpoint. Each candidate can use a different provider, model, and base URL.
+
+```yaml
+llm:
+  provider: openai-compatible
+  url: http://127.0.0.1:8010/v1
+  model: primary-model
+  probeTimeoutMs: 2000
+  cooldownMs: 60000
+  fallbacks:
+    - id: node-a
+      provider: ollama
+      url: http://node-a.local:11434
+      model: qwen2.5:7b
+      timeoutMs: 45000
+      maxInputChars: 24000
+    - id: node-b
+      provider: openai-compatible
+      url: http://node-b.local:11434/v1
+      model: qwen2.5:7b
+      apiKey: ""
+    - id: hosted
+      enabled: true
+      provider: openai-compatible
+      url: https://api.example.com/v1
+      model: hosted-model
+      apiKeyEnv: HOSTED_LLM_API_KEY
+```
+
+| Field | Behavior |
+| :--- | :--- |
+| `id` | Optional label for status output. An ID is generated when omitted. |
+| `enabled` | Defaults to `true`. Set `false` to skip the entry. |
+| `provider` | `openai-compatible` or `ollama`. Defaults to the primary provider. |
+| `url` | HTTP(S) base URL. Defaults to the primary URL. Use the native server base URL for Ollama. |
+| `model` | Defaults to the primary model. |
+| `timeoutMs` | Positive chat timeout in milliseconds. Defaults to the primary timeout. |
+| `maxInputChars` | Skip this candidate if the combined message text exceeds this limit. Omit or use `0` for unlimited input. |
+| `apiKeyEnv` / `apiKey` | Environment variable name or literal key for OpenAI-compatible requests. Prefer an environment variable. |
+
+A fallback inherits the primary API key only when both key fields are omitted and its URL shares the primary URL's origin (scheme, host, and port). Set `apiKey: ""` without `apiKeyEnv` to suppress inheritance and send requests without a Bearer key. The per-vault `vault-mem.yaml` allowlist excludes `llm.fallbacks`, endpoint URLs, and API keys to prevent vault content from redirecting requests.
+
+Existing `llm.fallbackUrl`, `llm.fallbackModel`, and `VAULT_MEM_LLM_FALLBACK_URL` settings still work. The legacy candidate is appended after `llm.fallbacks[]` and skipped if the same provider, normalized URL, and model already appear in the chain.
 
 ## Provider recipes
 

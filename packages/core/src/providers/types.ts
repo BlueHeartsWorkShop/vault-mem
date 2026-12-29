@@ -15,6 +15,19 @@ export interface ChatOptions {
   timeoutMs?: number;
 }
 
+export interface ChainNodeHealth {
+  id: string;
+  role: "primary" | "fallback";
+  provider: "openai-compatible" | "ollama";
+  url: string;
+  model: string;
+  online: boolean;
+  modelReachable: boolean;
+  onCooldown?: boolean;
+  cooldownRemainingMs?: number;
+  error?: string;
+}
+
 export interface ProviderHealth {
   online: boolean;
   provider: string;
@@ -22,6 +35,7 @@ export interface ProviderHealth {
   models: string[];
   modelReachable: boolean;
   error?: string;
+  chain?: ChainNodeHealth[];
 }
 
 export interface LlmProvider {
@@ -34,7 +48,7 @@ export interface LlmProvider {
     schema: Record<string, unknown>,
     options?: Omit<ChatOptions, "jsonSchema">,
   ): Promise<T>;
-  health(): Promise<ProviderHealth>;
+  health(probeTimeoutMs?: number): Promise<ProviderHealth>;
 }
 
 export interface EmbedProvider {

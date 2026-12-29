@@ -114,6 +114,10 @@ vault_note ───────────────> raw/remote/ ───�
 
 `nightly` = promote → compile → sync. `weekly` = lint + 선택적 커밋. `tick`은 시점이 된 작업을 실행합니다.
 
+### LLM 장애 전환
+
+`ChainedLlmProvider`는 주 엔드포인트부터 설정된 우선순위에 따라 적격 후보를 순서대로 시도합니다. 사용할 수 없는 후보를 빠르게 건너뛰기 위해 접근성 확인 결과를 성공 시 15초, 실패 시 60초 동안 캐시하고, 후보별로 진행 중인 확인 요청을 공유합니다. 채팅 요청 실패 시 해당 후보에 재시도 대기 시간을 적용합니다. 입력 길이 조건을 충족하는 마지막 후보는 프로브 실패 또는 재시도 대기 중에도 시도할 수 있습니다. `chatJson()`은 동일한 장애 전환 루프에서 각 응답을 파싱합니다.
+
 ### 잠금(locking)
 
 작업 lock은 원자적 rename으로 게시하는 디렉터리이며, PID가 담긴 `owner-<uuid>.json`을 가집니다. 프로세스가 종료되었거나 손상/비어 있는 lock 디렉터리는 회수합니다. `index`, `sync`, `promote`, `compile`, `nightly`, `weekly`, `auto-promote` 및 모니터 액션은 `.vault-mem/job.lock/`을 잡고, 검토 큐 변경은 `.vault-mem/review.lock/`을 잡습니다.

@@ -114,6 +114,10 @@ vault_note ────────────────────> raw/rem
 
 `nightly` = promote → compile → sync. `weekly` = lint + optional commit. `tick` runs whichever is due.
 
+### LLM failover
+
+`ChainedLlmProvider` tries eligible endpoints sequentially, starting with the primary and following the configured fallback order. To skip unavailable candidates quickly, it caches successful reachability probes for 15 seconds and failed probes for 60 seconds and shares in-flight checks for each candidate. A chat failure starts a per-candidate cooldown. The last candidate that fits the input limit can still be tried when its probe or cooldown would otherwise block it. `chatJson()` parses each response within the same failover loop.
+
 ### Locking
 
 A job lock is a directory published by atomic rename, holding an `owner-<uuid>.json` with the PID. A lock whose process has died or whose directory is corrupted/empty is reclaimed. `index`, `sync`, `promote`, `compile`, `nightly`, `weekly`, `auto-promote`, and monitor actions lock `.vault-mem/job.lock/`; review queue mutations lock `.vault-mem/review.lock/`.

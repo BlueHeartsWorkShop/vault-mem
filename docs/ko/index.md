@@ -17,6 +17,9 @@ hero:
       link: https://blueheartsworkshop.github.io/notes/vault-mem-local-first.html
 
 features:
+  - title: 다중 엔드포인트 LLM 폴백
+    details: 여러 기기의 OpenAI 호환 및 Ollama 엔드포인트에 우선순위를 지정하고, 모니터에서 후보별 상태를 확인할 수 있습니다.
+    link: /ko/configuration
   - title: 선언형 YAML 설정
     details: config.yaml을 기본으로 사용하며 config.yml과 config.json을 차례로 찾습니다. vault-mem.yaml에서 볼트별 허용 항목을 안전하게 재정의할 수 있고, JSON Schema와 vault-mem config 명령을 제공합니다.
     link: /ko/configuration

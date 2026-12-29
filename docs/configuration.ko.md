@@ -57,7 +57,12 @@ llm:
 | `llm.provider` | `openai-compatible` \| `ollama` | `openai-compatible` | |
 | `llm.url` | string | `http://127.0.0.1:11434/v1` | 기본 URL |
 | `llm.model` | string | `qwen2.5:7b` | |
-| `llm.fallbackModel` | string | 없음 | `openai-compatible` 전용. 429/503/507, 메모리·타임아웃 오류, 잘못된 JSON일 때 사용 |
+| `llm.fallbacks` | 배열 | 미설정 | 우선순위순 대체 엔드포인트 |
+| `llm.fallbackUrl` | 문자열 | 미설정 | 기존 방식의 대체 엔드포인트 기본 URL |
+| `llm.fallbackModel` | 문자열 | 미설정 | 기존 방식의 대체 모델 |
+| `llm.maxInputChars` | 0 이상의 정수 | 무제한 | 주 엔드포인트 입력 제한. `0`은 무제한 |
+| `llm.probeTimeoutMs` | 양의 정수 | `2000` | 접근성 확인 제한 시간(ms) |
+| `llm.cooldownMs` | 0 이상의 정수 | `60000` | 실패한 후보별 재시도 대기 시간(ms). `0`은 비활성화 |
 | `llm.apiKeyEnv` | string | 없음 | 키가 담긴 환경 변수 이름 |
 | `llm.apiKey` | string | 없음 | 키 직접 입력 (비권장) |
 | `llm.timeoutMs` | 양의 정수 | `120000` | |
@@ -128,6 +133,7 @@ scheduler:
 | `VAULT_MEM_VAULT` | `vault` | 지원 |
 | `VAULT_MEM_LOCALE` | `locale` (`en` \| `ko`) | 미지원 |
 | `VAULT_MEM_LLM_URL` | `llm.url` | 미지원 |
+| `VAULT_MEM_LLM_FALLBACK_URL` | `llm.fallbackUrl` | 미지원 |
 | `VAULT_MEM_LLM_MODEL` | `llm.model` | 미지원 |
 | `VAULT_MEM_LLM_API_KEY` | `llm.apiKey` | 미지원 |
 | `VAULT_MEM_EMBED_ENABLED` | `embed.enabled`: `1/true/yes/on` 또는 `0/false/no/off` | 지원 (그 외 값은 모두 off) |
@@ -150,6 +156,52 @@ curl -H "Authorization: Bearer $VAULT_MEM_MONITOR_TOKEN" http://127.0.0.1:4173/a
 ```
 
 토큰은 `/api/*`만 보호합니다. 서버가 `401`을 반환하면 내장 브라우저 대시보드가 토큰 입력란을 표시하고, 이후 `Authorization: Bearer <token>`으로 전송합니다. 토큰은 해당 탭의 `sessionStorage`에만 보관되며 **토큰 지우기**로 삭제합니다. Monitor MCP App은 영향을 받지 않습니다.
+
+## 다중 엔드포인트 폴백 체인 (`llm.fallbacks[]`)
+
+전역 설정에서 주 `llm` 엔드포인트 다음에 시도할 후보를 우선순위대로 나열합니다. 후보마다 프로바이더, 모델, 기본 URL을 다르게 지정할 수 있습니다.
+
+```yaml
+llm:
+  provider: openai-compatible
+  url: http://127.0.0.1:8010/v1
+  model: primary-model
+  probeTimeoutMs: 2000
+  cooldownMs: 60000
+  fallbacks:
+    - id: node-a
+      provider: ollama
+      url: http://node-a.local:11434
+      model: qwen2.5:7b
+      timeoutMs: 45000
+      maxInputChars: 24000
+    - id: node-b
+      provider: openai-compatible
+      url: http://node-b.local:11434/v1
+      model: qwen2.5:7b
+      apiKey: ""
+    - id: hosted
+      enabled: true
+      provider: openai-compatible
+      url: https://api.example.com/v1
+      model: hosted-model
+      apiKeyEnv: HOSTED_LLM_API_KEY
+```
+
+| 필드 | 동작 |
+| :--- | :--- |
+| `id` | 상태 출력에 표시할 선택 항목입니다. 생략하면 ID를 생성합니다. |
+| `enabled` | 기본값은 `true`입니다. `false`이면 후보에서 제외합니다. |
+| `provider` | `openai-compatible` 또는 `ollama`입니다. 기본값은 주 프로바이더입니다. |
+| `url` | HTTP(S) 기본 URL입니다. 생략하면 주 URL을 사용합니다. Ollama에는 네이티브 서버의 기본 URL을 사용합니다. |
+| `model` | 기본값은 주 모델입니다. |
+| `timeoutMs` | 양의 채팅 제한 시간(ms)입니다. 생략하면 주 엔드포인트의 값을 사용합니다. |
+| `maxInputChars` | 메시지 전체 텍스트가 이 한도를 넘으면 해당 후보를 건너뜁니다. 생략하거나 `0`을 지정하면 무제한입니다. |
+| `apiKeyEnv` / `apiKey` | OpenAI 호환 요청에 사용할 키가 담긴 환경 변수 이름 또는 키 값입니다. 환경 변수를 권장합니다. |
+
+두 키 필드를 모두 생략하고 URL의 출처(origin)가 주 URL과 같을 때만 기본 API 키를 상속합니다. 출처는 스킴, 호스트, 포트로 결정됩니다. `apiKeyEnv` 없이 `apiKey: ""`를 지정하면 키 상속이 꺼지고 Bearer 키 없이 요청을 보냅니다. 볼트 콘텐츠가 요청 대상을 바꾸지 못하도록 볼트별 `vault-mem.yaml` 허용 목록에서 `llm.fallbacks`, 엔드포인트 URL, API 키를 제외합니다.
+
+기존 `llm.fallbackUrl`, `llm.fallbackModel`, `VAULT_MEM_LLM_FALLBACK_URL`도 계속 사용할 수 있습니다. 기존 방식의 후보는 `llm.fallbacks[]` 뒤에 추가되며, 프로바이더, 정규화된 URL, 모델이 모두 같은 후보가 있으면 건너뜁니다.
 
 ## 프로바이더 레시피
 

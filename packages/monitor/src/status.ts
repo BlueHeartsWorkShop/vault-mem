@@ -214,7 +214,9 @@ export async function getVaultStatus(
     llm,
     embed,
     models: {
-      llm: llmProvider.model,
+      llm: (llm.chain?.find((node) => node.online && node.modelReachable && !node.onCooldown)
+        ?? llm.chain?.find((node) => node.online && node.modelReachable)
+        ?? llm.chain?.find((node) => node.online))?.model ?? llmProvider.model,
       embed: embedProvider ? embedProvider.model : null,
     },
     scheduler,
@@ -375,6 +377,11 @@ export function formatMarkdownSummary(
           colValue: "수치",
           online: "온라인",
           offline: "오프라인",
+          modelMissing: "모델 없음",
+          cooldown: "재시도 대기",
+          primary: "기본",
+          fallback: "대체",
+          llmChain: "LLM 엔드포인트",
           active: "활성",
           idle: "대기",
           staleLock: "오래된 락 감지",
@@ -406,6 +413,11 @@ export function formatMarkdownSummary(
           colValue: "Value",
           online: "Online",
           offline: "Offline",
+          modelMissing: "Model missing",
+          cooldown: "Cooldown",
+          primary: "Primary",
+          fallback: "Fallback",
+          llmChain: "LLM endpoints",
           active: "Active",
           idle: "Idle",
           staleLock: "Stale lock detected",
@@ -443,12 +455,25 @@ export function formatMarkdownSummary(
   lines.push(`### ${m.serviceSection}`);
   lines.push(`| ${m.colItem} | ${m.colStatus} | ${m.colDetail} |`);
   lines.push("| :--- | :--- | :--- |");
+  const providerState = (health: ProviderHealth) =>
+    !health.online ? m.offline : health.modelReachable ? m.online : m.modelMissing;
   lines.push(
-    `| ${m.provider} | **${status.llm.online ? m.online : m.offline}** | \`${status.llm.provider}\` · \`${status.llm.modelReachable ? "OK" : "MISSING"}\` |`,
+    `| ${m.provider} | **${providerState(status.llm)}** | \`${status.llm.provider}\` · \`${status.llm.modelReachable ? "OK" : "MISSING"}\` |`,
   );
+  const chain = status.llm.chain;
+  if (chain && chain.length > 1) {
+    const nodes = chain.map((node) => {
+      const id = node.id.replace(/[\r\n]+/g, " ").replace(/\|/g, "\\|");
+      const label = node.id === node.role ? m[node.role] : `${id} (${m[node.role]})`;
+      const state = node.online && !node.modelReachable ? m.modelMissing
+        : node.onCooldown ? m.cooldown : node.online ? m.online : m.offline;
+      return `${label} · ${state}`;
+    });
+    lines.push(`| ${m.llmChain} | | ${nodes.join(", ")} |`);
+  }
   if (status.embed) {
     lines.push(
-      `| ${m.embedding} | **${status.embed.online ? m.online : m.offline}** | \`${status.embed.provider}\` · \`${status.embed.modelReachable ? "OK" : "MISSING"}\` |`,
+      `| ${m.embedding} | **${providerState(status.embed)}** | \`${status.embed.provider}\` · \`${status.embed.modelReachable ? "OK" : "MISSING"}\` |`,
     );
   }
   lines.push(

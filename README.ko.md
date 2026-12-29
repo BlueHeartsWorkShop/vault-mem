@@ -84,6 +84,8 @@ Rust stable을 사용한다면 저장소를 체크아웃한 뒤 `cargo build --r
 
 CLI는 `--config`, `VAULT_MEM_CONFIG` 순서로 설정 경로를 확인합니다. 둘 다 없으면 `$XDG_CONFIG_HOME/vault-mem`(기본 `~/.config/vault-mem`)에서 `config.yaml` → `config.yml` → 기존 `config.json` 순으로 읽습니다. 새 선언형 설정은 `config.yaml`에 저장합니다. `--vault` 또는 `VAULT_MEM_VAULT`로 볼트를 선택하고, 볼트별 `vault-mem.yaml`에서 허용된 설정만 재정의할 수 있습니다. Rust 바이너리도 같은 파일 우선순위와 볼트별 재정의를 지원하며, 경로는 환경 변수로 지정할 수 있습니다. Node CLI의 `vault-mem config`는 `show`, `path`, `migrate`, `init-vault`, `schema`를 제공합니다. 자세한 내용은 [설정 레퍼런스](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/docs/configuration.ko.md)를 참고하세요.
 
+여러 기기의 OpenAI 호환 및 Ollama 엔드포인트를 우선순위대로 시도하려면 `llm.fallbacks[]`를 설정하세요.
+
 ## 아키텍처
 
 원본은 Markdown에 저장합니다. TypeScript 코어가 SQLite 검색 인덱스를 만들고, TypeScript CLI와 Monitor, 네이티브 바이너리가 이 인덱스를 사용해 볼트를 검색합니다.

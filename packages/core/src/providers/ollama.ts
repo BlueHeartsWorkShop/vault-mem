@@ -1,3 +1,4 @@
+import { redactSensitiveText, redactUrlPassword } from "../config.js";
 import {
   parseJsonResponse,
   stripCodeFence,
@@ -17,11 +18,13 @@ export class OllamaLlmProvider implements LlmProvider {
   readonly url: string;
   readonly model: string;
   private readonly timeoutMs: number;
+  private readonly probeTimeoutMs: number;
 
-  constructor(options: { url: string; model: string; timeoutMs?: number }) {
+  constructor(options: { url: string; model: string; timeoutMs?: number; probeTimeoutMs?: number }) {
     this.url = normalizeOllamaUrl(options.url);
     this.model = options.model;
     this.timeoutMs = options.timeoutMs ?? 120_000;
+    this.probeTimeoutMs = options.probeTimeoutMs ?? 2_000;
   }
 
   async chat(messages: ChatMessage[], options: ChatOptions = {}): Promise<string> {
@@ -46,7 +49,7 @@ export class OllamaLlmProvider implements LlmProvider {
     });
     if (!res.ok) {
       const text = await res.text().catch(() => "");
-      throw new Error(`ollama HTTP ${res.status}: ${text.slice(0, 240)}`);
+      throw new Error(`ollama HTTP ${res.status}: ${redactSensitiveText(text).slice(0, 240)}`);
     }
     const payload = (await res.json()) as {
       message?: { content?: string };
@@ -64,16 +67,17 @@ export class OllamaLlmProvider implements LlmProvider {
     return parseJsonResponse<T>(raw);
   }
 
-  async health(): Promise<ProviderHealth> {
+  async health(probeTimeoutMs = this.probeTimeoutMs): Promise<ProviderHealth> {
+    const url = redactUrlPassword(this.url);
     try {
       const res = await fetch(`${this.url}/api/tags`, {
-        signal: AbortSignal.timeout(2000),
+        signal: AbortSignal.timeout(probeTimeoutMs),
       });
       if (!res.ok) {
         return {
           online: false,
           provider: this.name,
-          url: this.url,
+          url,
           models: [],
           modelReachable: false,
           error: `HTTP ${res.status}`,
@@ -88,7 +92,7 @@ export class OllamaLlmProvider implements LlmProvider {
       return {
         online: true,
         provider: this.name,
-        url: this.url,
+        url,
         models,
         modelReachable: models.some(
           (m) => m === this.model || m.startsWith(`${this.model}:`),
@@ -98,10 +102,10 @@ export class OllamaLlmProvider implements LlmProvider {
       return {
         online: false,
         provider: this.name,
-        url: this.url,
+        url,
         models: [],
         modelReachable: false,
-        error: err instanceof Error ? err.message : String(err),
+        error: redactSensitiveText(err instanceof Error ? err.message : String(err)),
       };
     }
   }

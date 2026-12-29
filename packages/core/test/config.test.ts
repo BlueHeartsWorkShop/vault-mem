@@ -225,7 +225,6 @@ pipeline: { maxTurnsPerBatch: 100 }
     vi.stubEnv("VAULT_MEM_LLM_FALLBACK_URL", "http://192.168.1.50:11434/v1");
     const cfg = loadConfig({ configPath: cfgPath, vault });
     expect(cfg.llm.fallbackUrl).toBe("http://192.168.1.50:11434/v1");
-    vi.unstubAllEnvs();
   });
 
   it("redacts password in llm.fallbackUrl via redactConfigSecrets", () => {

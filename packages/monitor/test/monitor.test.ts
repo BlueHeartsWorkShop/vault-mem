@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fileURLToPath } from "node:url";
 import {
   buildIndex,
@@ -22,6 +22,31 @@ import {
 const dashboardPath = fileURLToPath(new URL("../dist/dashboard.html", import.meta.url));
 
 describe("@blueheartsworkshop/vault-mem-monitor", () => {
+  it("shows the reachable fallback model and localizes the primary's missing model", async () => {
+    const vault = fs.mkdtempSync(path.join(os.tmpdir(), "vm-mon-chain-"));
+    const primaryUrl = "http://primary.local/v1";
+    vi.stubGlobal("fetch", async (url: string) => Response.json({
+      data: [{ id: url.startsWith(primaryUrl) ? "other-model" : "fallback-model" }],
+    }));
+    try {
+      const status = await getVaultStatus({
+        vault,
+        configPath: path.join(vault, "config.yaml"),
+        llm: VaultMemConfigSchema.parse({ llm: {
+          url: primaryUrl,
+          model: "primary-model",
+          fallbacks: [{ url: "http://fallback.local/v1", model: "fallback-model" }],
+        } }).llm,
+      });
+      expect(status.models.llm).toBe("fallback-model");
+      expect(formatMarkdownSummary(status, "en")).toContain("Primary · Model missing");
+      expect(formatMarkdownSummary(status, "ko")).toContain("기본 · 모델 없음");
+    } finally {
+      vi.unstubAllGlobals();
+      fs.rmSync(vault, { recursive: true, force: true });
+    }
+  });
+
   it("produces English and Korean summaries and blocks disallowed Origins", async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vm-mon-"));
     try {

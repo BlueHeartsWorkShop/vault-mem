@@ -9,6 +9,8 @@
 
 선언형 YAML 설정은 허용 목록을 적용하는 볼트별 `vault-mem.yaml` 재정의를 지원합니다. `loadConfig`와 `saveConfig`로 설정을 읽고 저장하고, `formatConfigYaml`로 YAML을 생성하고, `migrateConfigToYaml`로 기존 JSON을 변환하고, `getConfigJsonSchema`로 JSON Schema를 가져올 수 있습니다.
 
+여러 기기의 OpenAI 호환 및 Ollama 엔드포인트를 우선순위대로 시도하려면 `llm.fallbacks[]`를 설정하세요.
+
 ## 설치
 
 Node.js 22.13.0 이상이 필요합니다.

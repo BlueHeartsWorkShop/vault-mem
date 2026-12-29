@@ -84,6 +84,8 @@ The native companion searches the same `.vault-mem/search.db` that `vault-mem in
 
 The CLI resolves the config path from `--config` and then `VAULT_MEM_CONFIG`. Otherwise, it searches `$XDG_CONFIG_HOME/vault-mem` (default `~/.config/vault-mem`) in order of `config.yaml`, `config.yml`, then legacy `config.json`. New declarative configs are saved as `config.yaml`. Select a vault with `--vault` or `VAULT_MEM_VAULT` and use its `vault-mem.yaml` to override allowlisted settings. The Rust companion supports the same file precedence and per-vault overrides, with environment variables for path selection. The Node CLI provides `vault-mem config show`, `path`, `migrate`, `init-vault`, and `schema`. See the [configuration reference](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/docs/configuration.md).
 
+Use `llm.fallbacks[]` to try OpenAI-compatible and Ollama endpoints in priority order across devices.
+
 ## Architecture
 
 Markdown is the source of truth. The TypeScript core builds the SQLite search index, and the TypeScript CLI, Monitor, and native companion use it to search the vault.

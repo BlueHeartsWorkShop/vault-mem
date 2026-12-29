@@ -9,6 +9,8 @@ The TypeScript engine for building and searching a local Markdown knowledge vaul
 
 Declarative YAML configuration supports allowlisted per-vault `vault-mem.yaml` overrides. Use `loadConfig` and `saveConfig` to read and write configuration, `formatConfigYaml` to generate YAML, `migrateConfigToYaml` to convert legacy JSON, and `getConfigJsonSchema` to retrieve the JSON Schema.
 
+Use `llm.fallbacks[]` to try OpenAI-compatible and Ollama endpoints in priority order across devices.
+
 ## Install
 
 Requires Node.js 22.13.0 or newer.

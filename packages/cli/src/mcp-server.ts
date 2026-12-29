@@ -18,7 +18,7 @@ import {
 export function createVaultMcpServer(configOverrides?: ConfigOverrides): McpServer {
   const server = new McpServer({
     name: "vault-mem",
-    version: "0.4.1",
+    version: "0.5.0",
   });
 
   server.registerTool(

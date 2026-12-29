@@ -13,7 +13,8 @@ const en = {
   connect: "Connect", loading: "Loading…", updated: "Updated", statusFailed: "Could not load status",
   pages: "Pages", superseded: "Superseded", pending: "Pending reviews", uncompiled: "Uncompiled",
   searchDb: "Search DB", health: "System health", healthy: "Healthy", degraded: "Degraded",
-  attention: "Needs attention", online: "Online", offline: "Offline", modelMissing: "Model unavailable",
+  attention: "Needs attention", online: "Online", offline: "Offline", modelMissing: "Model missing",
+  llmChain: "LLM endpoints", primary: "Primary", fallback: "Fallback", cooldown: "Cooldown",
   embed: "Embed", disabled: "Disabled", scheduler: "Scheduler", scheduled: "Loaded", unscheduled: "Not loaded",
   lock: "Lock", staleLock: "Stale", idle: "Idle", running: "Running", lastError: "Last error",
   none: "None", distribution: "Pages by category", backlog: "Uncompiled backlog", rawSources: "Raw sources",
@@ -57,7 +58,8 @@ const ko: Record<Label, string> = {
   connect: "연결", loading: "불러오는 중…", updated: "갱신", statusFailed: "상태를 불러오지 못했습니다",
   pages: "페이지", superseded: "대체됨", pending: "검토 대기", uncompiled: "미컴파일",
   searchDb: "검색 DB", health: "시스템 상태", healthy: "정상", degraded: "성능 저하",
-  attention: "확인 필요", online: "온라인", offline: "오프라인", modelMissing: "모델 사용 불가",
+  attention: "확인 필요", online: "온라인", offline: "오프라인", modelMissing: "모델 없음",
+  llmChain: "LLM 엔드포인트", primary: "기본", fallback: "대체", cooldown: "재시도 대기",
   embed: "임베딩", disabled: "비활성", scheduler: "스케줄러", scheduled: "등록됨", unscheduled: "미등록",
   lock: "잠금", staleLock: "만료됨", idle: "대기", running: "실행 중", lastError: "최근 오류",
   none: "없음", distribution: "카테고리별 페이지", backlog: "미컴파일 대기열", rawSources: "원본",
@@ -222,7 +224,7 @@ function applyHostContext(ctx?: ReturnType<App["getHostContext"]>): void {
 
 async function connectApp(): Promise<App | undefined> {
   if (window.parent === window) return undefined;
-  const app = new App({ name: "Vault Mem Monitor", version: "0.4.1" }, {});
+  const app = new App({ name: "Vault Mem Monitor", version: "0.5.0" }, {});
   let useResults = true;
   app.onhostcontextchanged = () => { if (useResults) applyHostContext(app.getHostContext()); };
   app.ontoolresult = (result) => {
@@ -465,7 +467,7 @@ function renderOverview(): void {
   };
   const provider = (label: string, value: ProviderHealth | null, model: string | null) => {
     const key = !value ? "disabled" : !value.online ? "offline" : !value.modelReachable ? "modelMissing" : "online";
-    service(label, tr(key), model, key === "online" ? "ok" : value ? "error" : "");
+    service(label, tr(key), model, key === "online" ? "ok" : key === "modelMissing" ? "warn" : value ? "error" : "");
   };
   const lock = status.jobLock;
   const lockLabel = lock.active ? "running" : lock.stale ? "staleLock" : "idle";
@@ -476,6 +478,20 @@ function renderOverview(): void {
   service(tr("lock"), tr(lockLabel), lock.active ? lock.command : "", lock.stale ? "warn" : "");
   service(tr("lastError"), lastError ? lastError.job : tr("none"), "", lastError ? "error" : "ok");
   health.append(healthTitle, services);
+  const chain = status.llm.chain;
+  if (chain && chain.length > 1) {
+    const nodes = el("div", "row");
+    nodes.setAttribute("role", "group");
+    nodes.setAttribute("aria-label", tr("llmChain"));
+    for (const node of chain) {
+      const key = node.online && !node.modelReachable ? "modelMissing"
+        : node.onCooldown ? "cooldown" : node.online ? "online" : "offline";
+      const label = node.id === node.role ? tr(node.role) : `${node.id} (${tr(node.role)})`;
+      const tone = key === "online" ? "active" : key === "offline" ? "error" : "stale";
+      nodes.append(chip(`${label} · ${tr(key)}`, tone));
+    }
+    health.append(nodes);
+  }
   if (lastError) health.append(el("p", "status-message warning", `${formatTime(lastError.timestamp)} · ${lastError.message}`));
 
   const grid = el("div", "stack overview-grid");

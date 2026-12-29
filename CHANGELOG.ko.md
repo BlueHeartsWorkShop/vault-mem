@@ -6,6 +6,23 @@ vault-mem의 주요 변경 사항을 기록합니다. [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-29
+
+### 추가
+
+- `llm.fallbacks[]`로 기기 종류에 관계없이 여러 LLM 엔드포인트를 우선순위대로 구성할 수 있습니다. `openai-compatible`과 `ollama`를 함께 사용하고 각 엔드포인트에 `id`, `enabled`, `timeoutMs`, `maxInputChars`, `apiKeyEnv` 또는 `apiKey`를 지정할 수 있습니다.
+- 같은 후보에 대한 동시 접근성 확인 요청이 진행 중인 프로브를 공유해 요청 집중을 방지합니다. 실패한 프로브는 별도 TTL인 60초 동안 캐시하며, 채팅 실패 시 `llm.cooldownMs`를 후보별로 적용합니다. `chatJson()`은 잘못된 JSON을 받으면 같은 후보에 요청을 반복하지 않고 다음 후보로 넘어갑니다.
+- 모니터 UI와 CLI 상태가 체인의 엔드포인트별 상태(온라인, 모델 없음, 재시도 대기, 오프라인)를 영어와 한국어로 표시합니다.
+
+### 변경
+
+- 기존 `llm.fallbackUrl`, `llm.fallbackModel`, `VAULT_MEM_LLM_FALLBACK_URL` 설정을 계속 지원합니다. 기존 방식의 후보는 새 목록 뒤에 추가되며 중복 대상은 제거됩니다.
+
+### 보안
+
+- 출처(origin)별로 API 키를 분리하고, 명시적인 `apiKey: ""`로 키 상속을 끌 수 있습니다. 대체 엔드포인트 URL은 HTTP(S)만 허용합니다. 볼트별 `vault-mem.yaml`의 허용 목록은 엔드포인트와 인증 정보의 재정의를 차단해 SSRF 방어 경계를 유지합니다.
+- `redactConfigSecrets()`, `formatConfigYaml()`, `health()`, `chain[]`을 포함한 설정 및 상태 출력과 오류 문자열에서 URL 인증 정보와 Bearer 토큰을 가립니다.
+
 ## [0.4.1] - 2026-12-29
 
 ### 변경
@@ -185,7 +202,8 @@ vault-mem의 주요 변경 사항을 기록합니다. [Keep a Changelog](https:/
 - 볼트 경로 및 SQLite 심볼릭 링크 검사를 추가하고, 비밀값 마스킹 범위를 넓혔으며, Monitor의 Host 및 Origin 검사를 강화했습니다. ([`fcf30f2`](https://github.com/BlueHeartsWorkShop/vault-mem/commit/fcf30f2), [`ce37180`](https://github.com/BlueHeartsWorkShop/vault-mem/commit/ce37180))
 - 선택적 Monitor API 토큰 인증을 추가하고, 자동 Git 커밋을 선택된 볼트 경로로 제한했으며, 파이프라인에서 파일 이름이 겹칠 때 기존 노트를 보호합니다. ([`9034d84`](https://github.com/BlueHeartsWorkShop/vault-mem/commit/9034d84))
 
-[Unreleased]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.4.1...HEAD
+[Unreleased]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.2.5...v0.3.0

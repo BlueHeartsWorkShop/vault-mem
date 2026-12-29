@@ -103,4 +103,48 @@ describe("OpenAiCompatLlmProvider fallback URL", () => {
     expect(health.models).toEqual(["fallback-model"]);
     expect(health.modelReachable).toBe(true);
   });
+
+  it.each([
+    [fallbackUrl, null],
+    ["http://primary:11434/alternate/v1", "Bearer test-key"],
+  ])("isolates the primary key in chat and health calls to %s", async (url, fallbackAuth) => {
+    const fetch = vi.fn((input: RequestInfo | URL, _init?: RequestInit) => {
+      if (String(input) === `${primaryUrl}/models`) return new Response(null, { status: 503 });
+      return String(input).endsWith("/models")
+        ? Response.json({ data: [{ id: "fallback-model" }] })
+        : Response.json({ choices: [{ message: { content: "fallback" } }] });
+    });
+    vi.stubGlobal("fetch", fetch);
+    const provider = makeProvider({ fallbackUrl: url });
+
+    await expect(provider.chat([{ role: "user", content: "hello" }])).resolves.toBe("fallback");
+    await expect(provider.health()).resolves.toMatchObject({ url, online: true, modelReachable: true });
+    expect(fetch.mock.calls.map(([input, init]) => [input, new Headers(init?.headers).get("authorization")]))
+      .toEqual([
+        [`${primaryUrl}/models`, "Bearer test-key"],
+        [`${url}/chat/completions`, fallbackAuth],
+        [`${primaryUrl}/models`, "Bearer test-key"],
+        [`${url}/models`, fallbackAuth],
+      ]);
+  });
+
+  it.each(["unreachable", "unavailable", "empty"])("does not retry the fallback after invalid JSON when primary is %s", async (failure) => {
+    const fetch = vi.fn((input: RequestInfo | URL) => {
+      if (String(input) === `${primaryUrl}/models`) {
+        return failure === "unreachable"
+          ? new Response(null, { status: 503 }) : Response.json({ data: [] });
+      }
+      if (String(input) === `${primaryUrl}/chat/completions`) {
+        return failure === "unavailable"
+          ? new Response(null, { status: 503 })
+          : Response.json({ choices: [{ message: { content: "  " } }] });
+      }
+      return Response.json({ choices: [{ message: { content: "invalid JSON" } }] });
+    });
+    vi.stubGlobal("fetch", fetch);
+    const provider = makeProvider();
+    await expect(provider.chatJson([{ role: "user", content: "hello" }], { type: "object" }))
+      .rejects.toThrow("Model did not return valid JSON");
+    expect(fetch.mock.calls.filter(([url]) => url === `${fallbackUrl}/chat/completions`)).toHaveLength(1);
+  });
 });
