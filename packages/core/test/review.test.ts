@@ -110,6 +110,37 @@ describe("supersede reviews", () => {
     expect(enqueueSupersedeReviews(cfg, newRel, [oldRel])).toHaveLength(0);
   });
 
+  it("attaches the old/new comparison and body diff on read without persisting them", async () => {
+    const cfg = setup();
+    write(cfg, oldRel, `${oldRaw.replace('"traffic routing"]', '"traffic routing", legacy]')}## Kept\n## Dropped\n`);
+    await compileReplacement(cfg, [oldRel]);
+    const nextRaw = fs.readFileSync(path.join(cfg.vault, newRel), "utf8");
+    write(cfg, newRel, `${nextRaw}\n## kept\n## Added\n\n\`\`\`sh\n# not a heading\n\`\`\`\n`);
+
+    const [pending] = listPendingReviews(cfg);
+    const oldPage = readVaultPage(cfg, oldRel)!;
+    const newPage = readVaultPage(cfg, newRel)!;
+    expect(pending.comparison).toMatchObject({
+      addedTags: ["proxy"],
+      removedTags: ["legacy"],
+      sharedTags: ["cache", "traffic routing"],
+      removedHeadings: ["Dropped"],
+      oldChars: oldPage.body.trim().length,
+      newChars: newPage.body.trim().length,
+      oldUpdated: "2025-01-01",
+      oldCategory: "decisions",
+      newCategory: "decisions",
+    });
+    expect(pending.comparison!.addedHeadings).toContain("Added");
+    expect(pending.comparison!.addedHeadings).not.toContain("kept");
+    expect(pending.comparison!.addedHeadings).not.toContain("not a heading");
+    expect(pending.contentDiff).toContain(`--- a/${oldRel}\n+++ b/${newRel}\n`);
+    expect(pending.contentDiff).toContain("-Search for oldneedle.\n");
+    const [persisted] = readReviewQueue(cfg.vault).pending;
+    expect(persisted).not.toHaveProperty("comparison");
+    expect(persisted).not.toHaveProperty("contentDiff");
+  });
+
   it("queues tag and title matches without an LLM suggestion and excludes stale pages", async () => {
     const cfg = setup();
     const similar = oldRaw.replace("Legacy policy", "Legacy Cache Routing");

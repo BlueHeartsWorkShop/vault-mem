@@ -41,14 +41,11 @@ const en = {
   supersededBadge: "SUPERSEDED", pipeline: "Pipeline activity", noEvents: "No pipeline events yet.",
   ok: "OK", warn: "Warning", error: "Error", actionOutput: "Latest action output", noOutput: "No action run in this session.",
   failed: "Operation failed", done: "Complete", busy: "Busy",
-  changeSummary: "What will change",
-  changeSummaryLead: "Approving marks the older page as superseded and links it to the newer active page.",
-  changeModifiedLabel: "Modified file",
-  changeModifiedDetail: "frontmatter only (status -> superseded, adds superseded_by). Body is kept and can be restored anytime in Explorer.",
-  changeUnchangedLabel: "Unchanged file",
-  changeUnchangedDetail: "stays active without modification.",
-  changeIndexLabel: "Auto-update & dismiss",
-  changeIndexDetail: "Rebuilds wiki/index.md and search.db on approval. Dismissing only hides this suggestion without modifying files.",
+  changeSummary: "What changed (Old → New)", oldLabel: "Old", newLabel: "New", sameSummary: "Same summary",
+  sectionChanges: "Sections", tagChanges: "Tags", more: "more", chars: "chars",
+  approveNote: "Approving only marks the old page frontmatter as superseded (body preserved, restorable in Explorer).",
+  reset: "Reset", copy: "Copy", copied: "Copied to clipboard.", copyFailed: "Could not copy to clipboard.", close: "Close", formatted: "Formatted", raw: "Raw", searchHint: "Search with keywords or a question to combine keyword and semantic matches.", syncHint: "Sync source files.", indexHint: "Update the search index.", lintHint: "Check the vault for issues.", nightlyHint: "Run the nightly pipeline.", navigate: "navigate", approveShort: "approve", dismissShort: "dismiss",
+  diffScope: "Diff source", documentDiff: "Document diff", frontmatterDiff: "Frontmatter patch",
 };
 type Label = keyof typeof en;
 
@@ -88,14 +85,11 @@ const ko: Record<Label, string> = {
   supersededBadge: "대체됨", pipeline: "파이프라인 활동", noEvents: "파이프라인 이벤트가 아직 없습니다.",
   ok: "정상", warn: "경고", error: "오류", actionOutput: "최근 작업 출력", noOutput: "이 세션에서 실행한 작업이 없습니다.",
   failed: "작업 실패", done: "완료", busy: "실행 중",
-  changeSummary: "변경 요약",
-  changeSummaryLead: "승인하면 이전 문서를 대체됨(superseded)으로 표시하고 새 활성 문서로 연결합니다.",
-  changeModifiedLabel: "수정 파일",
-  changeModifiedDetail: "프론트매터만 변경(status -> superseded, superseded_by 추가). 본문은 삭제되지 않으며 탐색기에서 언제든 복원할 수 있습니다.",
-  changeUnchangedLabel: "유지 파일",
-  changeUnchangedDetail: "수정하지 않고 활성 문서로 그대로 유지됩니다.",
-  changeIndexLabel: "자동 반영 · 기각",
-  changeIndexDetail: "승인 시 wiki/index.md와 search.db가 자동 갱신됩니다. 기각하면 파일 변경 없이 이 제안만 숨깁니다.",
+  changeSummary: "과거 vs 새 문서 차이점", oldLabel: "이전", newLabel: "신규", sameSummary: "요약 동일",
+  sectionChanges: "섹션 변화", tagChanges: "태그 변화", more: "개 더", chars: "자",
+  approveNote: "승인 시 이전 문서의 프론트매터만 superseded로 표시되며 본문은 유지됩니다 (탐색기에서 복원 가능).",
+  reset: "초기화", copy: "복사", copied: "클립보드에 복사했습니다.", copyFailed: "클립보드에 복사하지 못했습니다.", close: "닫기", formatted: "읽기", raw: "원문", searchHint: "키워드나 질문을 입력하면 키워드와 의미 기반 검색을 함께 활용합니다.", syncHint: "원본 파일을 동기화합니다.", indexHint: "검색 인덱스를 갱신합니다.", lintHint: "볼트의 문제를 검사합니다.", nightlyHint: "야간 파이프라인을 실행합니다.", navigate: "이동", approveShort: "승인", dismissShort: "기각",
+  diffScope: "비교 대상", documentDiff: "본문 비교", frontmatterDiff: "프론트매터 적용",
 };
 
 const tabNames = ["overview", "reviews", "explorer", "search", "activity"] as const;
@@ -104,6 +98,7 @@ type Loadable<T> = { value?: T; error?: string; loading?: boolean };
 type QuickAction = "sync" | "index" | "lint" | "nightly";
 type ActionResult = { ok: boolean; busy?: boolean; message: string };
 type DiffMode = "unified" | "split";
+type DiffScope = "content" | "frontmatter";
 
 const state = {
   status: undefined as VaultMonitorStatus | undefined,
@@ -113,6 +108,7 @@ const state = {
   reviews: {} as Loadable<PendingReview[]>,
   currentReview: "",
   diffModes: new Map<string, DiffMode>(),
+  diffScopes: new Map<string, DiffScope>(),
   pages: {} as Loadable<VaultPageSummary[]>,
   page: {} as Loadable<VaultPageDetail>,
   currentPage: "",
@@ -205,7 +201,9 @@ function toast(message: string, error = false): void {
   const box = byId("toast");
   box.dataset.tone = error ? "error" : "ok";
   box.hidden = false;
-  box.textContent = message;
+  const close = button("×", () => { box.hidden = true; window.clearTimeout(toastTimer); }, "toast-close");
+  close.ariaLabel = tr("close");
+  box.replaceChildren(el("span", "", message), close);
   window.clearTimeout(toastTimer);
   toastTimer = window.setTimeout(() => { box.hidden = true; }, 6500);
 }
@@ -224,7 +222,7 @@ function applyHostContext(ctx?: ReturnType<App["getHostContext"]>): void {
 
 async function connectApp(): Promise<App | undefined> {
   if (window.parent === window) return undefined;
-  const app = new App({ name: "Vault Mem Monitor", version: "0.2.5" }, {});
+  const app = new App({ name: "Vault Mem Monitor", version: "0.3.0" }, {});
   let useResults = true;
   app.onhostcontextchanged = () => { if (useResults) applyHostContext(app.getHostContext()); };
   app.ontoolresult = (result) => {
@@ -256,6 +254,7 @@ function resetSession(): void {
     currentPage: "", replacement: "", search: {}, query: "", action: undefined,
   });
   state.diffModes.clear();
+  state.diffScopes.clear();
   byId<HTMLInputElement>("search-input").value = "";
   byId("toast").hidden = true;
   renderLocale();
@@ -440,9 +439,10 @@ function renderOverview(): void {
   ];
   const strip = el("div", "kpis");
   for (const [key, value] of metrics) {
-    const tile = key === "pending"
-      ? button("", () => panelTab("reviews", true), "card kpi")
+    const tile = key === "pending" ? button("", () => panelTab("reviews", true), "card kpi")
+      : key === "pages" || key === "superseded" ? button("", () => openFilteredExplorer(key === "pages" ? "all" : "stale"), "card kpi")
       : el("div", "card kpi");
+    if (key === "pending" && Number(value) > 0) tile.classList.add("kpi-pending");
     tile.append(el("span", "", tr(key)), el("strong", "", value.toLocaleString(locale())));
     strip.append(tile);
   }
@@ -452,18 +452,29 @@ function renderOverview(): void {
   const healthTitle = el("div", "row space");
   const tone = { ok: "active", warn: "stale", error: "error" }[status.health];
   healthTitle.append(el("h2", "", tr("health")), chip(tr({ ok: "healthy", warn: "degraded", error: "attention" }[status.health] as Label), tone));
-  const services = el("div", "row");
+  const services = el("div", "service-grid");
+  const service = (label: string, value: string, detail: string | null | undefined, tone: string) => {
+    const item = el("div", "service-item");
+    const dot = el("span", "status-dot " + tone);
+    dot.ariaHidden = "true";
+    const info = el("div", "service-info");
+    const description = el("span", "service-detail", [value, detail].filter(Boolean).join(" · "));
+    description.title = description.textContent ?? "";
+    info.append(el("strong", "", label), description);
+    item.append(dot, info); services.append(item);
+  };
+  const provider = (label: string, value: ProviderHealth | null, model: string | null) => {
+    const key = !value ? "disabled" : !value.online ? "offline" : !value.modelReachable ? "modelMissing" : "online";
+    service(label, tr(key), model, key === "online" ? "ok" : value ? "error" : "");
+  };
   const lock = status.jobLock;
   const lockLabel = lock.active ? "running" : lock.stale ? "staleLock" : "idle";
-  services.append(
-    providerChip(tr("llm"), status.llm, status.models.llm),
-    providerChip(tr("embed"), status.embed, status.models.embed),
-    chip([tr("scheduler"), tr(status.scheduler.loaded ? "scheduled" : "unscheduled"), status.scheduler.backend].join(" · "),
-      status.scheduler.loaded ? "active" : ""),
-    chip([tr("lock"), tr(lockLabel), lock.active ? lock.command : ""].filter(Boolean).join(" · "), lock.stale ? "stale" : ""),
-  );
   const lastError = status.runtime.lastError;
-  services.append(chip(`${tr("lastError")} · ${lastError ? lastError.job : tr("none")}`, lastError ? "error" : ""));
+  provider(tr("llm"), status.llm, status.models.llm);
+  provider(tr("embed"), status.embed, status.models.embed);
+  service(tr("scheduler"), tr(status.scheduler.loaded ? "scheduled" : "unscheduled"), status.scheduler.backend, status.scheduler.loaded ? "ok" : "");
+  service(tr("lock"), tr(lockLabel), lock.active ? lock.command : "", lock.stale ? "warn" : "");
+  service(tr("lastError"), lastError ? lastError.job : tr("none"), "", lastError ? "error" : "ok");
   health.append(healthTitle, services);
   if (lastError) health.append(el("p", "status-message warning", `${formatTime(lastError.timestamp)} · ${lastError.message}`));
 
@@ -480,7 +491,7 @@ function renderOverview(): void {
       segment.style.background = color;
       bar.append(segment);
     }
-    const item = chip(`${labelCategory(category)} ${count}`);
+    const item = button(`${labelCategory(category)} ${count}`, () => openFilteredExplorer("all", category), "chip cat-chip");
     const swatch = el("i", "swatch");
     swatch.style.background = color;
     item.prepend(swatch);
@@ -514,7 +525,8 @@ function renderActivity(): void {
   else {
     const timeline = el("ol", "timeline stack");
     for (const event of events) {
-      const entry = el("li", "stack");
+      const entry = el("li", "stack timeline-item");
+      entry.dataset.level = event.level;
       const row = el("div", "row");
       const timestamp = el("time", "small muted mono", formatTime(event.timestamp));
       timestamp.dateTime = event.timestamp;
@@ -682,47 +694,133 @@ function compareItem(
   return item;
 }
 
+function segmented<T extends string>(
+  label: string, options: readonly (readonly [T, string])[], selected: T, select: (value: T) => void,
+): HTMLElement {
+  const group = el("div", "seg");
+  group.role = "group";
+  group.ariaLabel = label;
+  for (const [value, text] of options) {
+    const control = button(text, () => {
+      select(value);
+      Array.from(group.children).forEach((child) => { child.ariaPressed = String(child === control); });
+    }, "");
+    control.ariaPressed = String(value === selected);
+    group.append(control);
+  }
+  return group;
+}
+
 function diffSection(review: PendingReview): HTMLElement {
   const section = el("div", "stack");
   const head = el("div", "row space");
-  const toggle = el("div", "seg");
-  toggle.role = "group";
-  toggle.ariaLabel = tr("diffMode");
-  let view = renderDiff(review.diff, state.diffModes.get(review.id) ?? "unified");
-  for (const mode of ["unified", "split"] as const) {
-    const control = button(tr(mode), () => {
-      state.diffModes.set(review.id, mode);
-      const next = renderDiff(review.diff, mode);
-      view.replaceWith(next);
-      view = next;
-      Array.from(toggle.children).forEach((child) => { child.ariaPressed = String(child === control); });
-    }, "");
-    control.ariaPressed = String((state.diffModes.get(review.id) ?? "unified") === mode);
-    toggle.append(control);
+  const controls = el("div", "row");
+  let mode: DiffMode = state.diffModes.get(review.id) ?? "unified";
+  let scope: DiffScope = review.contentDiff ? state.diffScopes.get(review.id) ?? "content" : "frontmatter";
+  const render = () => renderDiff(scope === "content" ? review.contentDiff ?? "" : review.diff, mode);
+  let view = render();
+  const refresh = () => {
+    const next = render();
+    view.replaceWith(next);
+    view = next;
+  };
+  if (review.contentDiff) {
+    controls.append(segmented<DiffScope>(
+      tr("diffScope"), [["content", tr("documentDiff")], ["frontmatter", tr("frontmatterDiff")]], scope,
+      (value) => {
+        scope = value;
+        state.diffScopes.set(review.id, value);
+        refresh();
+      },
+    ));
   }
-  head.append(el("h4", "", tr("diff")), toggle);
+  controls.append(segmented<DiffMode>(
+    tr("diffMode"), [["unified", tr("unified")], ["split", tr("split")]], mode,
+    (value) => {
+      mode = value;
+      state.diffModes.set(review.id, value);
+      refresh();
+    },
+  ));
+  head.append(el("h4", "", tr("diff")), controls);
   section.append(head, view);
   return section;
 }
 
+function summaryRow(label: string, body: HTMLElement): HTMLElement {
+  const row = el("div", "summary-row");
+  row.append(el("div", "summary-label", label), body);
+  return row;
+}
+
+function changeChips(groups: [string, string, string[]][], limit = Infinity): HTMLElement {
+  const box = el("div", "summary-chips");
+  for (const [sign, tone, values] of groups) {
+    values.slice(0, limit).forEach((value) => box.append(chip(`${sign} ${value}`, tone)));
+    const hidden = values.length - limit;
+    if (hidden > 0) box.append(chip(`+${hidden}${locale() === "ko" ? "" : " "}${tr("more")}`, tone));
+  }
+  return box;
+}
+
+function tagChanges(review: PendingReview): { added: string[]; removed: string[]; shared: string[] } {
+  const { comparison, oldTags, newTags } = review;
+  if (comparison) return { added: comparison.addedTags, removed: comparison.removedTags, shared: comparison.sharedTags };
+  const has = (tags: string[], tag: string) => tags.some((other) => other.toLowerCase() === tag.toLowerCase());
+  return {
+    added: newTags.filter((tag) => !has(oldTags, tag)),
+    removed: oldTags.filter((tag) => !has(newTags, tag)),
+    shared: newTags.filter((tag) => has(oldTags, tag)),
+  };
+}
+
 function reviewSummarySection(review: PendingReview): HTMLElement {
   const box = el("div", "review-summary");
-  const list = el("ul", "review-summary-list");
-  const item = (label: string, body: (Node | string)[]): HTMLLIElement => {
-    const li = el("li");
-    li.append(el("strong", "", `${label}:`), " ", ...body);
-    return li;
-  };
-  list.append(
-    item(tr("changeModifiedLabel"), [el("code", "", review.oldRel), " — ", tr("changeModifiedDetail")]),
-    item(tr("changeUnchangedLabel"), [el("code", "", review.newRel), " — ", tr("changeUnchangedDetail")]),
-    item(tr("changeIndexLabel"), [tr("changeIndexDetail")]),
-  );
-  box.append(
-    el("div", "review-summary-title", tr("changeSummary")),
-    el("p", "review-summary-lead", tr("changeSummaryLead")),
-    list,
-  );
+  const grid = el("div", "summary-grid");
+  const comparison = review.comparison;
+
+  const summaries = el("div", "summary-compare");
+  if (review.oldSummary === review.newSummary) {
+    summaries.append(el("div", "muted", tr("sameSummary")));
+  } else {
+    for (const [label, tone, text] of [["oldLabel", "remove", review.oldSummary], ["newLabel", "add", review.newSummary]] as const) {
+      const line = el("div", "summary-line");
+      line.append(chip(tr(label), tone), el("span", "", text || tr("none")));
+      summaries.append(line);
+    }
+  }
+  grid.append(summaryRow(tr("summary"), summaries));
+
+  if (comparison && (comparison.addedHeadings.length || comparison.removedHeadings.length)) {
+    grid.append(summaryRow(tr("sectionChanges"), changeChips(
+      [["+", "add", comparison.addedHeadings], ["-", "remove", comparison.removedHeadings]], 6,
+    )));
+  }
+
+  const tags = tagChanges(review);
+  if (tags.added.length || tags.removed.length || tags.shared.length) {
+    grid.append(summaryRow(tr("tagChanges"), changeChips(
+      [["+", "add", tags.added], ["-", "remove", tags.removed], ["=", "", tags.shared]],
+    )));
+  }
+
+  if (comparison) {
+    const { oldCategory, newCategory, oldChars, newChars, oldUpdated, newUpdated } = comparison;
+    const number = (value: number) => value.toLocaleString(locale());
+    const unit = locale() === "ko" ? tr("chars") : ` ${tr("chars")}`;
+    const delta = newChars - oldChars;
+    const metrics = el("div", "summary-chips");
+    metrics.append(
+      chip(oldCategory === newCategory ? labelCategory(newCategory) : `${labelCategory(oldCategory)} → ${labelCategory(newCategory)}`),
+      chip(`${number(oldChars)}${unit} → ${number(newChars)}${unit} (${delta > 0 ? "+" : ""}${number(delta)}${locale() === "ko" ? unit : ""})`),
+    );
+    if (oldUpdated || newUpdated) {
+      metrics.append(chip(`${tr("updated")} ${oldUpdated || tr("none")} → ${newUpdated || tr("none")}`));
+    }
+    grid.append(metrics);
+  }
+
+  box.append(el("div", "review-summary-title", tr("changeSummary")), grid, el("div", "summary-footnote", tr("approveNote")));
   return box;
 }
 
@@ -753,11 +851,11 @@ function reviewCard(review: PendingReview): HTMLElement {
     compareItem("new", review.newRel, review.newTitle, review.newSummary, review.newTags, review.newExcerpt),
   );
 
-  const actions = el("div", "row");
+  const actions = el("div", "row review-actions");
   const approve = button(tr("approve"), () => void decideReview("approve", review.id), "btn primary");
   const dismiss = button(tr("dismiss"), () => void decideReview("dismiss", review.id));
   approve.disabled = dismiss.disabled = state.mutating;
-  actions.append(approve, dismiss);
+  actions.append(approve, dismiss, el("span", "muted small", tr("approveNote")));
 
   card.append(head, meter, reasons, compare, reviewSummarySection(review), diffSection(review), actions);
   return card;
@@ -766,6 +864,14 @@ function reviewCard(review: PendingReview): HTMLElement {
 function renderReviews(): void {
   const root = byId("review-list");
   const { value, error } = state.reviews;
+  const shortcuts = byId("review-shortcuts");
+  shortcuts.hidden = !value?.length;
+  shortcuts.replaceChildren();
+  if (value?.length) {
+    for (const [key, label] of [["j / k", "navigate"], ["a", "approveShort"], ["d", "dismissShort"]] as const) {
+      shortcuts.append(el("kbd", "", key), document.createTextNode(" " + tr(label) + " "));
+    }
+  }
   if (!value) {
     empty(root, error ?? tr("loading"), !!error);
     return;
@@ -780,12 +886,16 @@ function renderReviews(): void {
 }
 
 function emptyReviewsCard(): HTMLElement {
-  const card = el("div", "card stack");
-  card.append(
-    el("h3", "", tr("noReviews")),
-    el("p", "muted", tr("reviewsEmptyHint")),
-    button(tr("openExplorer"), () => panelTab("explorer", true), "btn primary"),
-  );
+  const card = el("div", "card stack empty-state");
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("class", "check-svg");
+  svg.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  path.setAttribute("d", "M5 12l4 4L19 6");
+  path.setAttribute("fill", "none"); path.setAttribute("stroke", "currentColor"); path.setAttribute("stroke-width", "2");
+  svg.append(path);
+  card.append(svg, el("h3", "", tr("noReviews")), el("p", "muted", tr("reviewsEmptyHint")),
+    button(tr("openExplorer"), () => panelTab("explorer", true), "btn primary"));
   return card;
 }
 
@@ -820,6 +930,7 @@ async function decideReview(action: "approve" | "dismiss", id: string): Promise<
     state.currentReview = remaining[Math.min(index, remaining.length - 1)]?.id ?? "";
     state.reviews = { value: remaining };
     state.diffModes.delete(id);
+    state.diffScopes.delete(id);
   } catch (err) {
     if (canReport(err)) toast(describeError(err), true);
   } finally {
@@ -870,6 +981,11 @@ async function loadPageDetail(rel: string): Promise<void> {
     state.page = { error: describeError(err) };
   }
   renderDetail();
+  const detail = byId("page-detail");
+  const rect = detail.getBoundingClientRect();
+  if (window.innerWidth <= 640 && (rect.top >= window.innerHeight || rect.bottom <= 0)) {
+    detail.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+  }
 }
 
 function refreshPages(): void {
@@ -880,6 +996,17 @@ function refreshPages(): void {
 function openInExplorer(rel: string): void {
   panelTab("explorer", true);
   void loadPageDetail(rel);
+}
+
+function openFilteredExplorer(filter: string, category = ""): void {
+  byId<HTMLInputElement>("page-filter").value = "";
+  state.filter = filter;
+  document.querySelectorAll<HTMLButtonElement>("[data-filter]").forEach((control) => { control.ariaPressed = String(control.dataset.filter === filter); });
+  const select = byId<HTMLSelectElement>("category-filter");
+  if (category && !Array.from(select.options).some((option) => option.value === category)) select.add(new Option(labelCategory(category), category));
+  select.value = category;
+  panelTab("explorer", true);
+  renderPages();
 }
 
 function visiblePages(): VaultPageSummary[] {
@@ -917,14 +1044,24 @@ function renderPages(): void {
   }
   const focused = root.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.rel : undefined;
   let refocus: HTMLElement | undefined;
-  const nodes: HTMLElement[] = visiblePages().map((page) => {
+  const visible = visiblePages();
+  const filtered = !!byId<HTMLInputElement>("page-filter").value || !!byId<HTMLSelectElement>("category-filter").value || state.filter !== "all";
+  const counter = byId("page-counter");
+  counter.replaceChildren(el("span", "muted small", filtered ? `${visible.length} / ${value.length}` : `${tr("pages")} ${value.length}`));
+  if (filtered) counter.append(button(tr("reset"), () => openFilteredExplorer("all"), "btn"));
+  const nodes: HTMLElement[] = visible.map((page) => {
     const choice = button("", () => void loadPageDetail(page.rel), "page-choice");
     choice.dataset.rel = page.rel;
     if (page.rel === state.currentPage) choice.ariaCurrent = "true";
     if (page.rel === focused) refocus = choice;
     const meta = el("span", "row");
-    meta.append(chip(labelCategory(page.category)), statusChip(page.status));
-    choice.append(el("strong", "wrap", page.title), el("span", "mono small muted wrap", page.rel), meta);
+    const category = el("span", "small muted", labelCategory(page.category));
+    const dot = el("i", "swatch");
+    const categoryIndex = ["howto", "concepts", "projects", "decisions", "queries"].indexOf(page.category);
+    dot.style.background = categoryColors[categoryIndex < 0 ? 5 : categoryIndex];
+    meta.append(dot, category, statusChip(page.status));
+    const path = el("span", "mono small muted path-ellipsis", page.rel); path.title = page.rel;
+    choice.append(el("strong", "wrap", page.title), path, meta);
     return choice;
   });
   if (!nodes.length) nodes.push(el("p", "empty", tr("noPages")));
@@ -992,39 +1129,90 @@ function pageActions(page: VaultPageDetail): HTMLElement {
   return row;
 }
 
+async function copyText(text: string): Promise<void> {
+  try { await navigator.clipboard.writeText(text); toast(tr("copied")); }
+  catch { toast(tr("copyFailed"), true); }
+}
+
+function renderMarkdownDom(body: string): HTMLElement {
+  const root = el("div", "markdown-body");
+  const inline = (parent: HTMLElement, text: string) => {
+    const pattern = /(`[^`]+`|\*\*[^*]+\*\*|\[\[[^\]]+\]\])/g;
+    for (const part of text.split(pattern)) {
+      if (part.startsWith("`") && part.endsWith("`")) parent.append(el("code", "", part.slice(1, -1)));
+      else if (part.startsWith("**") && part.endsWith("**")) parent.append(el("strong", "", part.slice(2, -2)));
+      else if (part.startsWith("[[") && part.endsWith("]]")) {
+        const target = resolveLink(part);
+        parent.append(target.rel ? pageLink(target.rel, target.text) : el("span", "", target.text));
+      } else parent.append(document.createTextNode(part));
+    }
+  };
+  const lines = body.split(/\r?\n/); let i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    if (!line.trim()) { i++; continue; }
+    if (/^\s*```/.test(line)) {
+      const code: string[] = []; i++;
+      while (i < lines.length && !/^\s*```/.test(lines[i])) code.push(lines[i++]);
+      if (i < lines.length) i++;
+      const pre = el("pre", "preview"); pre.append(el("code", "", code.join("\n"))); root.append(pre); continue;
+    }
+    const heading = /^(#{1,4})\s+(.+)$/.exec(line);
+    if (heading) { const h = el(("h" + heading[1].length) as "h1" | "h2" | "h3" | "h4"); inline(h, heading[2]); root.append(h); i++; continue; }
+    if (/^\s*---\s*$/.test(line)) { root.append(el("hr")); i++; continue; }
+    const list = /^\s*(?:([-*+])\s+|(\d+)\.\s+)(.*)$/.exec(line);
+    if (list) {
+      const ordered = !!list[2]; const group = el(ordered ? "ol" : "ul");
+      while (i < lines.length) {
+        const item = /^\s*(?:([-*+])\s+|(\d+)\.\s+)(.*)$/.exec(lines[i]);
+        if (!item || !!item[2] !== ordered) break;
+        const li = el("li"); inline(li, item[3]); group.append(li); i++;
+      }
+      root.append(group); continue;
+    }
+    if (/^\s*>/.test(line)) {
+      const quote = el("blockquote");
+      while (i < lines.length && /^\s*>/.test(lines[i])) { if (quote.childNodes.length) quote.append(el("br")); inline(quote, lines[i++].replace(/^\s*>\s?/, "")); }
+      root.append(quote); continue;
+    }
+    const paragraph = el("p"); inline(paragraph, line); root.append(paragraph); i++;
+  }
+  return root;
+}
+
 function renderDetail(): void {
   const root = byId("page-detail");
   const { value: page, error, loading } = state.page;
-  if (!page) {
-    empty(root, error ?? tr(loading ? "loading" : "selectPage"), !!error);
-    return;
-  }
-
+  if (!page) { empty(root, error ?? tr(loading ? "loading" : "selectPage"), !!error); return; }
   const head = el("div", "row space");
   head.append(el("h3", "wrap", page.title), statusChip(page.status));
-
-  const metadata = el("dl", "metadata");
-  const fields: [Label, string][] = [
-    ["path", page.rel],
-    ["category", labelCategory(page.category)],
-    ["status", page.status],
-    ["summary", page.summary],
-    ["tags", page.tags.join(", ")],
-    ["updated", page.updated],
-  ];
-  for (const [key, text] of fields) {
-    metadata.append(el("dt", "", tr(key)), el("dd", "wrap", text || tr("none")));
+  const meta = el("div", "row");
+  meta.append(chip(labelCategory(page.category)), el("span", "small muted", `${tr("updated")} · ${page.updated || tr("none")}`));
+  const path = el("div", "row");
+  path.append(el("span", "mono small muted wrap", page.rel), button(tr("copy"), () => void copyText(page.rel), "btn"));
+  root.replaceChildren(head, meta, path);
+  if (isStale(page.status)) {
+    const banner = el("div", "superseded-banner row space");
+    const info = el("div", "row"); info.append(el("strong", "", tr("superseded")));
+    if (page.supersededBy) { const target = resolveLink(page.supersededBy); info.append(el("span", "", tr("replacedBy")), target.rel ? pageLink(target.rel, target.text) : el("span", "wrap", target.text)); }
+    banner.append(info, pageActions(page)); root.append(banner);
   }
-
-  root.replaceChildren(head, pageActions(page), metadata, lineageSection(page));
-  const frontmatter = page.raw.slice(0, page.raw.length - page.body.length).trim();
-  const previews: [Label, string][] = [["frontmatter", frontmatter || tr("none")], ["markdown", page.body]];
-  for (const [key, text] of previews) {
-    const preview = el("pre", "preview", text);
-    preview.tabIndex = 0;
-    preview.ariaLabel = tr(key);
-    root.append(el("h4", "", tr(key)), preview);
-  }
+  if (page.summary) root.append(el("p", "summary-callout", page.summary));
+  if (page.tags.length) { const tags = el("div", "row"); page.tags.forEach((tag) => tags.append(chip(tag))); root.append(tags); }
+  if (page.supersededBy || page.replaces.length) root.append(lineageSection(page));
+  const modes = el("div", "seg"); modes.setAttribute("role", "group"); modes.ariaLabel = tr("markdown");
+  const content = el("div", "markdown-content");
+  const formatted = button(tr("formatted"), () => show(false), "");
+  const raw = button(tr("raw"), () => show(true), "");
+  const show = (isRaw: boolean) => {
+    formatted.ariaPressed = String(!isRaw); raw.ariaPressed = String(isRaw);
+    content.replaceChildren(isRaw ? el("pre", "preview", page.body) : renderMarkdownDom(page.body));
+  };
+  modes.append(formatted, raw); show(false); root.append(modes, content);
+  const frontmatter = el("details");
+  frontmatter.append(el("summary", "", tr("frontmatter")), el("pre", "preview", page.raw.slice(0, page.raw.length - page.body.length).trim() || tr("none")));
+  root.append(frontmatter);
+  if (!isStale(page.status)) { const actions = el("details"); actions.append(el("summary", "", tr("supersede")), pageActions(page)); root.append(actions); }
 }
 
 async function changePageStatus(action: "supersede" | "restore", rel: string, by?: string): Promise<void> {
@@ -1099,7 +1287,7 @@ function renderSearch(): void {
   byId<HTMLButtonElement>("search-btn").disabled = !!loading;
   if (!value) {
     if (error || loading) empty(root, error ?? tr("loading"), !!error);
-    else root.replaceChildren();
+    else root.replaceChildren(el("div", "card empty-state muted", tr("searchHint")));
     return;
   }
 
@@ -1120,12 +1308,14 @@ function renderSearch(): void {
   for (const result of value.results) {
     const card = el("article", "card stack");
     const head = el("div", "row space");
-    const title = button("", () => openInExplorer(result.rel), "link");
+    const title = button("", () => openInExplorer(result.rel), "result-title");
     highlight(title, result.title, state.query);
     const badges = el("div", "row");
     if (isStale(result.status)) badges.append(chip(tr("supersededBadge"), "stale"));
     if (result.followedFrom) badges.append(chip(`${tr("replacesBadge")} ${result.followedFrom}`, "active"));
-    head.append(title, badges);
+    const score = chip(percent(top > 0 ? Math.max(0, result.score / top) : 0));
+    score.title = `${tr("score")} ${result.score}`;
+    badges.append(score); head.append(title, badges);
 
     const bar = el("progress");
     bar.max = 1;
@@ -1134,7 +1324,7 @@ function renderSearch(): void {
 
     card.append(
       head,
-      pageLink(result.rel),
+      el("p", "mono small muted wrap", result.rel),
       bar,
       el("p", "muted small", `${tr("score")} ${result.score.toLocaleString(locale(), { maximumFractionDigits: 4 })}`),
     );
@@ -1207,6 +1397,7 @@ byId("clear-token-btn").addEventListener("click", () => {
 document.querySelectorAll<HTMLButtonElement>("[data-action]").forEach((control) => {
   control.addEventListener("click", () => void runAction(control.dataset.action as QuickAction));
 });
+byId("copy-output").addEventListener("click", () => void copyText(byId("action-out").textContent ?? ""));
 byId("show-output").addEventListener("click", () => panelTab("activity", true));
 
 byId("page-filter").addEventListener("input", renderPages);
@@ -1230,9 +1421,13 @@ for (const id of ["exclude-superseded", "search-limit"]) {
 }
 
 document.addEventListener("keydown", (event) => {
-  if (state.tab !== "reviews" || state.authRequired) return;
+  if (state.authRequired) return;
   if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
   if (event.target instanceof Element && event.target.closest("input, select, textarea, [contenteditable]")) return;
+  if (event.key === "/" && (state.tab === "explorer" || state.tab === "search")) {
+    event.preventDefault(); byId<HTMLInputElement>(state.tab === "explorer" ? "page-filter" : "search-input").focus(); return;
+  }
+  if (state.tab !== "reviews") return;
   // Fall back to the physical key so the shortcuts work while a Korean IME is active.
   const key = (/^[a-z]$/i.test(event.key) ? event.key : event.code.replace(/^Key/, "")).toLowerCase();
   if (key === "j" || key === "k") stepReview(key === "j" ? 1 : -1);

@@ -43,6 +43,24 @@ export interface PendingReview {
   confidence: number;
   diff: string;
   createdAt: string;
+  /** Computed on read by listPendingReviews; never persisted. */
+  comparison?: ReviewComparison;
+  /** Old vs new body diff, computed on read by listPendingReviews; never persisted. */
+  contentDiff?: string;
+}
+
+export interface ReviewComparison {
+  addedTags: string[];
+  removedTags: string[];
+  sharedTags: string[];
+  addedHeadings: string[];
+  removedHeadings: string[];
+  oldChars: number;
+  newChars: number;
+  oldUpdated: string;
+  newUpdated: string;
+  oldCategory: string;
+  newCategory: string;
 }
 
 export interface DismissedReview {
@@ -123,7 +141,7 @@ function diffLines(oldLines: string[], newLines: string[]): DiffLine[] {
   return edits;
 }
 
-export function buildUnifiedDiff(oldText: string, newText: string, rel: string): string {
+export function buildUnifiedDiff(oldText: string, newText: string, rel: string, oldRel = rel): string {
   if (oldText === newText) return "";
   const lines = (text: string) => text.match(/[^\n]*\n|[^\n]+$/g) ?? [];
   const edits = diffLines(lines(oldText), lines(newText));
@@ -137,7 +155,7 @@ export function buildUnifiedDiff(oldText: string, newText: string, rel: string):
     else hunks.push({ start, end });
   }
 
-  const output = [`--- a/${rel}\n`, `+++ b/${rel}\n`];
+  const output = [`--- a/${oldRel}\n`, `+++ b/${rel}\n`];
   const range = (before: number, count: number) =>
     count === 1 ? String(before + 1) : `${before + (count > 0 ? 1 : 0)},${count}`;
   let cursor = 0;
@@ -317,6 +335,56 @@ function excerpt(body: string): string {
   return chars.length > 280 ? `${chars.slice(0, 279).join("")}…` : chars.join("");
 }
 
+const comparisonKey = (value: string) => value.normalize("NFC").toLowerCase();
+
+function uniqueByKey(values: string[]): Map<string, string> {
+  const unique = new Map<string, string>();
+  for (const value of values) {
+    const key = comparisonKey(value);
+    if (!unique.has(key)) unique.set(key, value);
+  }
+  return unique;
+}
+
+function allHeadings(body: string): Map<string, string> {
+  // Lines such as "# install" inside fenced code are not headings.
+  const prose = body.replace(/^[ \t]*(```|~~~)[\s\S]*?^[ \t]*\1.*$/gm, "");
+  return uniqueByKey(Array.from(prose.matchAll(/^#{1,3}[ \t]+(.+)$/gm), (match) => match[1].trim().replace(/\s+/g, " "))
+    .filter(Boolean));
+}
+
+export function extractHeadings(body: string): string[] {
+  return [...allHeadings(body).values()].slice(0, 12);
+}
+
+const onlyIn = (values: Map<string, string>, other: Map<string, string>) =>
+  [...values].filter(([key]) => !other.has(key)).map(([, value]) => value);
+
+export function buildReviewComparison(oldPage: VaultPageDetail, newPage: VaultPageDetail): ReviewComparison {
+  const oldTags = uniqueByKey(oldPage.tags);
+  const newTags = uniqueByKey(newPage.tags);
+  // Compare every heading: capping first would report headings past the cap as added or removed.
+  const oldHeadings = allHeadings(oldPage.body);
+  const newHeadings = allHeadings(newPage.body);
+  return {
+    addedTags: onlyIn(newTags, oldTags),
+    removedTags: onlyIn(oldTags, newTags),
+    sharedTags: [...newTags].filter(([key]) => oldTags.has(key)).map(([, value]) => value),
+    addedHeadings: onlyIn(newHeadings, oldHeadings),
+    removedHeadings: onlyIn(oldHeadings, newHeadings),
+    oldChars: oldPage.body.trim().length,
+    newChars: newPage.body.trim().length,
+    oldUpdated: oldPage.updated,
+    newUpdated: newPage.updated,
+    oldCategory: oldPage.category,
+    newCategory: newPage.category,
+  };
+}
+
+function diffExcerpt(body: string): string {
+  return body.match(/[^\n]*\n|[^\n]+$/g)?.slice(0, 400).join("") ?? "";
+}
+
 export function findSupersedeCandidates(
   cfg: VaultMemConfig,
   newRel: string,
@@ -417,6 +485,7 @@ export function enqueueSupersedeReviews(cfg: VaultMemConfig, newRel: string, llm
 }
 
 export function listPendingReviews(cfg: VaultMemConfig): PendingReview[] {
+  const pages = new Map<string, { old: VaultPageDetail; next: VaultPageDetail }>();
   const isActiveReview = (review: PendingReview): boolean => {
     try {
       const oldRel = requireWikiPath(review.oldRel);
@@ -426,7 +495,9 @@ export function listPendingReviews(cfg: VaultMemConfig): PendingReview[] {
       if (!fs.existsSync(oldAbs) || !fs.existsSync(newAbs)) return false;
       const old = readPage(cfg, oldRel);
       const next = readPage(cfg, newRel);
-      return !stale(old.status) && !stale(next.status);
+      if (stale(old.status) || stale(next.status)) return false;
+      pages.set(review.id, { old, next });
+      return true;
     } catch {
       return false;
     }
@@ -448,7 +519,14 @@ export function listPendingReviews(cfg: VaultMemConfig): PendingReview[] {
       }
     }
   }
-  return pending;
+  return pending.map((review) => {
+    const { old, next } = pages.get(review.id)!;
+    return {
+      ...review,
+      comparison: buildReviewComparison(old, next),
+      contentDiff: buildUnifiedDiff(diffExcerpt(old.body), diffExcerpt(next.body), next.rel, old.rel),
+    };
+  });
 }
 
 function requireReview(state: ReviewQueueState, id: string): PendingReview {

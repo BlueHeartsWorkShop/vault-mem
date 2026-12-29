@@ -181,8 +181,11 @@ select { overflow: hidden; text-overflow: ellipsis; }
 #dashboard-body { display: grid; gap: 12px; min-inline-size: 0; }
 
 .tabs {
-  display: inline-flex;
-  flex-wrap: wrap;
+  display: flex;
+  inline-size: fit-content;
+  max-inline-size: 100%;
+  min-inline-size: 0;
+  flex-wrap: nowrap;
   overflow-x: auto;
   gap: 3px;
   padding: 3px;
@@ -194,6 +197,7 @@ select { overflow: hidden; text-overflow: ellipsis; }
 }
 .tabs::-webkit-scrollbar { display: none; }
 .tab {
+  position: relative;
   flex: none;
   white-space: nowrap;
   display: inline-flex;
@@ -210,26 +214,12 @@ select { overflow: hidden; text-overflow: ellipsis; }
   min-inline-size: 0;
   max-inline-size: 100%;
 }
-.tab {
-  flex: none;
-  white-space: nowrap;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  border: 1px solid transparent;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--muted);
-  padding: 6px 11px;
-  font-size: 12px;
-  font-weight: 650;
-  transition: background 0.15s ease, color 0.15s ease;
-}
 .tab:hover { color: var(--text); background: var(--surface-2); }
 .tab[aria-selected="true"] {
   background: var(--accent);
   color: #fff;
 }
+.tab[aria-selected="true"]::after { content: ""; position: absolute; inset-inline: 10px; inset-block-end: 2px; border-block-end: 2.5px solid currentColor; }
 .tab[aria-selected="true"] .chip {
   background: rgba(255, 255, 255, 0.22);
   color: #fff;
@@ -359,20 +349,30 @@ details summary { cursor: pointer; font-weight: 600; font-size: 12px; color: var
   overflow-wrap: anywhere;
 }
 .review-summary-title { font-weight: 700; color: var(--text); }
-.review-summary-lead { color: var(--text); }
-.review-summary-list {
-  margin: 0;
-  padding-inline-start: 16px;
+.summary-grid, .summary-row {
   display: grid;
-  gap: 3px;
-  color: var(--muted);
-  font-size: 11.5px;
+  grid-template-columns: minmax(0, 1fr);
   min-inline-size: 0;
   max-inline-size: 100%;
 }
-.review-summary-list li { min-inline-size: 0; overflow-wrap: anywhere; }
-.review-summary-list strong { color: var(--text); font-weight: 650; }
-.review-summary-list code { font-size: 11px; overflow-wrap: anywhere; }
+.summary-grid { gap: 8px; }
+.summary-row { gap: 4px; }
+.summary-label { font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.02em; }
+.summary-compare { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; font-size: 12px; min-inline-size: 0; }
+.summary-line { display: flex; align-items: baseline; gap: 6px; min-inline-size: 0; overflow-wrap: anywhere; }
+.summary-line > .chip { flex: 0 0 auto; }
+.summary-line > span:last-child { min-inline-size: 0; }
+.summary-chips { display: flex; flex-wrap: wrap; gap: 4px; min-inline-size: 0; }
+.summary-chips > .chip { min-inline-size: 0; max-inline-size: 100%; }
+.chip.add { background: var(--ok-soft); color: var(--ok); }
+.chip.remove { background: var(--danger-soft); color: var(--danger); }
+.summary-footnote {
+  font-size: 11px;
+  color: var(--muted);
+  border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+  padding-top: 6px;
+  margin-top: 2px;
+}
 .compare { display: grid; gap: 8px; }
 .compare-item {
   min-inline-size: 0;
@@ -528,12 +528,6 @@ input:not([type="checkbox"]), select { max-inline-size: 100%; }
 select { overflow: hidden; text-overflow: ellipsis; }
 select.grow { inline-size: 100%; }
 .grow { flex: 1 1 160px; min-inline-size: 0; max-inline-size: 100%; }
-.tabs {
-  display: flex;
-  inline-size: fit-content;
-  max-inline-size: 100%;
-  min-inline-size: 0;
-}
 .seg { max-inline-size: 100%; flex-wrap: wrap; }
 .preview, .console { overflow-wrap: anywhere; word-break: break-word; }
 .metadata dd, .timeline li, .backlog-list, .excerpt, .search-snippet { overflow-wrap: anywhere; }
@@ -550,6 +544,48 @@ select.grow { inline-size: 100%; }
   .compare, .overview-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .explorer-layout { grid-template-columns: minmax(220px, 0.78fr) minmax(0, 1.5fr); }
   .page-list { max-block-size: 40rem; }
+}
+
+.kpi { position: relative; }
+button.kpi::after { content: "↗"; position: absolute; inset-block-start: 8px; inset-inline-end: 10px; color: var(--muted); }
+.kpi-pending { border-color: var(--warn); background: var(--warn-soft); }
+.service-grid, .action-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.service-item { display: flex; min-inline-size: 0; gap: 8px; align-items: start; padding: 8px; border-radius: 8px; background: var(--surface-2); }
+.status-dot { flex: 0 0 8px; inline-size: 8px; block-size: 8px; border-radius: 50%; background: var(--muted); margin-block-start: 5px; }
+.status-dot.ok { background: var(--ok); } .status-dot.warn { background: var(--warn); } .status-dot.error { background: var(--danger); }
+.service-info { display: grid; min-inline-size: 0; }
+.service-detail, .path-ellipsis { display: block; min-inline-size: 0; max-inline-size: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.cat-chip { border: 1px solid transparent; cursor: pointer; } .cat-chip:hover { border-color: var(--accent); }
+.action-tile { display: grid; gap: 4px; text-align: start; min-inline-size: 0; padding: 10px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface-2); overflow-wrap: anywhere; }
+.action-tile span { color: var(--muted); font-size: 11.5px; } .action-tile:hover:not(:disabled) { border-color: var(--accent); }
+.empty-state { text-align: center; justify-items: center; padding: 24px; gap: 10px; } .empty-state .btn { justify-self: center; }
+.check-svg { width: 32px; height: 32px; color: var(--ok); }
+kbd { padding: 1px 4px; border: 1px solid var(--border); border-radius: 4px; background: var(--surface-2); }
+.review-actions { border-block-start: 1px solid var(--border); padding-block-start: 10px; }
+.superseded-banner { padding: 10px; border: 1px solid var(--warn); border-radius: 9px; background: var(--warn-soft); }
+.summary-callout { padding: 10px; border-inline-start: 3px solid var(--accent); background: var(--accent-soft); overflow-wrap: anywhere; }
+.markdown-content, .markdown-body { min-inline-size: 0; max-inline-size: 100%; overflow-wrap: anywhere; }
+.markdown-body { display: grid; gap: 10px; line-height: 1.65; } .markdown-body ul, .markdown-body ol { margin: 0; padding-inline-start: 22px; }
+.markdown-body blockquote { margin: 0; padding-inline-start: 12px; border-inline-start: 3px solid var(--border); color: var(--muted); }
+.markdown-body code { overflow-wrap: anywhere; } .markdown-body hr { width: 100%; border: 0; border-block-start: 1px solid var(--border); }
+#page-detail details > :not(summary) { margin-block-start: 8px; }
+.result-title { border: 0; padding: 0; background: transparent; font-weight: 750; text-align: start; overflow-wrap: anywhere; }
+.result-title:hover { color: var(--accent); }
+.timeline li.timeline-item { position: relative; margin-inline-start: 10px; border: 0; border-inline-start: 2px solid var(--border); border-radius: 0; background: transparent; padding-inline-start: 18px; }
+.timeline-item::before { content: ""; position: absolute; inset-inline-start: -5px; inset-block-start: 14px; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
+.timeline-item[data-level="warn"]::before { background: var(--warn); } .timeline-item[data-level="error"]::before { background: var(--danger); }
+.toast { display: flex; align-items: start; gap: 12px; } .toast-close { border: 0; background: transparent; color: inherit; font-size: 18px; line-height: 1; margin-inline-start: auto; }
+.toast[data-tone="error"] { background: var(--surface); color: var(--danger); }
+@container (max-width: 639px) { .kpi:nth-child(5):last-child { grid-column: 1 / -1; } }
+@container (max-width: 400px) { .service-grid, .action-grid { grid-template-columns: minmax(0, 1fr); } }
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+  }
 }
 </style>
 </head>
@@ -624,11 +660,11 @@ select.grow { inline-size: 100%; }
           </h2>
           <button type="button" class="link small" id="show-output" data-i18n="showOutput"></button>
         </div>
-        <div class="row">
-          <button type="button" class="btn" data-action="sync" data-i18n="sync"></button>
-          <button type="button" class="btn" data-action="index" data-i18n="index"></button>
-          <button type="button" class="btn" data-action="lint" data-i18n="lint"></button>
-          <button type="button" class="btn primary" data-action="nightly" data-i18n="nightly"></button>
+        <div class="action-grid">
+          <button type="button" class="action-tile" data-action="sync"><strong data-i18n="sync"></strong><span data-i18n="syncHint"></span></button>
+          <button type="button" class="action-tile" data-action="index"><strong data-i18n="index"></strong><span data-i18n="indexHint"></span></button>
+          <button type="button" class="action-tile" data-action="lint"><strong data-i18n="lint"></strong><span data-i18n="lintHint"></span></button>
+          <button type="button" class="action-tile" data-action="nightly"><strong data-i18n="nightly"></strong><span data-i18n="nightlyHint"></span></button>
         </div>
       </section>
     </section>
@@ -639,7 +675,7 @@ select.grow { inline-size: 100%; }
           <svg class="sec-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><line x1="6" y1="9" x2="6" y2="21"/></svg>
           <span data-i18n="reviewQueue"></span>
         </h2>
-        <p class="small muted mono" data-i18n="shortcuts"></p>
+        <p id="review-shortcuts" class="small muted" hidden></p>
       </header>
       <div id="review-list" class="stack"></div>
     </section>
@@ -658,6 +694,7 @@ select.grow { inline-size: 100%; }
         </div>
         <select id="category-filter" data-label="category"></select>
       </div>
+      <div id="page-counter" class="row space" aria-live="polite"></div>
       <div class="explorer-layout">
         <div id="page-list" class="card page-list"></div>
         <div id="page-detail" class="card stack"></div>
@@ -691,10 +728,10 @@ select.grow { inline-size: 100%; }
         <div id="event-list"></div>
       </div>
       <div class="card stack">
-        <h2>
+        <div class="row space"><h2>
           <svg class="sec-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
           <span data-i18n="actionOutput"></span>
-        </h2>
+        </h2><button type="button" id="copy-output" class="btn" data-i18n="copy"></button></div>
         <pre id="action-out" class="console" aria-live="polite" tabindex="0"></pre>
       </div>
     </section>

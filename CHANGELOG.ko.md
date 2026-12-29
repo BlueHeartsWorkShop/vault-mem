@@ -6,6 +6,18 @@ vault-mem의 주요 변경 사항을 기록합니다. [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-29
+
+### 추가
+
+- `listPendingReviews()`(`packages/core/src/pipeline/review.ts`) 조회 시점에 과거 vs 새 문서 차이점(`comparison`: 요약 대조, 추가/제거 섹션 헤딩, 태그 변화, 분량·갱신일·카테고리)과 `contentDiff`를 실시간 첨부하고, 모니터 검토 탭에 **본문 비교 | 프런트매터 적용** 토글을 추가했습니다.
+- 읽기 우선(Reading-First) 볼트 탐색기 재설계: `innerHTML` 없는 순수 DOM 마크다운 읽기 모드(`읽기 | 원문` 토글 및 클릭 가능한 `[[wikilink]]`), 원클릭 경로 복사, 필터 결과 카운터·초기화, 접이식 프런트매터·상태 관리, 대체된 문서 상단 복원 배너를 추가했습니다.
+- 개요·검색·활동 UX 고도화: 클릭 가능한 KPI 타일(`페이지`·`대체됨`·`검토 대기`) 및 카테고리 범례 필터, 상태 도트 기반 시스템 상태 그리드, 설명이 포함된 빠른 작업 타일, 중앙 정렬 검토 빈 상태 카드, 검색 결과 상대 일치도(`%`) 배지, 상태 도트·수직선 타임라인 및 출력 복사 버튼, `/` 검색 포커스 단축키, 닫기 가능한 토스트를 적용했습니다.
+
+### 수정
+
+- `360px` 사이드패널부터 `1100px` 와이드 뷰포트까지 5개 탭 전반의 가로 오버플로우를 0건으로 해소하고, `560px` 이하 분할 Diff 스택, 단일 행 스크롤 탭바 및 비색상 활성 지표(WCAG 1.4.1), `prefers-reduced-motion` 대응을 적용했습니다.
+
 ## [0.2.5] - 2026-12-29
 
 ### 수정
@@ -145,7 +157,8 @@ vault-mem의 주요 변경 사항을 기록합니다. [Keep a Changelog](https:/
 - 볼트 경로 및 SQLite 심볼릭 링크 검사를 추가하고, 비밀값 마스킹 범위를 넓혔으며, Monitor의 Host 및 Origin 검사를 강화했습니다. ([`fcf30f2`](https://github.com/BlueHeartsWorkShop/vault-mem/commit/fcf30f2), [`ce37180`](https://github.com/BlueHeartsWorkShop/vault-mem/commit/ce37180))
 - 선택적 Monitor API 토큰 인증을 추가하고, 자동 Git 커밋을 선택된 볼트 경로로 제한했으며, 파이프라인에서 파일 이름이 겹칠 때 기존 노트를 보호합니다. ([`9034d84`](https://github.com/BlueHeartsWorkShop/vault-mem/commit/9034d84))
 
-[Unreleased]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.2.5...HEAD
+[Unreleased]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.2.5...v0.3.0
 [0.2.5]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.2.4...v0.2.5
 [0.2.4]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.2.3...v0.2.4
 [0.2.3]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.2.2...v0.2.3

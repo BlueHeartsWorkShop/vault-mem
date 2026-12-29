@@ -6,6 +6,18 @@ This file records notable changes to vault-mem. It follows [Keep a Changelog](ht
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-29
+
+### Added
+
+- Attach live `comparison` (old vs. new summary, added/removed section headings, tag deltas, character count, updated timestamps, and category changes) and `contentDiff` to pending reviews in `listPendingReviews()` (`packages/core/src/pipeline/review.ts`), with a **Document diff | Frontmatter patch** scope toggle in Monitor Reviews.
+- Reading-first Vault Explorer redesign: safe DOM-only Markdown reader (`Formatted | Raw` toggle with clickable `[[wikilink]]` navigation), one-click path copy, filter result counter with reset button, collapsible Frontmatter & Supersede management sections, and a prominent restore banner for superseded pages.
+- Actionable Overview & Search/Activity UX polish: clickable KPI tiles (`Pages`, `Superseded`, `Pending reviews`) and category legend filters, structured System Health status grid, descriptive Quick Action tiles, centered Reviews empty state, relative relevance percentage badges in Search results, status-dot Activity timeline with output copy, `/` search focus shortcut, and dismissible toasts.
+
+### Fixed
+
+- Eliminated horizontal overflow across all five Monitor Console tabs from `360px` sidepanels to `1100px` wide viewports, stacked split diffs below `560px`, kept tabs on a single scrollable row with non-color active indicator (WCAG 1.4.1), and respected `prefers-reduced-motion`.
+
 ## [0.2.5] - 2026-12-29
 
 ### Fixed
@@ -145,7 +157,8 @@ This file records notable changes to vault-mem. It follows [Keep a Changelog](ht
 - Added vault path and SQLite symlink checks, expanded secret redaction, and hardened Monitor host and origin checks. ([`fcf30f2`](https://github.com/BlueHeartsWorkShop/vault-mem/commit/fcf30f2), [`ce37180`](https://github.com/BlueHeartsWorkShop/vault-mem/commit/ce37180))
 - Added optional Monitor API token authentication, restricted automatic Git commits to selected vault paths, and protected existing notes against pipeline filename collisions. ([`9034d84`](https://github.com/BlueHeartsWorkShop/vault-mem/commit/9034d84))
 
-[Unreleased]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.2.5...HEAD
+[Unreleased]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.2.5...v0.3.0
 [0.2.5]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.2.4...v0.2.5
 [0.2.4]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.2.3...v0.2.4
 [0.2.3]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.2.2...v0.2.3
