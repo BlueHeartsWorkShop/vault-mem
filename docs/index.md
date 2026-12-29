@@ -17,6 +17,9 @@ hero:
       link: https://blueheartsworkshop.github.io/notes/vault-mem-local-first.html
 
 features:
+  - title: Declarative YAML Configuration
+    details: Use config.yaml with config.yml and config.json fallbacks, safe allowlisted per-vault vault-mem.yaml overrides, JSON Schema, and vault-mem config commands.
+    link: /configuration
   - title: Plain Markdown Source of Truth
     details: Every note lives as a standard Obsidian-compatible Markdown file with YAML frontmatter — zero vendor lock-in.
   - title: SQLite FTS5 + Vector Hybrid Search

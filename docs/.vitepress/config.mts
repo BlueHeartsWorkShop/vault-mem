@@ -108,6 +108,7 @@ export default defineConfig({
         nav: [
           { text: "Getting Started", link: "/getting-started" },
           { text: "Architecture", link: "/architecture" },
+          { text: "Configuration", link: "/configuration" },
           { text: "CLI & MCP", link: "/cli-and-mcp" },
           { text: "Engineering Note", link: "https://blueheartsworkshop.github.io/notes/vault-mem-local-first.html" },
         ],
@@ -129,6 +130,7 @@ export default defineConfig({
         nav: [
           { text: "시작하기", link: "/ko/getting-started" },
           { text: "아키텍처", link: "/ko/architecture" },
+          { text: "설정", link: "/ko/configuration" },
           { text: "CLI · MCP", link: "/ko/cli-and-mcp" },
           { text: "엔지니어링 노트", link: "https://blueheartsworkshop.github.io/notes/vault-mem-local-first.html" },
         ],

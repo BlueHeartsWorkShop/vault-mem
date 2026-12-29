@@ -31,7 +31,10 @@ VAULT_MEM_VAULT="$PWD/demo-vault" vault-mem search "SQLite" --k 5
 ## 명령어
 
 ```text
+vault-mem install [<dir> | --vault <dir>] [--locale en|ko]
+vault-mem uninstall [--keep-config] [--remove-vault] [--remove-global] [--dry-run] [--json]
 vault-mem init [<dir> | --vault <dir>] [--locale en|ko]
+vault-mem config <path|show|migrate|init-vault|schema>
 vault-mem search <query> [--k 5] [--json]
 vault-mem index | sync
 vault-mem promote [--dry-run]
@@ -48,6 +51,10 @@ vault-mem monitor [--port 4173]
 ```
 
 설정을 읽는 명령에는 `--config <path>`를 사용할 수 있습니다. `init`은 `--vault <dir>` 또는 위치 인자 디렉터리를 지원합니다.
+
+## 설정
+
+새 전역 설정 파일의 기본 이름은 `config.yaml`입니다. 기본 검색 순서는 `config.yaml` → `config.yml` → 기존 `config.json`입니다. 볼트 루트의 `vault-mem.yaml`에서는 허용 목록에 있는 설정만 재정의할 수 있습니다. 기존 JSON 설정을 YAML로 변환하려면 `vault-mem config migrate`를 실행하세요.
 
 ## MCP
 
@@ -67,4 +74,4 @@ vault-mem monitor --port 4173
 
 `http://127.0.0.1:4173`을 여세요. 수신 주소는 루프백 호스트로 제한됩니다.
 
-[시작하기](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/docs/getting-started.md) · [CLI 및 MCP 참조](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/docs/cli-and-mcp.md) · [설정](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/docs/configuration.md)
+[시작하기](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/docs/getting-started.ko.md) · [CLI 및 MCP 참조](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/docs/cli-and-mcp.ko.md) · [설정](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/docs/configuration.ko.md)

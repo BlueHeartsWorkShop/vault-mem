@@ -6,6 +6,14 @@ This file records notable changes to vault-mem. It follows [Keep a Changelog](ht
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-29
+
+### Changed
+
+- Highlighted declarative YAML configuration on the GitHub Pages (VitePress) homepage and linked the configuration guide in navigation.
+- Documented the JSON Schema path, config file precedence, per-vault override allowlist, and file safeguards in the architecture docs.
+- Updated the English and Korean npm package READMEs with declarative YAML configuration, CLI commands, and core configuration APIs, and corrected links to Korean docs.
+
 ## [0.4.0] - 2026-12-29
 
 ### Added
@@ -177,7 +185,8 @@ This file records notable changes to vault-mem. It follows [Keep a Changelog](ht
 - Added vault path and SQLite symlink checks, expanded secret redaction, and hardened Monitor host and origin checks. ([`fcf30f2`](https://github.com/BlueHeartsWorkShop/vault-mem/commit/fcf30f2), [`ce37180`](https://github.com/BlueHeartsWorkShop/vault-mem/commit/ce37180))
 - Added optional Monitor API token authentication, restricted automatic Git commits to selected vault paths, and protected existing notes against pipeline filename collisions. ([`9034d84`](https://github.com/BlueHeartsWorkShop/vault-mem/commit/9034d84))
 
-[Unreleased]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.2.5...v0.3.0
 [0.2.5]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.2.4...v0.2.5

@@ -17,6 +17,9 @@ hero:
       link: https://blueheartsworkshop.github.io/notes/vault-mem-local-first.html
 
 features:
+  - title: 선언형 YAML 설정
+    details: config.yaml을 기본으로 사용하며 config.yml과 config.json을 차례로 찾습니다. vault-mem.yaml에서 볼트별 허용 항목을 안전하게 재정의할 수 있고, JSON Schema와 vault-mem config 명령을 제공합니다.
+    link: /ko/configuration
   - title: 순수 Markdown 단일 진실 원천
     details: 모든 노트는 YAML 프론트매터를 갖춘 표준 Obsidian 호환 Markdown 파일로 저장되어 특정 벤더에 종속되지 않습니다.
   - title: SQLite FTS5 + 벡터 하이브리드 검색

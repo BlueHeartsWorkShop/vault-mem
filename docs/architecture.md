@@ -18,6 +18,8 @@ vault-mem/
 │       └── src/    status.ts, mcp-server.ts, web-server.ts, ui/
 ├── crates/
 │   └── vault-mem-cli/   Rust crate (bin: vault-mem-mcp)
+├── schemas/
+│   └── config.schema.json
 ├── docs/
 └── .github/workflows/   ci.yml, release.yml
 ```
@@ -152,6 +154,6 @@ The manifests start `node --no-warnings <plugin root>/dist/mcp-server.mjs`, usin
 | Paths | Vault paths are checked against traversal and symlink escape. |
 | Prompt injection | `compile` marks source text as untrusted. This reduces, but does not remove, the risk. Review generated pages. |
 | Web server | Loopback bind only, `Host` and `Origin` validation, 64 KiB body limit, action whitelist, optional constant-time token check. |
-| Files | Config is written `0600`; MCP client configs are backed up before editing. |
+| Files | Global config is discovered in order: `config.yaml` → `config.yml` → `config.json`. Per-vault `vault-mem.yaml` overrides follow a strict allowlist. Global and per-vault config files reject symlinks and are capped at 1 MiB. Config files are written with mode `0600` and new config directories are created with mode `0700`. MCP client configs are backed up before editing. |
 
 Vault files and `search.db` are **not encrypted**. See [SECURITY.md](../SECURITY.md) to report issues.

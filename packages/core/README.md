@@ -7,6 +7,8 @@
 
 The TypeScript engine for building and searching a local Markdown knowledge vault. It provides SQLite FTS5 indexing, optional hybrid vector search, configuration and provider helpers, Markdown vault utilities, secret redaction, and maintenance pipelines.
 
+Declarative YAML configuration supports allowlisted per-vault `vault-mem.yaml` overrides. Use `loadConfig` and `saveConfig` to read and write configuration, `formatConfigYaml` to generate YAML, `migrateConfigToYaml` to convert legacy JSON, and `getConfigJsonSchema` to retrieve the JSON Schema.
+
 ## Install
 
 Requires Node.js 22.13.0 or newer.

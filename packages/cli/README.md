@@ -31,7 +31,10 @@ VAULT_MEM_VAULT="$PWD/demo-vault" vault-mem search "SQLite" --k 5
 ## Commands
 
 ```text
+vault-mem install [<dir> | --vault <dir>] [--locale en|ko]
+vault-mem uninstall [--keep-config] [--remove-vault] [--remove-global] [--dry-run] [--json]
 vault-mem init [<dir> | --vault <dir>] [--locale en|ko]
+vault-mem config <path|show|migrate|init-vault|schema>
 vault-mem search <query> [--k 5] [--json]
 vault-mem index | sync
 vault-mem promote [--dry-run]
@@ -48,6 +51,10 @@ vault-mem monitor [--port 4173]
 ```
 
 Use `--config <path>` with commands that load configuration. `init` accepts `--vault <dir>` or a positional directory.
+
+## Configuration
+
+New global configs default to `config.yaml`. The default search order is `config.yaml` → `config.yml` → legacy `config.json`. A `vault-mem.yaml` file at the vault root can override allowlisted settings. Run `vault-mem config migrate` to convert an existing JSON config to YAML.
 
 ## MCP
 

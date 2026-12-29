@@ -18,6 +18,8 @@ vault-mem/
 │       └── src/    status.ts, mcp-server.ts, web-server.ts, ui/
 ├── crates/
 │   └── vault-mem-cli/   Rust crate (bin: vault-mem-mcp)
+├── schemas/
+│   └── config.schema.json
 ├── docs/
 └── .github/workflows/   ci.yml, release.yml
 ```
@@ -152,6 +154,6 @@ packages/monitor/dist/plugins/
 | 경로 | vault 경로의 상위 이동·심볼릭 링크 탈출을 검사합니다. |
 | 프롬프트 인젝션 | `compile`은 원본을 신뢰할 수 없는 데이터로 표시합니다. 위험을 줄일 뿐 없애지는 않으므로 생성된 페이지를 검토하세요. |
 | 웹 서버 | loopback 바인딩, `Host`·`Origin` 검증, 본문 64 KiB 제한, 작업 허용 목록, 선택적 상수 시간 토큰 비교. |
-| 파일 | 설정은 `0600`으로 기록하고, MCP 클라이언트 설정은 수정 전에 백업합니다. |
+| 파일 | 전역 설정은 `config.yaml` → `config.yml` → `config.json` 순으로 찾습니다. 볼트별 `vault-mem.yaml` 재정의는 엄격한 허용 목록을 따릅니다. 전역 및 볼트별 설정 파일의 심볼릭 링크를 거부하고 크기를 1 MiB로 제한합니다. 설정 파일은 `0600`으로 기록하고, 새 설정 디렉터리는 `0700`으로 생성합니다. MCP 클라이언트 설정은 수정 전에 백업합니다. |
 
 vault 파일과 `search.db`는 **암호화되지 않습니다**. 문제 신고는 [SECURITY.md](../SECURITY.md)를 참고하세요.
