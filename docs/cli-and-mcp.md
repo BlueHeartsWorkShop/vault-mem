@@ -170,9 +170,9 @@ Arguments for `tools/call`:
 
 The native `vault-mem-mcp` server supports all three core tools (`vault_search`, `vault_index`, and `vault_note`) in MCP mode and the corresponding `search`, `toc`, and `note` commands in CLI mode.
 
-### Monitor MCP (server name `vault-mem-monitor`)
+### Monitor UI tools (unified `vault-mem` MCP server since v0.8.0)
 
-This is a separate server. It is not a `vault-mem` subcommand; run its bundle with Node. It reads the config file and environment variables only.
+Since v0.8.0, these tools and the `ui://vault-mem/dashboard.html` MCP App resource are registered directly inside `vault-mem mcp` via `registerMonitorTools(server, configOverrides)`. They respect `--vault` and `--config` passed to `vault-mem mcp`.
 
 | Tool | Parameters | Visibility | Purpose |
 | :--- | :--- | :--- | :--- |
@@ -181,10 +181,10 @@ This is a separate server. It is not a `vault-mem` subcommand; run its bundle wi
 | `app_get_status` | none | App only | Full status as structured content |
 | `app_run_action` | `action`: `sync` \| `index` \| `lint` \| `nightly` | App only | Runs a whitelisted action |
 | `app_search` | `query` (1–300 chars), `k` (1–15, default 5), `includeSuperseded` (boolean, optional) | App only | Search tester |
-| `vault_reviews` | none | Model and app | Lists pending supersede reviews |
-| `vault_review_decide` | `action`: `approve` \| `dismiss`, `id` (string) | Model and app | Approves or dismisses a pending supersede review |
-| `vault_pages` | `rel` (string, optional) | Model and app | Lists wiki pages or reads a single page detail |
-| `vault_page_status` | `action`: `supersede` \| `restore`, `rel` (string), `by` (string, optional) | Model and app | Marks a wiki page superseded or restores it |
+| `vault_reviews` | none | App only | Lists pending supersede reviews |
+| `vault_review_decide` | `action`: `approve` \| `dismiss`, `id` (string) | App only | Approves or dismisses a pending supersede review |
+| `vault_pages` | `rel` (string, optional) | App only | Lists wiki pages or reads a single page detail |
+| `vault_page_status` | `action`: `supersede` \| `restore`, `rel` (string), `by` (string, optional) | App only | Marks a wiki page superseded or restores it |
 
 Resource: `ui://vault-mem/dashboard.html` (`text/html;profile=mcp-app`). "App only" relies on the client honoring `_meta.ui.visibility`.
 
@@ -260,14 +260,14 @@ Native binary (`vault_search`, `vault_index`, `vault_note`):
 }
 ```
 
-Monitor MCP, source build:
+Unified MCP bundle (source build):
 
 ```json
 {
   "mcpServers": {
-    "vault-mem-monitor": {
+    "vault-mem": {
       "command": "node",
-      "args": ["--no-warnings", "/path/to/vault-mem/packages/monitor/dist/mcp-server.mjs"]
+      "args": ["--no-warnings", "/path/to/vault-mem/packages/cli/dist/mcp-server.mjs"]
     }
   }
 }
@@ -275,7 +275,7 @@ Monitor MCP, source build:
 
 Use absolute paths in `args` and `env`; `~` is not expanded by every client.
 
-The build also produces ready-made plugin folders under `packages/monitor/dist/plugins/{claude,antigravity,codex,orca}`. See [Monitor & Plugins](./monitor.md) and [Architecture](./architecture.md#monitor).
+The build also produces self-contained plugin folders under `packages/cli/dist/plugins/{antigravity,claude,codex,orca}` (manage with `vault-mem plugin <list|path|install|uninstall>`). See [Monitor & Plugins](./monitor.md) and [Architecture](./architecture.md#monitor).
 
 ## Monitor HTTP API
 

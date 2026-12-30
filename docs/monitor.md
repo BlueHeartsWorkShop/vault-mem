@@ -5,24 +5,24 @@ description: Local status dashboard running as MCP App and loopback Web UI with 
 
 # Live Monitor & IDE Plugins
 
-[![npm version](https://img.shields.io/npm/v/@blueheartsworkshop/vault-mem-monitor)](https://www.npmjs.com/package/@blueheartsworkshop/vault-mem-monitor)
+[![npm version](https://img.shields.io/npm/v/@blueheartsworkshop/vault-mem)](https://www.npmjs.com/package/@blueheartsworkshop/vault-mem)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 
 [한국어](./monitor.ko.md) · [View on GitHub](https://github.com/BlueHeartsWorkShop/vault-mem/tree/main/docs)
 
 ## Vault Mem Console
 
-**@blueheartsworkshop/vault-mem-monitor** (Vault Mem Console) is a local status dashboard that runs identically as an MCP App (`ui://vault-mem/dashboard.html`) inside AI IDEs and as a loopback Web UI at `127.0.0.1:4173`. It includes a built-in EN/KO language toggle.
+Since v0.8.0, **Vault Mem Console** is bundled directly inside **`@blueheartsworkshop/vault-mem`** (alongside the CLI, unified MCP server, and portable agent plugins). It runs identically as an MCP App (`ui://vault-mem/dashboard.html`) inside AI IDEs and as a loopback Web UI at `127.0.0.1:4173`, with a built-in EN/KO language toggle.
 
 ## Delivery Modes
 
-- **AI Clients → stdio MCP App → vault-mem-monitor**: IDE plugins register the monitor via `open_vault_monitor` / `vault_status_snapshot` / `app_get_status` / `app_run_action` / `app_search`.
-- **Browser → 127.0.0.1:4173 HTTP API → vault-mem-monitor → Markdown Vault, SQLite search.db, LLM/Embed Chain**: loopback Web UI with full HTTP API surface.
+- **AI Clients → stdio MCP App → vault-mem**: Unified `vault-mem` plugins register both knowledge tools and Monitor UI tools (`open_vault_monitor` / `vault_status_snapshot` / `app_get_status` / `app_run_action` / `app_search`) in one process.
+- **Browser → 127.0.0.1:4173 HTTP API → vault-mem monitor → Markdown Vault, SQLite search.db, LLM/Embed Chain**: loopback Web UI with full HTTP API surface.
 - The MCP App side panel and loopback Web UI are thin UI shells. They delegate vault reads, writes, and actions to the `vault-mem` CLI `--json` subprocess. Set `VAULT_MEM_BIN` to choose the executable (it must point to the Node `vault-mem` CLI, not the Rust `vault-mem-mcp` binary); `VAULT_MEM_MONITOR_TRANSPORT=in-process` enables the in-process fallback.
 
 ```mermaid
 flowchart LR
-    AI["AI Clients (Claude Code, Antigravity, Cursor, Codex, Orca)"] <-->|stdio MCP| MA["vault-mem-monitor (MCP App)"]
+    AI["AI Clients (Claude Code, Antigravity, Cursor, Codex, Orca)"] <-->|stdio MCP| MA["vault-mem (unified MCP + App)"]
     BR["Browser"] <-->|HTTP API 127.0.0.1:4173| MA
     MA --> CLI["vault-mem CLI (--json)"]
     CLI <--> Vault["Markdown Vault"]
@@ -66,18 +66,18 @@ Open `http://127.0.0.1:4173`. The web server accepts loopback hosts only and val
 
 **IDE / MCP App Plugins**
 
-> Note: `vault-mem setup <client>` registers the core `vault-mem` MCP server (search & notes). The plugin bundles below add Vault Mem Console.
+> Note: `vault-mem setup <client>` registers the unified `vault-mem` MCP server. Since v0.8.0, `vault-mem plugin install <target>` installs the self-contained plugin bundle (MCP + Vault Mem Console + portable `vault-mem` skill) from `packages/cli/dist/plugins/<target>`.
 
-- **Antigravity**: `dist/plugins/antigravity` as an aux_pane & global entrypoint.
-- **Claude Code**: `claude --plugin-dir <abs>/dist/plugins/claude`.
-- **Claude Desktop**: Add a `vault-mem-monitor` entry under `mcpServers` running `node --no-warnings <abs>/dist/mcp-server.mjs`.
-- **Codex App**: `dist/plugins/codex` as a local plugin, or add to `~/.codex/config.toml`:
+- **Antigravity**: Run `vault-mem plugin install antigravity` (installs to `~/.gemini/config/plugins/vault-mem`, removes legacy `vault-mem-monitor`, and deduplicates `mcp_config.json`).
+- **Claude Code**: Run `claude --plugin-dir "$(vault-mem plugin path claude)"` or `vault-mem plugin install claude`.
+- **Claude Desktop**: Add a `vault-mem` entry under `mcpServers` running `vault-mem mcp` (or `node --no-warnings <abs>/packages/cli/dist/mcp-server.mjs`).
+- **Codex App**: Run `vault-mem plugin install codex`, or add to `~/.codex/config.toml`:
   ```toml
-  [mcp_servers.vault-mem-monitor]
-  command = "node"
-  args = ["--no-warnings", "<abs>/dist/mcp-server.mjs"]
+  [mcp_servers.vault-mem]
+  command = "vault-mem"
+  args = ["mcp"]
   ```
-- **Orca**: Built-in browser panel to `http://127.0.0.1:4173` or `dist/plugins/orca/orca-mcp.json` with an absolute server path.
+- **Orca**: Built-in browser panel to `http://127.0.0.1:4173` or merge `orca-mcp.json` from `vault-mem plugin path orca`.
 
 ## MCP Tools Table
 
@@ -112,21 +112,16 @@ Open `http://127.0.0.1:4173`. The web server accepts loopback hosts only and val
 
 ## Library API
 
+Public programmatic exports are available from `@blueheartsworkshop/vault-mem/core` (including `getVaultStatus`, `search`, `loadConfig`, and pipeline helpers). Monitor HTTP/MCP server factories are internal to the workspace package `packages/monitor` and are launched via `vault-mem mcp` and `vault-mem monitor`.
+
 ```js
-import {
-  createMonitorMcpServer,
-  createMonitorWebServer,
-  getVaultStatus,
-  runMonitorAction,
-  searchMonitorVault,
-  startMonitorWebServer,
-} from "@blueheartsworkshop/vault-mem-monitor";
+import { getVaultStatus, search } from "@blueheartsworkshop/vault-mem/core";
 
 const status = await getVaultStatus();
 console.log(status.health);
 
-const { server, url } = await startMonitorWebServer({ port: 4173 });
-console.log(url);
+const results = await search(status.vault, "architecture", { k: 5 });
+console.log(results.results.length);
 ```
 
 Cross‑links: [Getting Started](./getting-started.md), [Architecture](./architecture.md), [Configuration](./configuration.md), [CLI & MCP](./cli-and-mcp.md), [Troubleshooting](./troubleshooting.md).

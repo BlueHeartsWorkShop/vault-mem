@@ -17,6 +17,7 @@ import {
   type VaultMemConfig,
 } from "@blueheartsworkshop/vault-mem-core";
 import { removeAgent, resolveAgentConfigPath, setupAgent, SETUP_TARGETS, type SetupTarget } from "./setup.js";
+import { installPlugin, resolvePluginBundlePath, uninstallPlugin, type PluginTarget } from "./plugin.js";
 
 const PACKAGE_NAME = "@blueheartsworkshop/vault-mem";
 const ALL_TARGETS = SETUP_TARGETS;
@@ -37,6 +38,7 @@ export interface InstallOptions {
   noGlobal?: boolean;
   noSync?: boolean;
   noGit?: boolean;
+  noPlugin?: boolean;
   dryRun?: boolean;
   configPath?: string;
   currentCliPath?: string;
@@ -59,6 +61,7 @@ export interface InstallResult {
   configPath: string;
   globalInstall: "installed" | "failed" | "skipped";
   agents: SetupTarget[];
+  plugins: PluginTarget[];
   scheduled: boolean;
   synced: boolean;
   llm: LlmSummary;
@@ -320,7 +323,20 @@ export async function runInstall(
   }
 
   const agents: SetupTarget[] = [];
+  const plugins: PluginTarget[] = [];
+  const antigravityBundlePath = resolvePluginBundlePath("antigravity");
+  const useAntigravityPlugin = !options.noPlugin && fs.existsSync(antigravityBundlePath);
+
   for (const target of targets) {
+    if (target === "antigravity" && useAntigravityPlugin) {
+      try {
+        const res = installPlugin("antigravity", { homeDir, dryRun });
+        if (res.installed || res.dryRun) plugins.push("antigravity");
+      } catch (err) {
+        warnings.push(`antigravity plugin: ${errorMessage(err)}`);
+      }
+      continue;
+    }
     try {
       setupAgent(target, { dryRun, configPath: resolveAgentConfigPath(target, homeDir) });
       agents.push(target);
@@ -366,7 +382,7 @@ export async function runInstall(
     }
   }
 
-  return { dryRun, locale, vault: cfg.vault, configPath, globalInstall, agents, scheduled, synced, llm, warnings };
+  return { dryRun, locale, vault: cfg.vault, configPath, globalInstall, agents, plugins, scheduled, synced, llm, warnings };
 }
 
 /** Refuse recursive deletion of the filesystem root, the home directory or its ancestors. */
@@ -420,6 +436,14 @@ export async function runUninstall(
       if (res.removed) agents.push(target);
     } catch (err) {
       fail(`${target}: ${errorMessage(err)}`);
+    }
+  }
+
+  for (const target of ["antigravity", "claude", "codex"] as const) {
+    try {
+      uninstallPlugin(target, { homeDir, dryRun });
+    } catch (err) {
+      fail(`${target} plugin: ${errorMessage(err)}`);
     }
   }
 
@@ -513,6 +537,7 @@ function formatLlmStatus(llm: LlmSummary, ko: boolean, dryRun: boolean): string 
 export function formatInstallResult(r: InstallResult): string {
   const ko = r.locale === "ko";
   const agents = r.agents.join(", ") || (ko ? "없음" : "none");
+  const plugins = r.plugins.join(", ") || (ko ? "없음" : "none");
   const yes = (v: boolean) => (v ? (ko ? "완료" : "done") : ko ? "건너뜀" : "skipped");
   const lines = [
     r.dryRun
@@ -521,6 +546,7 @@ export function formatInstallResult(r: InstallResult): string {
     `  ${ko ? "볼트" : "Vault"}: ${r.vault}`,
     `  ${ko ? "설정" : "Config"}: ${r.configPath}`,
     `  ${ko ? "에이전트" : "Agents"}: ${agents}`,
+    `  ${ko ? "플러그인" : "Plugins"}: ${plugins}`,
     `  ${formatLlmStatus(r.llm, ko, r.dryRun)}`,
   ];
   if (!r.dryRun) {

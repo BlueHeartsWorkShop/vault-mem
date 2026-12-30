@@ -310,10 +310,3 @@ export async function startMonitorWebServer(
   const urlHost = listenHost === "::1" ? "[::1]" : listenHost;
   return { server, url: `http://${urlHost}:${actualPort}`, port: actualPort };
 }
-
-const invokedScript = process.argv[1] ? path.basename(process.argv[1]) : "";
-if (invokedScript === "web-server.mjs" || invokedScript === "web-server.ts") {
-  const portArg = Number(process.env.VAULT_MEM_MONITOR_PORT ?? 4173);
-  const { url } = await startMonitorWebServer({ port: portArg });
-  console.log(`vault-mem monitor listening on ${url} (loopback only)`);
-}

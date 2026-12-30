@@ -6,6 +6,20 @@ This file records notable changes to vault-mem. It follows [Keep a Changelog](ht
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-30
+
+### Added
+
+- Unified all public distribution into the single `@blueheartsworkshop/vault-mem` npm package (`dist/cli.mjs`, `dist/mcp-server.mjs`, `dist/core.mjs` + `dist/core.d.ts`, `dist/dashboard.html`, `dist/web-server.mjs`, and `dist/plugins/{antigravity,claude,codex,orca}/`).
+- Added first-class CLI plugin management: `vault-mem plugin <list|path|install|uninstall> [target] [--dry-run] [--json]` plus automatic Antigravity plugin installation during `vault-mem install` (`--no-plugin` to skip) and cleanup during `vault-mem uninstall`.
+- Added a portable, path-neutral `vault-mem` agent skill (`skills/vault-mem/SKILL.md`) bundled into all agent plugins with CLI-first and unified MCP guidance.
+- Exported `registerMonitorTools(server)` from `packages/monitor` so the CLI's single MCP server (`vault-mem mcp`) exposes both knowledge tools and Monitor UI tools/resources in one process.
+
+### Changed
+
+- Marked internal workspace packages (`@blueheartsworkshop/vault-mem-core`, `@blueheartsworkshop/vault-mem-monitor`) as `private: true` so CI/release publishes only `@blueheartsworkshop/vault-mem`.
+- Renamed bundled agent plugins from `vault-mem-monitor` to `vault-mem` and added legacy `vault-mem-monitor` cleanup during Antigravity plugin installation.
+
 ## [0.7.1] - 2026-12-30
 
 ### Added

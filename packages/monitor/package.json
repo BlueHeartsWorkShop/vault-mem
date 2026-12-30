@@ -1,13 +1,11 @@
 {
   "name": "@blueheartsworkshop/vault-mem-monitor",
   "author": "BlueHeartsWorkShop (https://github.com/BlueHeartsWorkShop)",
-  "version": "0.7.1",
+  "version": "0.8.0",
+  "private": true,
   "description": "Unified MCP App dashboard and optional local web monitor for vault-mem.",
   "type": "module",
   "license": "MIT",
-  "publishConfig": {
-    "access": "public"
-  },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {

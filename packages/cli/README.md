@@ -5,7 +5,7 @@
 
 [한국어](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/packages/cli/README.ko.md) · [View on GitHub](https://github.com/BlueHeartsWorkShop/vault-mem/tree/main/packages/cli)
 
-The `vault-mem` CLI initializes a local Markdown vault, runs indexing and maintenance pipelines, searches with SQLite FTS5 plus optional embeddings, exposes an MCP stdio server, registers MCP clients, and starts the local dashboard.
+The `vault-mem` package is the all-in-one distribution for vault-mem: it includes the CLI, the unified MCP stdio server (knowledge tools + interactive dashboard UI), the core library (`@blueheartsworkshop/vault-mem/core`), the local web monitor, and self-contained agent plugin bundles (`antigravity`, `claude`, `codex`, `orca`) with a portable `vault-mem` skill.
 
 ## Install
 
@@ -31,7 +31,7 @@ VAULT_MEM_VAULT="$PWD/demo-vault" vault-mem search "SQLite" --k 5
 ## Commands
 
 ```text
-vault-mem install [<dir> | --vault <dir>] [--locale en|ko]
+vault-mem install [<dir> | --vault <dir>] [--locale en|ko] [--no-plugin]
 vault-mem uninstall [--keep-config] [--remove-vault] [--remove-global] [--dry-run] [--json]
 vault-mem init [<dir> | --vault <dir>] [--locale en|ko]
 vault-mem config <path|show|migrate|init-vault|schema>
@@ -43,6 +43,7 @@ vault-mem page <wiki/path.md> [--json]
 vault-mem index | sync
 vault-mem promote [--dry-run]
 vault-mem compile [--dry-run] [--agent | --single] [--max-steps <1..6>]
+vault-mem review [list | approve <id|--all> | dismiss <id>] [--json]
 vault-mem lint [--report]
 vault-mem nightly | weekly | tick
 vault-mem status [--json]
@@ -50,7 +51,8 @@ vault-mem supersede <wiki/path.md> [--by <target>] [--json]
 vault-mem restore <wiki/path.md> [--json]
 vault-mem mcp
 vault-mem context
-vault-mem setup <claude|antigravity|cursor> [--dry-run]
+vault-mem setup <claude|antigravity|cursor|codex|orca> [--dry-run]
+vault-mem plugin <list|path|install|uninstall> [antigravity|claude|codex|orca|auto|all] [--dry-run] [--json]
 vault-mem schedule <install|remove|status>
 vault-mem monitor [--port 4173]
 ```
@@ -69,7 +71,20 @@ Start the stdio server with:
 vault-mem mcp
 ```
 
-It exposes `vault_search`, `vault_index`, and `vault_note`. Preview client registration with `vault-mem setup claude --dry-run`, `vault-mem setup antigravity --dry-run`, or `vault-mem setup cursor --dry-run`; remove `--dry-run` to write the MCP entry.
+It exposes both knowledge tools (`vault_search`, `vault_index`, `vault_note`) and the Monitor UI tools (`open_vault_monitor`, `vault_status_snapshot`, and the `ui://vault-mem/dashboard.html` MCP App resource) from a single server process. Preview client registration with `vault-mem setup claude --dry-run`, `vault-mem setup antigravity --dry-run`, or `vault-mem setup cursor --dry-run`; remove `--dry-run` to write the MCP entry.
+
+## Agent plugins
+
+Manage bundled `vault-mem` plugins (unified MCP server + dashboard UI + portable `vault-mem` skill) directly from the CLI:
+
+```sh
+vault-mem plugin list
+vault-mem plugin path antigravity
+vault-mem plugin install antigravity
+vault-mem plugin uninstall antigravity
+```
+
+For Claude Code, run `claude --plugin-dir "$(vault-mem plugin path claude)"` or install into `~/.claude/plugins/vault-mem`.
 
 ## Dashboard
 

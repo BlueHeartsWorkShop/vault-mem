@@ -1,8 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { type ConfigOverrides } from "@blueheartsworkshop/vault-mem-core";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import {
   decideReview,
@@ -60,6 +60,11 @@ function readDashboardHtml(): string {
       }
     }
   }
+  if (!fs.existsSync(target)) {
+    throw new Error(
+      "Monitor dashboard HTML not found; rebuild @blueheartsworkshop/vault-mem or check VAULT_MEM_MONITOR_HTML.",
+    );
+  }
   return fs.readFileSync(target, "utf8");
 }
 
@@ -76,7 +81,7 @@ async function knowledgeResult(run: () => Record<string, unknown> | Promise<Reco
   }
 }
 
-export function registerMonitorTools(server: McpServer): void {
+export function registerMonitorTools(server: McpServer, configOverrides?: ConfigOverrides): void {
   const appOnly = { ui: { visibility: ["app"] } };
 
   server.registerResource(
@@ -125,7 +130,7 @@ export function registerMonitorTools(server: McpServer): void {
       },
     },
     async () => {
-      const status = await getVaultStatus();
+      const status = await getVaultStatus(configOverrides);
       return {
         content: [{ type: "text", text: formatMarkdownSummary(status) }],
         structuredContent: status as unknown as Record<string, unknown>,
@@ -143,7 +148,7 @@ export function registerMonitorTools(server: McpServer): void {
       _meta: { ui: { resourceUri: APP_URI } },
     },
     async () => {
-      const status = await getVaultStatus();
+      const status = await getVaultStatus(configOverrides);
       return {
         content: [{ type: "text", text: formatMarkdownSummary(status) }],
         structuredContent: status as unknown as Record<string, unknown>,
@@ -160,7 +165,7 @@ export function registerMonitorTools(server: McpServer): void {
       _meta: { ui: { visibility: ["app"] } },
     },
     async () => {
-      const status = await getVaultStatus();
+      const status = await getVaultStatus(configOverrides);
       return {
         content: [{ type: "text", text: "ok" }],
         structuredContent: status as unknown as Record<string, unknown>,
@@ -179,7 +184,7 @@ export function registerMonitorTools(server: McpServer): void {
       _meta: { ui: { visibility: ["app"] } },
     },
     async ({ action }) => {
-      const res = await runMonitorAction(action);
+      const res = await runMonitorAction(action, configOverrides);
       return {
         isError: !res.ok && !res.busy,
         content: [{ type: "text", text: res.message }],
@@ -201,7 +206,7 @@ export function registerMonitorTools(server: McpServer): void {
       _meta: { ui: { visibility: ["app"] } },
     },
     async ({ query, k = 5, includeSuperseded }) => {
-      const res = await searchMonitorVault(query, k, undefined, includeSuperseded);
+      const res = await searchMonitorVault(query, k, configOverrides, includeSuperseded);
       return {
         isError: !res.ok,
         content: [
@@ -219,21 +224,21 @@ export function registerMonitorTools(server: McpServer): void {
 
   server.registerTool("vault_reviews", {
     title: "List Pending Reviews", inputSchema: {}, _meta: appOnly,
-  }, () => knowledgeResult(() => listMonitorReviews()));
+  }, () => knowledgeResult(() => listMonitorReviews(configOverrides)));
 
   server.registerTool("vault_review_decide", {
     title: "Decide a Review",
     inputSchema: { action: z.enum(["approve", "dismiss"]), id: z.string().trim().min(1) },
     _meta: appOnly,
-  }, ({ action, id }) => knowledgeResult(() => decideReview(action, id)));
+  }, ({ action, id }) => knowledgeResult(() => decideReview(action, id, configOverrides)));
 
   server.registerTool("vault_pages", {
     title: "Browse Vault Pages",
     inputSchema: { rel: z.string().trim().min(1).optional() },
     _meta: appOnly,
   }, ({ rel }) => knowledgeResult(async () => {
-    if (rel === undefined) return listMonitorPages();
-    const page = await readMonitorPage(rel);
+    if (rel === undefined) return listMonitorPages(configOverrides);
+    const page = await readMonitorPage(rel, configOverrides);
     if (!page) throw new Error(`Page not found: ${rel}`);
     return { page };
   }));
@@ -247,21 +252,15 @@ export function registerMonitorTools(server: McpServer): void {
     },
     _meta: appOnly,
   }, ({ action, rel, by }) => knowledgeResult(() => action === "restore"
-    ? restoreMonitorPage(rel)
-    : supersedeMonitorPage(rel, by)));
+    ? restoreMonitorPage(rel, configOverrides)
+    : supersedeMonitorPage(rel, by, configOverrides)));
 }
 
-export function createMonitorMcpServer(): McpServer {
+export function createMonitorMcpServer(configOverrides?: ConfigOverrides): McpServer {
   const server = new McpServer({
     name: "vault-mem-monitor",
     version: "0.8.0",
   });
-  registerMonitorTools(server);
+  registerMonitorTools(server, configOverrides);
   return server;
-}
-
-const invokedScript = process.argv[1] ? path.basename(process.argv[1]) : "";
-if (invokedScript === "mcp-server.mjs" || invokedScript === "mcp-server.ts") {
-  const server = createMonitorMcpServer();
-  await server.connect(new StdioServerTransport());
 }

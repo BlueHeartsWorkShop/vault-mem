@@ -170,9 +170,9 @@ vault-mem-mcp context
 
 네이티브 `vault-mem-mcp`는 MCP 모드에서 세 가지 핵심 도구(`vault_search`, `vault_index`, `vault_note`)를 모두 제공하며, CLI 모드에서도 대응하는 `search`, `toc`, `note` 명령을 지원합니다.
 
-### Monitor MCP (서버 이름 `vault-mem-monitor`)
+### Monitor UI 도구 (v0.8.0부터 통합 `vault-mem` MCP 서버에 포함)
 
-별도의 서버입니다. `vault-mem` 하위 명령이 아니며 번들 파일을 Node로 실행합니다. 설정 파일과 환경 변수만 읽습니다.
+v0.8.0부터 이 도구들과 `ui://vault-mem/dashboard.html` MCP App 리소스는 `registerMonitorTools(server, configOverrides)`를 통해 `vault-mem mcp`에 직접 등록됩니다. `vault-mem mcp`에 전달한 `--vault` 및 `--config` 옵션을 그대로 따릅니다.
 
 | 도구 | 파라미터 | 노출 대상 | 용도 |
 | :--- | :--- | :--- | :--- |
@@ -181,10 +181,10 @@ vault-mem-mcp context
 | `app_get_status` | 없음 | 앱 전용 | 전체 상태를 structured content로 반환 |
 | `app_run_action` | `action`: `sync` \| `index` \| `lint` \| `nightly` | 앱 전용 | 허용 목록의 작업 실행 |
 | `app_search` | `query`(1–300자), `k`(1–15, 기본 5), `includeSuperseded`(불리언, 선택) | 앱 전용 | 검색 테스터 |
-| `vault_reviews` | 없음 | 모델·앱 | 대기 중인 대체 검토 목록 조회 |
-| `vault_review_decide` | `action`: `approve` \| `dismiss`, `id`(문자열) | 모델·앱 | 대기 중인 대체 검토 승인·무시 |
-| `vault_pages` | `rel`(문자열, 선택) | 모델·앱 | 위키 페이지 목록 또는 단일 페이지 상세 조회 |
-| `vault_page_status` | `action`: `supersede` \| `restore`, `rel`(문자열), `by`(문자열, 선택) | 모델·앱 | 위키 페이지 대체 표시 또는 복원 |
+| `vault_reviews` | 없음 | 앱 전용 | 대기 중인 대체 검토 목록 조회 |
+| `vault_review_decide` | `action`: `approve` \| `dismiss`, `id`(문자열) | 앱 전용 | 대기 중인 대체 검토 승인·무시 |
+| `vault_pages` | `rel`(문자열, 선택) | 앱 전용 | 위키 페이지 목록 또는 단일 페이지 상세 조회 |
+| `vault_page_status` | `action`: `supersede` \| `restore`, `rel`(문자열), `by`(문자열, 선택) | 앱 전용 | 위키 페이지 대체 표시 또는 복원 |
 
 리소스: `ui://vault-mem/dashboard.html` (`text/html;profile=mcp-app`). "앱 전용"은 클라이언트가 `_meta.ui.visibility`를 준수해야 적용됩니다.
 
@@ -260,14 +260,14 @@ vault를 명시:
 }
 ```
 
-Monitor MCP, 소스 빌드:
+통합 MCP 번들, 소스 빌드:
 
 ```json
 {
   "mcpServers": {
-    "vault-mem-monitor": {
+    "vault-mem": {
       "command": "node",
-      "args": ["--no-warnings", "/path/to/vault-mem/packages/monitor/dist/mcp-server.mjs"]
+      "args": ["--no-warnings", "/path/to/vault-mem/packages/cli/dist/mcp-server.mjs"]
     }
   }
 }
@@ -275,7 +275,7 @@ Monitor MCP, 소스 빌드:
 
 `args`와 `env`에는 절대 경로를 사용하세요. 모든 클라이언트가 `~`를 확장하지는 않습니다.
 
-빌드하면 `packages/monitor/dist/plugins/{claude,antigravity,codex,orca}`에 플러그인 폴더도 생성됩니다. [모니터 · 플러그인](./monitor.ko.md)과 [아키텍처](./architecture.ko.md#monitor)를 참고하세요.
+빌드하면 `packages/cli/dist/plugins/{antigravity,claude,codex,orca}`에 자체 완결형 플러그인 폴더도 생성됩니다 (`vault-mem plugin <list|path|install|uninstall>`로 관리). [모니터 · 플러그인](./monitor.ko.md)과 [아키텍처](./architecture.ko.md#monitor)를 참고하세요.
 
 ## Monitor HTTP API
 

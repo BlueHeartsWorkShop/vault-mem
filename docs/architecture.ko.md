@@ -88,7 +88,7 @@ Node CLI는 esbuild로 번들되며 core와 monitor를 포함합니다. Rust 바
 ```
 vault-mem/
 ├── packages/
-│   ├── core/       @blueheartsworkshop/vault-mem-core
+│   ├── core/       @blueheartsworkshop/vault-mem-core (private; cli에 통합 번들)
 │   │   └── src/    config, db, search, tokenizer, vault,
 │   │               redact, status, pipeline/, scheduler/,
 │   │               ingestors/, providers/, i18n/
@@ -96,7 +96,7 @@ vault-mem/
 │   │               (bin: vault-mem)
 │   │   └── src/    cli.ts, mcp-server.ts, setup.ts,
 │   │               install.ts, vault-ops.ts
-│   └── monitor/    @blueheartsworkshop/vault-mem-monitor
+│   └── monitor/    @blueheartsworkshop/vault-mem-monitor (private; cli에 통합 번들)
 │       └── src/    status.ts, cli-bridge.ts, mcp-server.ts,
 │                   web-server.ts, knowledge.ts, ui/
 ├── crates/
@@ -557,14 +557,14 @@ flowchart LR
 - **In-process 폴백:** `VAULT_MEM_MONITOR_TRANSPORT=in-process`를 설정하면 core를 직접 호출합니다. 명시적으로 켜는 옵션이며, CLI가 없으면 오류로 알립니다. `vault`, `configPath` 외의 설정을 재정의하는 라이브러리 호출도 in-process로 실행합니다. 이 모드에서 페이지 복원은 `review.lock`만 잡습니다.
 - **공유 상태 모듈:** `getVaultStatus`는 `packages/core/src/status.ts`에 있어 `cli`와 `monitor` 패키지 사이의 순환 의존성이 없습니다.
 
-`pnpm build`는 단일 파일 `dashboard.html`과 다음 플러그인 폴더를 생성합니다.
+`pnpm build`는 단일 파일 `dashboard.html`과 다음 통합 `vault-mem` 플러그인 폴더를 생성합니다 (각 폴더에 `mcp-server.mjs`, `dashboard.html`, `assets/logo.svg`, `skills/vault-mem/SKILL.md` 포함):
 
 ```
-packages/monitor/dist/plugins/
-├── claude/        .claude-plugin/plugin.json, .mcp.json, dist/
-├── antigravity/   plugin.json, mcp_config.json, dist/, assets/
-├── codex/         plugin.json, .codex-plugin/, mcp.json, dist/, assets/
-└── orca/          orca-mcp.json, README.md, dist/, assets/
+packages/cli/dist/plugins/
+├── antigravity/   plugin.json, mcp_config.json, dist/, assets/, skills/vault-mem/
+├── claude/        .claude-plugin/plugin.json, .mcp.json, dist/, assets/, skills/vault-mem/
+├── codex/         plugin.json, .codex-plugin/, mcp.json, dist/, assets/, skills/vault-mem/
+└── orca/          orca-mcp.json, README.md, dist/, assets/, skills/vault-mem/
 ```
 
 모든 매니페스트는 `node --no-warnings …/dist/mcp-server.mjs`를 실행합니다. Claude는 `${CLAUDE_PLUGIN_ROOT}`, Antigravity는 `${PLUGIN_ROOT}`, Codex와 Orca는 상대 경로를 사용합니다.

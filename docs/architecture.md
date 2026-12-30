@@ -88,7 +88,7 @@ Because the two tokenizers are not identical, the same query can rank slightly d
 ```
 vault-mem/
 ├── packages/
-│   ├── core/       @blueheartsworkshop/vault-mem-core
+│   ├── core/       @blueheartsworkshop/vault-mem-core (private; bundled into cli)
 │   │   └── src/    config, db, search, tokenizer, vault,
 │   │               redact, status, pipeline/, scheduler/,
 │   │               ingestors/, providers/, i18n/
@@ -96,7 +96,7 @@ vault-mem/
 │   │               (bin: vault-mem)
 │   │   └── src/    cli.ts, mcp-server.ts, setup.ts,
 │   │               install.ts, vault-ops.ts
-│   └── monitor/    @blueheartsworkshop/vault-mem-monitor
+│   └── monitor/    @blueheartsworkshop/vault-mem-monitor (private; bundled into cli)
 │       └── src/    status.ts, cli-bridge.ts, mcp-server.ts,
 │                   web-server.ts, knowledge.ts, ui/
 ├── crates/
@@ -557,14 +557,14 @@ flowchart LR
 - **In-process fallback:** set `VAULT_MEM_MONITOR_TRANSPORT=in-process` to call core directly. The switch is explicit: a missing CLI is reported as an error. Library calls that override settings other than `vault` and `configPath` also run in-process. In this mode, page restore takes only `review.lock`.
 - **Shared status:** `getVaultStatus` lives in `packages/core/src/status.ts`, which removes the circular dependency between the `cli` and `monitor` packages.
 
-`pnpm build` bundles a self-contained `dashboard.html` and these plugin folders:
+`pnpm build` bundles a self-contained `dashboard.html` and these unified `vault-mem` plugin folders (each containing `mcp-server.mjs`, `dashboard.html`, `assets/logo.svg`, and `skills/vault-mem/SKILL.md`):
 
 ```
-packages/monitor/dist/plugins/
-├── claude/        .claude-plugin/plugin.json, .mcp.json, dist/
-├── antigravity/   plugin.json, mcp_config.json, dist/, assets/
-├── codex/         plugin.json, .codex-plugin/, mcp.json, dist/, assets/
-└── orca/          orca-mcp.json, README.md, dist/, assets/
+packages/cli/dist/plugins/
+├── antigravity/   plugin.json, mcp_config.json, dist/, assets/, skills/vault-mem/
+├── claude/        .claude-plugin/plugin.json, .mcp.json, dist/, assets/, skills/vault-mem/
+├── codex/         plugin.json, .codex-plugin/, mcp.json, dist/, assets/, skills/vault-mem/
+└── orca/          orca-mcp.json, README.md, dist/, assets/, skills/vault-mem/
 ```
 
 Every manifest starts `node --no-warnings …/dist/mcp-server.mjs`. Claude uses `${CLAUDE_PLUGIN_ROOT}`, Antigravity uses `${PLUGIN_ROOT}`, and Codex and Orca use a relative path.

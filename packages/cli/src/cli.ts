@@ -46,12 +46,20 @@ import {
   runUninstall,
 } from "./install.js";
 import { startVaultMcpServer } from "./mcp-server.js";
+import {
+  installPlugin,
+  listPlugins,
+  PLUGIN_TARGETS,
+  resolvePluginBundlePath,
+  uninstallPlugin,
+  type PluginTarget,
+} from "./plugin.js";
 import { setupAgent, SETUP_TARGETS, type SetupTarget } from "./setup.js";
 import { readVaultToc, saveVaultNote } from "./vault-ops.js";
 
 // Flags that never take a value, so `install --dry-run <dir>` keeps <dir> positional.
 const BOOLEAN_FLAGS = new Set([
-  "dry-run", "json", "no-schedule", "no-global", "no-sync", "no-git",
+  "dry-run", "json", "no-schedule", "no-global", "no-sync", "no-git", "no-plugin",
   "keep-config", "keep-json", "force", "remove-vault", "remove-global", "pull-ollama", "exclude-superseded", "all", "report",
   "agent", "single", "full",
 ]);
@@ -94,7 +102,7 @@ function printHelp(): void {
 Get started (one line):
   vault-mem install [<dir> | --vault <dir>] [--locale en|ko]
                     [--agent auto|all|claude|antigravity|cursor|codex|orca|none]
-                    [--no-schedule] [--no-global] [--no-sync] [--no-git] [--dry-run] [--json]
+                    [--no-schedule] [--no-global] [--no-sync] [--no-git] [--no-plugin] [--dry-run] [--json]
                     [--pull-ollama] [--ollama-model <name>] [--ollama-embed <name>]
 
 Remove cleanly (vault Markdown files are kept by default):
@@ -128,6 +136,8 @@ Usage:
   vault-mem mcp
   vault-mem context
   vault-mem setup <claude|antigravity|cursor|codex|orca> [--dry-run]
+  vault-mem plugin <list|install|uninstall> [antigravity|claude|codex|orca|auto|all] [--dry-run] [--json]
+  vault-mem plugin path <antigravity|claude|codex|orca> [--json]
   vault-mem schedule <install|remove|status>
   vault-mem monitor [--port 4173]
 `);
@@ -255,6 +265,7 @@ async function main(): Promise<void> {
       noGlobal: flags["no-global"] === true,
       noSync: flags["no-sync"] === true,
       noGit: flags["no-git"] === true,
+      noPlugin: flags["no-plugin"] === true,
       dryRun: flags["dry-run"] === true,
       configPath,
       currentCliPath: process.argv[1],
@@ -278,6 +289,88 @@ async function main(): Promise<void> {
     console.log(flags.json ? JSON.stringify(res, null, 2) : formatUninstallResult(res));
     if (!res.ok) process.exitCode = 1;
     return;
+  }
+
+  if (cmd === "plugin") {
+    const sub = positional[1] ?? "list";
+    const targetArg = positional[2];
+    const dryRun = flags["dry-run"] === true;
+    const isPluginTarget = (value: string): value is PluginTarget =>
+      PLUGIN_TARGETS.includes(value as PluginTarget);
+    const resolvePluginTargets = (value: string | undefined): PluginTarget[] => {
+      if (!value || value === "auto") return ["antigravity"];
+      if (value === "all") return [...PLUGIN_TARGETS];
+      if (isPluginTarget(value)) return [value];
+      throw new Error(`Unknown plugin target "${value}" (use ${PLUGIN_TARGETS.join(", ")}, auto, or all)`);
+    };
+
+    if (sub === "list") {
+      const items = listPlugins();
+      if (flags.json) {
+        console.log(JSON.stringify(items, null, 2));
+      } else {
+        for (const item of items) {
+          const state = item.installed ? `installed (${item.installedPath})` : "not installed";
+          const bundle = item.bundleExists ? item.bundlePath : "missing bundle";
+          console.log(`${item.target}: ${state}\n  bundle: ${bundle}`);
+        }
+      }
+      return;
+    }
+
+    if (sub === "path") {
+      if (!targetArg || !isPluginTarget(targetArg)) {
+        console.error(`Usage: vault-mem plugin path <${PLUGIN_TARGETS.join("|")}> [--json]`);
+        process.exit(1);
+      }
+      const bundlePath = resolvePluginBundlePath(targetArg);
+      const exists = fs.existsSync(bundlePath);
+      if (flags.json) {
+        console.log(JSON.stringify({ target: targetArg, bundlePath, exists }, null, 2));
+      } else {
+        console.log(bundlePath);
+      }
+      if (!exists) process.exitCode = 1;
+      return;
+    }
+
+    if (sub === "install") {
+      let targets: PluginTarget[];
+      try {
+        targets = resolvePluginTargets(targetArg);
+      } catch (err) {
+        console.error(err instanceof Error ? err.message : String(err));
+        process.exit(1);
+      }
+      const results = targets.map((target) => installPlugin(target, { dryRun }));
+      if (flags.json) {
+        console.log(JSON.stringify(results, null, 2));
+      } else {
+        for (const r of results) console.log(r.message);
+      }
+      return;
+    }
+
+    if (sub === "uninstall") {
+      let targets: PluginTarget[];
+      try {
+        targets = resolvePluginTargets(targetArg);
+      } catch (err) {
+        console.error(err instanceof Error ? err.message : String(err));
+        process.exit(1);
+      }
+      const results = targets.map((target) => uninstallPlugin(target, { dryRun }));
+      if (flags.json) {
+        console.log(JSON.stringify(results, null, 2));
+      } else {
+        for (const r of results) console.log(r.message);
+      }
+      return;
+    }
+
+    console.error(`Unknown plugin subcommand: ${sub}`);
+    console.error("Usage: vault-mem plugin <list|path|install|uninstall> [target] [--dry-run] [--json]");
+    process.exit(1);
   }
 
   // `init <dir>` is accepted when --vault is omitted.
@@ -711,8 +804,8 @@ async function main(): Promise<void> {
     const idx = fs.existsSync(vaultPath) ? assertInsideVault(vaultPath, path.join(vaultPath, "index.md")) : "";
     const rec = fs.existsSync(vaultPath) ? assertInsideVault(vaultPath, path.join(vaultPath, "recent-mem.md")) : "";
     const snippet = [
-      fs.existsSync(idx) ? fs.readFileSync(idx, "utf8").split("\n").slice(0, 40).join("\n") : "",
-      fs.existsSync(rec) ? fs.readFileSync(rec, "utf8").split("\n").slice(0, 20).join("\n") : "",
+      fs.existsSync(idx) ? fs.readFileSync(idx, "utf8").split(/\r?\n/).slice(0, 40).join("\n") : "",
+      fs.existsSync(rec) ? fs.readFileSync(rec, "utf8").split(/\r?\n/).slice(0, 20).join("\n") : "",
     ]
       .filter(Boolean)
       .join("\n\n---\n\n");

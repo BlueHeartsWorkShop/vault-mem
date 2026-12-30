@@ -1,4 +1,3 @@
-import path from "node:path";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
@@ -8,12 +7,13 @@ import {
   search,
   type ConfigOverrides,
 } from "@blueheartsworkshop/vault-mem-core";
+import { registerMonitorTools } from "@blueheartsworkshop/vault-mem-monitor";
 import { readVaultToc, saveVaultNote } from "./vault-ops.js";
 
 export function createVaultMcpServer(configOverrides?: ConfigOverrides): McpServer {
   const server = new McpServer({
     name: "vault-mem",
-    version: "0.7.1",
+    version: "0.8.0",
   });
 
   server.registerTool(
@@ -103,15 +103,12 @@ export function createVaultMcpServer(configOverrides?: ConfigOverrides): McpServ
     },
   );
 
+  registerMonitorTools(server, configOverrides);
+
   return server;
 }
 
 export async function startVaultMcpServer(configOverrides?: ConfigOverrides): Promise<void> {
   const server = createVaultMcpServer(configOverrides);
   await server.connect(new StdioServerTransport());
-}
-
-const invokedScript = process.argv[1] ? path.basename(process.argv[1]) : "";
-if (invokedScript === "mcp-server.mjs" || invokedScript === "mcp-server.ts") {
-  await startVaultMcpServer();
 }

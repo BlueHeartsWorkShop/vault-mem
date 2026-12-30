@@ -9,8 +9,8 @@ const PKG_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."
 const DIST = path.join(PKG_ROOT, "dist");
 const TEMPLATE = path.join(PKG_ROOT, "src", "ui", "template.html");
 const APP_ENTRY = path.join(PKG_ROOT, "src", "ui", "app.ts");
-const MCP_ENTRY = path.join(PKG_ROOT, "src", "mcp-server.ts");
-const WEB_ENTRY = path.join(PKG_ROOT, "src", "web-server.ts");
+const MCP_ENTRY = path.join(PKG_ROOT, "src", "mcp-bin.ts");
+const WEB_ENTRY = path.join(PKG_ROOT, "src", "web-bin.ts");
 
 fs.rmSync(DIST, { recursive: true, force: true });
 fs.mkdirSync(DIST, { recursive: true });
@@ -53,8 +53,8 @@ await esbuild.build({
     js: mcpShelfHeader + 'import{createRequire}from"module";const require=createRequire(import.meta.url);',
   },
 });
-// Make mcp-server.mjs executable
-fs.chmodSync(path.join(DIST, "mcp-server.mjs"), 0o755);
+// Make mcp-server.mjs executable (no-op on Windows)
+try { fs.chmodSync(path.join(DIST, "mcp-server.mjs"), 0o755); } catch {}
 
 // 3. Standalone loopback web server bundle with shebang banner
 const webShelfHeader = "#!/usr/bin/env node\n";
@@ -70,8 +70,8 @@ await esbuild.build({
     js: webShelfHeader + 'import{createRequire}from"module";const require=createRequire(import.meta.url);',
   },
 });
-// Make web-server.mjs executable
-fs.chmodSync(path.join(DIST, "web-server.mjs"), 0o755);
+// Make web-server.mjs executable (no-op on Windows)
+try { fs.chmodSync(path.join(DIST, "web-server.mjs"), 0o755); } catch {}
 
 // 4. Make plugins truly self-contained: copy mcp-server.mjs and dashboard.html into both
 const claudeDir = path.join(DIST, "plugins", "claude");

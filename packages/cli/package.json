@@ -1,13 +1,25 @@
 {
   "name": "@blueheartsworkshop/vault-mem",
   "author": "BlueHeartsWorkShop (https://github.com/BlueHeartsWorkShop)",
-  "version": "0.7.1",
+  "version": "0.8.0",
   "mcpName": "io.github.BlueHeartsWorkShop/vault-mem",
-  "description": "CLI, MCP server, and agent setup wizard for vault-mem.",
+  "description": "All-in-one local-first LLM wiki & hybrid memory CLI, unified MCP server, dashboard monitor, and agent plugins.",
   "type": "module",
   "license": "MIT",
   "publishConfig": {
     "access": "public"
+  },
+  "main": "./dist/core.mjs",
+  "types": "./dist/core.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/core.d.ts",
+      "import": "./dist/core.mjs"
+    },
+    "./core": {
+      "types": "./dist/core.d.ts",
+      "import": "./dist/core.mjs"
+    }
   },
   "bin": {
     "vault-mem": "./dist/cli.mjs"
@@ -22,9 +34,17 @@
     "node": ">=22.13.0"
   },
   "scripts": {
-    "build": "node -e \"import('esbuild').then(async ({build}) => { await build({ entryPoints: ['src/cli.ts'], bundle: true, platform: 'node', format: 'esm', target: 'node22', external: ['node:*'], outfile: 'dist/cli.mjs', banner: { js: '#!/usr/bin/env node\\nimport{createRequire}from\\\"module\\\";const require=createRequire(import.meta.url);' } }); await build({ entryPoints: ['src/mcp-server.ts'], bundle: true, platform: 'node', format: 'esm', target: 'node22', external: ['node:*'], outfile: 'dist/mcp-server.mjs', banner: { js: '#!/usr/bin/env node\\nimport{createRequire}from\\\"module\\\";const require=createRequire(import.meta.url);' } }); const fs = await import('node:fs'); const p = await import('node:path'); ['dist/cli.mjs', 'dist/mcp-server.mjs'].forEach(f => { try { fs.chmodSync(p.resolve(f), 0o755); } catch {} }); const monitorDistHtml = p.resolve('../monitor/dist/dashboard.html'); const cliDistHtml = p.resolve('dist/dashboard.html'); if (fs.existsSync(monitorDistHtml)) fs.copyFileSync(monitorDistHtml, cliDistHtml); })\"",
+    "build": "node scripts/build.mjs",
     "typecheck": "tsc --noEmit",
     "clean": "node -e \"import('node:fs').then(fs => fs.rmSync('dist', { recursive: true, force: true }))\""
+  },
+  "peerDependencies": {
+    "zod": "^4.6.7"
+  },
+  "peerDependenciesMeta": {
+    "zod": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",

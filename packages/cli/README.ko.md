@@ -5,7 +5,7 @@
 
 [English](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/packages/cli/README.md) · [GitHub에서 보기](https://github.com/BlueHeartsWorkShop/vault-mem/tree/main/packages/cli)
 
-`vault-mem` CLI는 로컬 Markdown 저장소를 초기화하고, 인덱싱과 유지보수 파이프라인을 실행하며, SQLite FTS5와 선택적 임베딩으로 검색하고, MCP stdio 서버를 제공하며, MCP 클라이언트를 등록하고, 로컬 대시보드를 실행합니다.
+`vault-mem` 패키지는 vault-mem의 올인원 배포본입니다. CLI, 통합 MCP stdio 서버(지식 도구 + 인터랙티브 대시보드 UI), 코어 라이브러리(`@blueheartsworkshop/vault-mem/core`), 로컬 웹 모니터, 범용 `vault-mem` 스킬이 포함된 에이전트 플러그인 번들(`antigravity`, `claude`, `codex`, `orca`)을 하나로 제공합니다.
 
 ## 설치
 
@@ -31,7 +31,7 @@ VAULT_MEM_VAULT="$PWD/demo-vault" vault-mem search "SQLite" --k 5
 ## 명령어
 
 ```text
-vault-mem install [<dir> | --vault <dir>] [--locale en|ko]
+vault-mem install [<dir> | --vault <dir>] [--locale en|ko] [--no-plugin]
 vault-mem uninstall [--keep-config] [--remove-vault] [--remove-global] [--dry-run] [--json]
 vault-mem init [<dir> | --vault <dir>] [--locale en|ko]
 vault-mem config <path|show|migrate|init-vault|schema>
@@ -43,6 +43,7 @@ vault-mem page <wiki/path.md> [--json]
 vault-mem index | sync
 vault-mem promote [--dry-run]
 vault-mem compile [--dry-run] [--agent | --single] [--max-steps <1..6>]
+vault-mem review [list | approve <id|--all> | dismiss <id>] [--json]
 vault-mem lint [--report]
 vault-mem nightly | weekly | tick
 vault-mem status [--json]
@@ -50,7 +51,8 @@ vault-mem supersede <wiki/path.md> [--by <target>] [--json]
 vault-mem restore <wiki/path.md> [--json]
 vault-mem mcp
 vault-mem context
-vault-mem setup <claude|antigravity|cursor> [--dry-run]
+vault-mem setup <claude|antigravity|cursor|codex|orca> [--dry-run]
+vault-mem plugin <list|path|install|uninstall> [antigravity|claude|codex|orca|auto|all] [--dry-run] [--json]
 vault-mem schedule <install|remove|status>
 vault-mem monitor [--port 4173]
 ```
@@ -69,7 +71,20 @@ stdio 서버는 다음 명령으로 실행합니다.
 vault-mem mcp
 ```
 
-이 서버는 `vault_search`, `vault_index`, `vault_note`를 제공합니다. `vault-mem setup claude --dry-run`, `vault-mem setup antigravity --dry-run`, `vault-mem setup cursor --dry-run`으로 등록을 미리 볼 수 있으며, `--dry-run`을 빼면 MCP 항목을 기록합니다.
+이 단일 서버 프로세스는 지식 도구(`vault_search`, `vault_index`, `vault_note`)와 Monitor UI 도구(`open_vault_monitor`, `vault_status_snapshot`, `ui://vault-mem/dashboard.html` MCP App 리소스)를 함께 제공합니다. `vault-mem setup claude --dry-run`, `vault-mem setup antigravity --dry-run`, `vault-mem setup cursor --dry-run`으로 등록을 미리 볼 수 있으며, `--dry-run`을 빼면 MCP 항목을 기록합니다.
+
+## 에이전트 플러그인
+
+번들된 `vault-mem` 플러그인(통합 MCP 서버 + 대시보드 UI + 범용 `vault-mem` 스킬)을 CLI로 직접 관리할 수 있습니다.
+
+```sh
+vault-mem plugin list
+vault-mem plugin path antigravity
+vault-mem plugin install antigravity
+vault-mem plugin uninstall antigravity
+```
+
+Claude Code는 `claude --plugin-dir "$(vault-mem plugin path claude)"`로 실행하거나 `~/.claude/plugins/vault-mem`에 설치할 수 있습니다.
 
 ## 대시보드
 

@@ -5,24 +5,24 @@ description: MCP App 및 루프백 웹 UI로 실행되는 로컬 상태 대시�
 
 # 실시간 모니터 · IDE 플러그인
 
-[![npm version](https://img.shields.io/npm/v/@blueheartsworkshop/vault-mem-monitor)](https://www.npmjs.com/package/@blueheartsworkshop/vault-mem-monitor)
+[![npm version](https://img.shields.io/npm/v/@blueheartsworkshop/vault-mem)](https://www.npmjs.com/package/@blueheartsworkshop/vault-mem)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 
 [English](./monitor.md) · [GitHub에서 보기](https://github.com/BlueHeartsWorkShop/vault-mem/tree/main/docs)
 
 ## Vault Mem Console
 
-**@blueheartsworkshop/vault-mem-monitor** (Vault Mem Console)는 AI IDE 내부에서는 MCP App(`ui://vault-mem/dashboard.html`)으로, 로컬에서는 `127.0.0.1:4173`의 루프백 웹 UI로 동일하게 동작하는 로컬 상태 대시보드입니다. 내장된 EN/KO 언어 전환을 지원합니다.
+v0.8.0부터 **Vault Mem Console**은 **`@blueheartsworkshop/vault-mem`** 단일 패키지에 CLI·통합 MCP 서버·에이전트 플러그인과 함께 내장됩니다. AI IDE 내부에서는 MCP App(`ui://vault-mem/dashboard.html`)으로, 로컬에서는 `127.0.0.1:4173`의 루프백 웹 UI로 동일하게 동작하며 내장 EN/KO 언어 전환을 지원합니다.
 
 ## 전달 모드
 
-- **AI 클라이언트 → stdio MCP App → vault-mem-monitor**: IDE 플러그인이 `open_vault_monitor` / `vault_status_snapshot` / `app_get_status` / `app_run_action` / `app_search`를 통해 모니터를 등록·호출합니다.
-- **브라우저 → 127.0.0.1:4173 HTTP API → vault-mem-monitor → Markdown 볼트, SQLite search.db, LLM/임베딩 체인**: 전체 HTTP API 인터페이스를 제공하는 루프백 웹 UI입니다.
+- **AI 클라이언트 → stdio MCP App → vault-mem**: 통합 `vault-mem` 플러그인이 단일 프로세스로 지식 도구와 Monitor UI 도구(`open_vault_monitor` / `vault_status_snapshot` / `app_get_status` / `app_run_action` / `app_search`)를 함께 등록·호출합니다.
+- **브라우저 → 127.0.0.1:4173 HTTP API → vault-mem monitor → Markdown 볼트, SQLite search.db, LLM/임베딩 체인**: 전체 HTTP API 인터페이스를 제공하는 루프백 웹 UI입니다.
 - MCP App 사이드 패널과 루프백 웹 UI는 얇은 UI 셸로 동작하며, 볼트 읽기·쓰기·작업을 `vault-mem` CLI `--json` 서브프로세스에 위임합니다. `VAULT_MEM_BIN`으로 실행 파일을 지정합니다(Node `vault-mem` CLI를 가리켜야 하며, Rust `vault-mem-mcp` 바이너리는 불가). 또한 `VAULT_MEM_MONITOR_TRANSPORT=in-process`로 프로세스 내 대체 경로를 사용할 수 있습니다.
 
 ```mermaid
 flowchart LR
-    AI["AI 클라이언트 (Claude Code, Antigravity, Cursor, Codex, Orca)"] <-->|stdio MCP| MA["vault-mem-monitor (MCP App)"]
+    AI["AI 클라이언트 (Claude Code, Antigravity, Cursor, Codex, Orca)"] <-->|stdio MCP| MA["vault-mem (통합 MCP + App)"]
     BR["브라우저"] <-->|HTTP API 127.0.0.1:4173| MA
     MA --> CLI["vault-mem CLI (--json)"]
     CLI <--> Vault["Markdown 볼트"]
@@ -66,18 +66,18 @@ vault-mem monitor --port 4173
 
 **IDE / MCP App 플러그인**
 
-> 참고: `vault-mem setup <client>`는 코어 `vault-mem` MCP 서버(검색·노트)를 등록합니다. 아래 플러그인 번들은 Vault Mem Console 대시보드를 추가합니다.
+> 참고: `vault-mem setup <client>`는 통합 `vault-mem` MCP 서버를 등록합니다. v0.8.0부터 `vault-mem plugin install <target>`은 `packages/cli/dist/plugins/<target>`에 번들된 자체 완결형 플러그인(MCP + Vault Mem Console + 범용 `vault-mem` 스킬)을 설치합니다.
 
-- **Antigravity**: `dist/plugins/antigravity`를 aux_pane 및 전역 진입점으로 설치.
-- **Claude Code**: `claude --plugin-dir <절대경로>/dist/plugins/claude`.
-- **Claude Desktop**: 설정 파일의 `mcpServers` 아래에 `node --no-warnings <절대경로>/dist/mcp-server.mjs`를 실행하는 `vault-mem-monitor` 항목 추가.
-- **Codex App**: `dist/plugins/codex`를 로컬 플러그인으로 추가하거나 `~/.codex/config.toml`에 설정:
+- **Antigravity**: `vault-mem plugin install antigravity` 실행 (`~/.gemini/config/plugins/vault-mem` 설치, 구 `vault-mem-monitor` 및 중복 `mcp_config.json` 항목 자동 정리).
+- **Claude Code**: `claude --plugin-dir "$(vault-mem plugin path claude)"` 또는 `vault-mem plugin install claude`.
+- **Claude Desktop**: 설정 파일의 `mcpServers` 아래에 `vault-mem mcp` (또는 `node --no-warnings <절대경로>/packages/cli/dist/mcp-server.mjs`) 실행 항목 추가.
+- **Codex App**: `vault-mem plugin install codex` 실행 또는 `~/.codex/config.toml`에 설정:
   ```toml
-  [mcp_servers.vault-mem-monitor]
-  command = "node"
-  args = ["--no-warnings", "<절대경로>/dist/mcp-server.mjs"]
+  [mcp_servers.vault-mem]
+  command = "vault-mem"
+  args = ["mcp"]
   ```
-- **Orca**: 내장 브라우저 패널로 `http://127.0.0.1:4173` 접속 또는 절대 서버 경로가 포함된 `dist/plugins/orca/orca-mcp.json` 사용.
+- **Orca**: 내장 브라우저 패널로 `http://127.0.0.1:4173` 접속 또는 `vault-mem plugin path orca`의 `orca-mcp.json` 병합.
 
 ## MCP 도구 테이블
 
@@ -112,21 +112,16 @@ vault-mem monitor --port 4173
 
 ## 라이브러리 API
 
+공개 프로그래밍 API는 `@blueheartsworkshop/vault-mem/core`에서 제공합니다 (`getVaultStatus`, `search`, `loadConfig` 및 파이프라인 헬퍼 포함). 모니터 HTTP/MCP 서버 팩토리는 워크스페이스 내부 패키지 `packages/monitor`에 있으며 `vault-mem mcp` 및 `vault-mem monitor`로 실행됩니다.
+
 ```js
-import {
-  createMonitorMcpServer,
-  createMonitorWebServer,
-  getVaultStatus,
-  runMonitorAction,
-  searchMonitorVault,
-  startMonitorWebServer,
-} from "@blueheartsworkshop/vault-mem-monitor";
+import { getVaultStatus, search } from "@blueheartsworkshop/vault-mem/core";
 
 const status = await getVaultStatus();
 console.log(status.health);
 
-const { server, url } = await startMonitorWebServer({ port: 4173 });
-console.log(url);
+const results = await search(status.vault, "architecture", { k: 5 });
+console.log(results.results.length);
 ```
 
 관련 문서: [시작하기](./getting-started.ko.md), [아키텍처](./architecture.ko.md), [설정](./configuration.ko.md), [CLI · 클라이언트](./cli-and-mcp.ko.md), [트러블슈팅](./troubleshooting.ko.md).

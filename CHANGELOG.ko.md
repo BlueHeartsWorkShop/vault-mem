@@ -6,6 +6,20 @@ vault-mem의 주요 변경 사항을 기록합니다. [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-30
+
+### 추가
+
+- 공개 배포를 단일 `@blueheartsworkshop/vault-mem` npm 패키지로 완전 통합했습니다 (`dist/cli.mjs`, `dist/mcp-server.mjs`, `dist/core.mjs` + `dist/core.d.ts`, `dist/dashboard.html`, `dist/web-server.mjs`, `dist/plugins/{antigravity,claude,codex,orca}/`).
+- 1급 CLI 플러그인 관리 명령어 `vault-mem plugin <list|path|install|uninstall> [target] [--dry-run] [--json]`을 추가하고, `vault-mem install` 시 Antigravity 플러그인 자동 설치(`--no-plugin`으로 건너뛰기) 및 `vault-mem uninstall` 시 정리를 연동했습니다.
+- 모든 에이전트 플러그인 번들에 경로 중립적인 범용 `vault-mem` 스킬(`skills/vault-mem/SKILL.md`)을 포함했습니다 (CLI 우선 및 통합 MCP 안내).
+- `packages/monitor`에서 `registerMonitorTools(server)`를 export해 단일 MCP 서버(`vault-mem mcp`) 프로세스가 지식 도구와 Monitor UI 도구·리소스를 모두 제공하도록 통합했습니다.
+
+### 변경
+
+- 내부 워크스페이스 패키지(`@blueheartsworkshop/vault-mem-core`, `@blueheartsworkshop/vault-mem-monitor`)를 `private: true`로 전환해 릴리스 시 `@blueheartsworkshop/vault-mem` 단일 패키지만 배포되도록 정리했습니다.
+- 번들된 에이전트 플러그인 이름을 `vault-mem-monitor`에서 `vault-mem`으로 통합하고, Antigravity 플러그인 설치 시 기존 `vault-mem-monitor`를 자동 정리하도록 개선했습니다.
+
 ## [0.7.1] - 2026-12-30
 
 ### 추가
