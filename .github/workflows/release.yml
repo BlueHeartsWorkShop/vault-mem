@@ -126,12 +126,12 @@ jobs:
       - name: Wait for npm registry propagation
         run: |
           TAG_VERSION="${GITHUB_REF_NAME#v}"
-          for i in $(seq 1 24); do
+          for i in $(seq 1 45); do
             if npm view "@blueheartsworkshop/vault-mem@${TAG_VERSION}" mcpName 2>/dev/null | grep -qxF "io.github.BlueHeartsWorkShop/vault-mem"; then
               echo "npm registry propagated @blueheartsworkshop/vault-mem@${TAG_VERSION}"
               exit 0
             fi
-            echo "Waiting for npm registry propagation ($i/24)..."
+            echo "Waiting for npm registry propagation ($i/45)..."
             sleep 10
           done
           echo "Timed out waiting for npm registry propagation"
