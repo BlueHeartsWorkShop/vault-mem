@@ -6,6 +6,26 @@ This file records notable changes to vault-mem. It follows [Keep a Changelog](ht
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-30
+
+### Added
+
+- Per-fallback `maxRetries` (default `0`) retry loop and chat-only `enableTimeout` (default `true`; reachability probes keep a fixed timeout) in the multi-endpoint LLM fallback chain.
+- Interactive Mermaid diagram zoom/pan lightbox modal and dedicated bilingual Monitor & Plugins guides (`docs/monitor.md`, `docs/monitor.ko.md`) with live walkthrough screenshots in the VitePress docs site.
+
+### Changed
+
+- Removed the hardcoded 5,000 ms default on fallback `timeoutMs`; omitted fallback timeouts now inherit `llm.timeoutMs` (default 120,000 ms).
+- Allowed `pipeline.compileMode` and `pipeline.compileMaxSteps` in Rust `vault-mem-mcp` per-vault `vault-mem.yaml` overrides to match the Node CLI.
+
+### Security
+
+- Enforced `.vaultmemignore` checks in bounded agent `read_page` (`compile-agent.ts`) and review page reading (`review.ts`).
+
+### Fixed
+
+- Eliminated a parallel Rust test race condition in `ConfigTestDir::new()` by adding an atomic sequence suffix to temporary directory names.
+
 ## [0.6.0] - 2026-12-30
 
 ### Added
@@ -211,7 +231,8 @@ This file records notable changes to vault-mem. It follows [Keep a Changelog](ht
 - Added vault path and SQLite symlink checks, expanded secret redaction, and hardened Monitor host and origin checks. ([`fcf30f2`](https://github.com/BlueHeartsWorkShop/vault-mem/commit/fcf30f2), [`ce37180`](https://github.com/BlueHeartsWorkShop/vault-mem/commit/ce37180))
 - Added optional Monitor API token authentication, restricted automatic Git commits to selected vault paths, and protected existing notes against pipeline filename collisions. ([`9034d84`](https://github.com/BlueHeartsWorkShop/vault-mem/commit/9034d84))
 
-[Unreleased]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.6.1...HEAD
+[0.6.1]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.4.0...v0.4.1

@@ -14,7 +14,7 @@ description: MCP App 및 루프백 웹 UI로 실행되는 로컬 상태 대시�
 
 **@blueheartsworkshop/vault-mem-monitor** (Vault Mem Console)는 AI IDE 내부에서는 MCP App(`ui://vault-mem/dashboard.html`)으로, 로컬에서는 `127.0.0.1:4173`의 루프백 웹 UI로 동일하게 동작하는 로컬 상태 대시보드입니다. 내장된 EN/KO 언어 전환을 지원합니다.
 
-### 전달 모드
+## 전달 모드
 
 - **AI 클라이언트 → stdio MCP App → vault-mem-monitor**: IDE 플러그인이 `open_vault_monitor` / `vault_status_snapshot` / `app_get_status` / `app_run_action` / `app_search`를 통해 모니터를 등록·호출합니다.
 - **브라우저 → 127.0.0.1:4173 HTTP API → vault-mem-monitor → Markdown 볼트, SQLite search.db, LLM/임베딩 체인**: 전체 HTTP API 인터페이스를 제공하는 루프백 웹 UI입니다.
@@ -29,7 +29,7 @@ flowchart LR
     MA <--> Events[("events.jsonl")]
 ```
 
-### 대화형 둘러보기
+## 대화형 둘러보기
 
 ### 1. 개요 및 빠른 작업
 볼트 상태, 동기화 상태를 확인하고 빠른 작업을 실행합니다.
@@ -51,7 +51,7 @@ flowchart LR
 `events.jsonl` 기반 구조화된 파이프라인 이벤트, 작업 잠금 상태, 복사 버튼이 있는 라이브 작업 콘솔 출력.
 
 
-### 설치 및 설정 가이드
+## 설치 및 설정 가이드
 
 **루프백 웹 UI**
 
@@ -77,7 +77,7 @@ vault-mem monitor --port 4173
   ```
 - **Orca**: 내장 브라우저 패널로 `http://127.0.0.1:4173` 접속 또는 절대 서버 경로가 포함된 `dist/plugins/orca/orca-mcp.json` 사용.
 
-### MCP 도구 테이블
+## MCP 도구 테이블
 
 | 도구 | 공개 여부 | 설명 |
 | :--- | :--- | :--- |
@@ -91,7 +91,7 @@ vault-mem monitor --port 4173
 | `vault_pages` | 앱 전용 (App-only) | 볼트 페이지 목록. |
 | `vault_page_status` | 앱 전용 (App-only) | 페이지 상태 변경 (supersede 또는 restore). |
 
-### 루프백 HTTP API 테이블
+## 루프백 HTTP API 테이블
 
 | 메서드 | 경로 | 용도 |
 | :--- | :--- | :--- |
@@ -108,7 +108,7 @@ vault-mem monitor --port 4173
 
 **보안**: 루프백 전용, Host/Origin DNS 리바인딩 검증, 64 KiB 바디 제한, CSP 적용. 토큰은 `Authorization: Bearer` 또는 `X-Vault-Mem-Token` 헤더를 통해 타이밍 공격 방지(constant-time) 비교 방식으로 전달됩니다.
 
-### 라이브러리 API
+## 라이브러리 API
 
 ```js
 import {

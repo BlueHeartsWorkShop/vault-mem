@@ -6,6 +6,26 @@ vault-mem의 주요 변경 사항을 기록합니다. [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-30
+
+### 추가
+
+- 멀티 엔드포인트 LLM 폴백 체인에 후보별 `maxRetries`(기본값 `0`) 재시도 루프와 채팅 전용 `enableTimeout`(기본값 `true`, 접근성 프로브는 고정 타임아웃 유지) 옵션을 추가했습니다.
+- VitePress 문서 사이트에 인터랙티브 Mermaid 다이어그램 확대·이동 라이트박스 모달과 실시간 워크스루 스크린샷을 포함한 한·영 모니터·플러그인 전용 가이드(`docs/monitor.md`, `docs/monitor.ko.md`)를 추가했습니다.
+
+### 변경
+
+- 폴백 `timeoutMs`의 하드코딩된 5,000ms 기본값을 제거해, 생략 시 `llm.timeoutMs`(기본값 120,000ms)를 상속하도록 변경했습니다.
+- Rust `vault-mem-mcp`의 볼트별 `vault-mem.yaml` 재정의 허용 목록에 `pipeline.compileMode`와 `pipeline.compileMaxSteps`를 추가해 Node CLI와 동작을 일치시켰습니다.
+
+### 보안
+
+- 제한 도구 루프 에이전트의 `read_page`(`compile-agent.ts`)와 검토 페이지 읽기(`review.ts`)에 `.vaultmemignore` 검사를 적용했습니다.
+
+### 수정
+
+- `ConfigTestDir::new()`의 임시 디렉터리 이름에 원자적 시퀀스 접미사를 추가해 Rust 병렬 테스트 경쟁 조건을 해소했습니다.
+
 ## [0.6.0] - 2026-12-30
 
 ### 추가
@@ -211,7 +231,8 @@ vault-mem의 주요 변경 사항을 기록합니다. [Keep a Changelog](https:/
 - 볼트 경로 및 SQLite 심볼릭 링크 검사를 추가하고, 비밀값 마스킹 범위를 넓혔으며, Monitor의 Host 및 Origin 검사를 강화했습니다. ([`fcf30f2`](https://github.com/BlueHeartsWorkShop/vault-mem/commit/fcf30f2), [`ce37180`](https://github.com/BlueHeartsWorkShop/vault-mem/commit/ce37180))
 - 선택적 Monitor API 토큰 인증을 추가하고, 자동 Git 커밋을 선택된 볼트 경로로 제한했으며, 파이프라인에서 파일 이름이 겹칠 때 기존 노트를 보호합니다. ([`9034d84`](https://github.com/BlueHeartsWorkShop/vault-mem/commit/9034d84))
 
-[Unreleased]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.6.1...HEAD
+[0.6.1]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.4.0...v0.4.1

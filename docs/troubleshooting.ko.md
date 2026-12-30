@@ -6,7 +6,7 @@ description: vault-mem의 검색, 모델 연결, 잠금, 컴파일, 설정, 스�
 
 [English](./troubleshooting.md)
 
-vault-mem v0.6.0의 Node CLI에서 시작하세요. 문제가 발생한 명령과 같은 환경에서 두 명령을 실행하세요. 문제가 발생한 명령에 `--config`와 `--vault`를 지정했다면 같은 인수를 사용합니다. 변경하기 전에 실제로 선택된 볼트와 적용된 설정부터 비교하세요.
+vault-mem v0.6.1의 Node CLI에서 시작하세요. 문제가 발생한 명령과 같은 환경에서 두 명령을 실행하세요. 문제가 발생한 명령에 `--config`와 `--vault`를 지정했다면 같은 인수를 사용합니다. 변경하기 전에 실제로 선택된 볼트와 적용된 설정부터 비교하세요.
 
 ```sh
 vault-mem status --json
@@ -120,5 +120,5 @@ Markdown, 설정, 파이프라인 상태, 검토 대기열은 보존하세요. �
 
 1. `vault-mem config show`로 볼트를 확인하세요. 예약 실행을 일시 중지하고 진행 중인 작업이 끝날 때까지 기다린 뒤, Monitor, 인덱스를 사용하는 MCP 클라이언트, 볼트의 SQLite에 읽거나 쓰는 기타 프로세스를 종료하세요.
 2. 확인한 볼트에서 `.vault-mem/search.db`를 제거하세요. 모든 연결을 닫은 뒤에도 `.vault-mem/search.db-wal`이나 `.vault-mem/search.db-shm`이 남아 있다면 데이터베이스와 함께 제거하세요. 원래 상태로 되돌릴 수 있도록 백업하려면 데이터베이스와 남아 있는 보조 파일을 볼트 밖의 백업 폴더로 함께 옮기세요.
-3. 같은 볼트와 설정으로 `vault-mem index`를 실행하세요. `wiki/` 아래의 인덱싱 대상 Markdown으로 인덱스를 다시 만들고, 임베딩이 켜져 있으면 청크를 임베딩합니다. v0.6.0에서 `index`는 `sync`와 같은 작업을 실행합니다. `recent-mem.md`가 갱신되며 Git 자동화가 켜져 있으면 커밋이나 푸시가 발생할 수 있으므로 실행 전에 설정을 확인하세요.
+3. 같은 볼트와 설정으로 `vault-mem index`를 실행하세요. `wiki/` 아래의 인덱싱 대상 Markdown으로 인덱스를 다시 만들고, 임베딩이 켜져 있으면 청크를 임베딩합니다. v0.6.1에서 `index`는 `sync`와 같은 작업을 실행합니다. `recent-mem.md`가 갱신되며 Git 자동화가 켜져 있으면 커밋이나 푸시가 발생할 수 있으므로 실행 전에 설정을 확인하세요.
 4. `vault-mem status --json`에서 `searchDb.pages`, `searchDb.chunks`를 확인하고, 임베딩이 켜져 있다면 `searchDb.embeddedChunks`도 확인하세요. 내용이 알려진 위키 페이지의 용어를 검색한 뒤 클라이언트를 다시 열고 예약 실행을 재개하세요. [아키텍처](./architecture.ko.md)

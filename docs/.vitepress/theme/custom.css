@@ -241,3 +241,11 @@ dialog.mermaid-lightbox::backdrop {
   display: table;
   width: 100%;
 }
+
+.vp-doc img[src*="/images/monitor-"] {
+  display: block;
+  margin: 14px 0;
+  border-radius: 10px;
+  border: 1px solid var(--vp-c-divider);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14);
+}

@@ -6,7 +6,7 @@ description: Compare vault-mem with managed memory, vector databases, and plain 
 
 [한국어](./comparison.ko.md)
 
-vault-mem v0.6.0 is designed for developer knowledge that people and agents need to read, edit, and verify over time. Plain Markdown is the source of truth. Review a decision in a Git diff, fix it in your editor, or open the vault in Obsidian. The embedded SQLite index is derived from the wiki and can be rebuilt with `vault-mem index`.
+vault-mem v0.6.1 is designed for developer knowledge that people and agents need to read, edit, and verify over time. Plain Markdown is the source of truth. Review a decision in a Git diff, fix it in your editor, or open the vault in Obsidian. The embedded SQLite index is derived from the wiki and can be rebuilt with `vault-mem index`.
 
 FTS5 retrieves literal terms such as API names and error strings. Optional embeddings add semantic matches for questions phrased differently from the notes. Both live in one SQLite database. Vector lookup scans stored vectors by cosine similarity, and hybrid search combines the rankings with reciprocal rank fusion. This gives a developer vault keyword and semantic search without a separate database service. For workloads that need distributed indexing, high concurrent query throughput, or a separately managed database, evaluate a dedicated vector database.
 
@@ -16,7 +16,7 @@ Keyword search works offline once the vault is indexed. Hybrid search and LLM co
 
 The columns describe typical deployment models. The SaaS column covers managed memory APIs. Vector database deployments range from embedded clients to self-hosted servers and managed cloud indexes. [Mem0 Platform](https://docs.mem0.ai/platform/quickstart) · [Zep](https://help.getzep.com/memory-mcp-server/connect) · [Qdrant](https://qdrant.tech/documentation/quickstart/) · [Chroma](https://docs.trychroma.com/docs/run-chroma/clients) · [Pinecone](https://docs.pinecone.io/guides/get-started/architecture)
 
-| Criterion | vault-mem v0.6.0 | Cloud memory services (Mem0/Zep-style SaaS) | Standalone vector databases (Qdrant, Chroma, Pinecone) | Raw Obsidian / Markdown only |
+| Criterion | vault-mem v0.6.1 | Cloud memory services (Mem0/Zep-style SaaS) | Standalone vector databases (Qdrant, Chroma, Pinecone) | Raw Obsidian / Markdown only |
 | --- | --- | --- | --- | --- |
 | Data sovereignty | You control the Markdown and local SQLite index. You choose where inference runs. | The managed service processes or stores submitted data under its deployment and retention terms. | Depends on deployment. Local and self-hosted instances put storage under your control. | You control the files and choose any backup or sync service. |
 | Offline and LAN support | Keyword search is offline. Hybrid search and compilation can use local or LAN endpoints. | Managed retrieval depends on connectivity to the service. | Local deployments can serve offline or over a LAN. Managed deployments require connectivity. | Reading, editing, and local text search work offline. LAN access depends on file sharing or sync. |

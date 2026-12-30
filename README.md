@@ -103,6 +103,9 @@ Markdown is the source of truth. The TypeScript core builds the SQLite search in
 - [CLI & MCP](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/docs/cli-and-mcp.md)
 - [Configuration](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/docs/configuration.md)
 - [Architecture](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/docs/architecture.md)
+- [Monitor & Plugins](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/docs/monitor.md)
+- [Comparison](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/docs/comparison.md)
+- [Troubleshooting](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/docs/troubleshooting.md)
 - [Releasing](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/docs/releasing.md)
 
 See the [Changelog](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/CHANGELOG.md), [Contributing guide](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/CONTRIBUTING.md), and [Security policy](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/SECURITY.md) for release history, development guidelines, and vulnerability reporting.

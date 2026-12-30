@@ -6,7 +6,7 @@ description: Diagnose vault-mem search, model connectivity, locks, compilation, 
 
 [한국어](./troubleshooting.ko.md)
 
-Start with the Node CLI for vault-mem v0.6.0. Run both commands in the same environment and use the same `--config` and `--vault` arguments as the failing command, if supplied. Compare the resolved vault and configuration before changing anything.
+Start with the Node CLI for vault-mem v0.6.1. Run both commands in the same environment and use the same `--config` and `--vault` arguments as the failing command, if supplied. Compare the resolved vault and configuration before changing anything.
 
 ```sh
 vault-mem status --json
@@ -120,5 +120,5 @@ Keep your Markdown, configuration, pipeline state, and review queue. The search 
 
 1. Confirm the vault using `vault-mem config show`. Pause scheduling, let in-flight jobs finish, and close Monitor, MCP clients using the index, and other SQLite readers or writers for the vault.
 2. In the confirmed vault, remove `.vault-mem/search.db`. If `.vault-mem/search.db-wal` or `.vault-mem/search.db-shm` remains after all connections are closed, remove those sidecars with the database. To keep a rollback copy, move the database and any accompanying sidecars together to a backup folder outside the vault instead.
-3. Run `vault-mem index` with the same vault and configuration. It rebuilds the index from eligible Markdown under `wiki/` and embeds chunks if enabled. In v0.6.0, `index` runs the same workflow as `sync`. It refreshes `recent-mem.md` and can commit or push if Git automation is enabled. Check these settings before running it.
+3. Run `vault-mem index` with the same vault and configuration. It rebuilds the index from eligible Markdown under `wiki/` and embeds chunks if enabled. In v0.6.1, `index` runs the same workflow as `sync`. It refreshes `recent-mem.md` and can commit or push if Git automation is enabled. Check these settings before running it.
 4. Check `searchDb.pages`, `searchDb.chunks`, and, if enabled, `searchDb.embeddedChunks` in `vault-mem status --json`. Search for a term from a known wiki page, then reopen clients and resume scheduling. [Architecture](./architecture.md)

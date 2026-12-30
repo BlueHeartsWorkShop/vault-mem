@@ -252,7 +252,7 @@ Monitor MCP, 소스 빌드:
 
 `args`와 `env`에는 절대 경로를 사용하세요. 모든 클라이언트가 `~`를 확장하지는 않습니다.
 
-빌드하면 `packages/monitor/dist/plugins/{claude,antigravity,codex,orca}`에 플러그인 폴더도 생성됩니다. [아키텍처](./architecture.ko.md#monitor)를 참고하세요.
+빌드하면 `packages/monitor/dist/plugins/{claude,antigravity,codex,orca}`에 플러그인 폴더도 생성됩니다. [모니터 · 플러그인](./monitor.ko.md)과 [아키텍처](./architecture.ko.md#monitor)를 참고하세요.
 
 ## Monitor HTTP API
 

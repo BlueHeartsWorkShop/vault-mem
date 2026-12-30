@@ -103,6 +103,9 @@ CLI는 `--config`, `VAULT_MEM_CONFIG` 순서로 설정 경로를 확인합니다
 - [CLI 및 MCP](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/docs/cli-and-mcp.ko.md)
 - [설정](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/docs/configuration.ko.md)
 - [아키텍처](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/docs/architecture.ko.md)
+- [모니터 · 플러그인](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/docs/monitor.ko.md)
+- [비교 가이드](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/docs/comparison.ko.md)
+- [트러블슈팅](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/docs/troubleshooting.ko.md)
 - [릴리스](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/docs/releasing.ko.md)
 
 릴리스 내역, 개발 지침, 취약점 제보 방법은 [변경 이력](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/CHANGELOG.ko.md), [기여 안내](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/CONTRIBUTING.md), [보안 정책](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/SECURITY.md)을 참고하세요.

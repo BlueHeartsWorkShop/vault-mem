@@ -14,7 +14,7 @@ description: Local status dashboard running as MCP App and loopback Web UI with 
 
 **@blueheartsworkshop/vault-mem-monitor** (Vault Mem Console) is a local status dashboard that runs identically as an MCP App (`ui://vault-mem/dashboard.html`) inside AI IDEs and as a loopback Web UI at `127.0.0.1:4173`. It includes a built-in EN/KO language toggle.
 
-### Delivery Modes
+## Delivery Modes
 
 - **AI Clients → stdio MCP App → vault-mem-monitor**: IDE plugins register the monitor via `open_vault_monitor` / `vault_status_snapshot` / `app_get_status` / `app_run_action` / `app_search`.
 - **Browser → 127.0.0.1:4173 HTTP API → vault-mem-monitor → Markdown Vault, SQLite search.db, LLM/Embed Chain**: loopback Web UI with full HTTP API surface.
@@ -29,7 +29,7 @@ flowchart LR
     MA <--> Events[("events.jsonl")]
 ```
 
-### Interactive Walkthrough
+## Interactive Walkthrough
 
 ### 1. Overview & Quick Actions
 View vault health, sync status, and trigger quick actions.
@@ -51,7 +51,7 @@ Test and inspect semantic and keyword searches against the vault index.
 Structured pipeline events from `events.jsonl`, job lock state, live action console output with copy button.
 
 
-### Setup Guides
+## Setup Guides
 
 **Loopback Web UI**
 
@@ -77,7 +77,7 @@ Open `http://127.0.0.1:4173`. The web server accepts loopback hosts only and val
   ```
 - **Orca**: Built-in browser panel to `http://127.0.0.1:4173` or `dist/plugins/orca/orca-mcp.json` with an absolute server path.
 
-### MCP Tools Table
+## MCP Tools Table
 
 | Tool | Visibility | Description |
 | :--- | :--- | :--- |
@@ -91,7 +91,7 @@ Open `http://127.0.0.1:4173`. The web server accepts loopback hosts only and val
 | `vault_pages` | App-only | List vault pages. |
 | `vault_page_status` | App-only | Change the page status (supersede or restore). |
 
-### Loopback HTTP API Table
+## Loopback HTTP API Table
 
 | Method | Path | Purpose |
 | :--- | :--- | :--- |
@@ -108,7 +108,7 @@ Open `http://127.0.0.1:4173`. The web server accepts loopback hosts only and val
 
 **Security**: Loopback-only, Host/Origin DNS rebinding validation, 64 KiB body cap, CSP. Token passed via `Authorization: Bearer` or `X-Vault-Mem-Token` header with constant-time comparison.
 
-### Library API
+## Library API
 
 ```js
 import {
@@ -127,4 +127,4 @@ const { server, url } = await startMonitorWebServer({ port: 4173 });
 console.log(url);
 ```
 
-Cross‑links: [Getting Started](/getting-started), [Architecture](/architecture), [Configuration](/configuration), [CLI & MCP](/cli-and-mcp), [Troubleshooting](/troubleshooting).
+Cross‑links: [Getting Started](./getting-started.md), [Architecture](./architecture.md), [Configuration](./configuration.md), [CLI & MCP](./cli-and-mcp.md), [Troubleshooting](./troubleshooting.md).

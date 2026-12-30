@@ -252,7 +252,7 @@ Monitor MCP, source build:
 
 Use absolute paths in `args` and `env`; `~` is not expanded by every client.
 
-The build also produces ready-made plugin folders under `packages/monitor/dist/plugins/{claude,antigravity,codex,orca}`. See [Architecture](./architecture.md#monitor).
+The build also produces ready-made plugin folders under `packages/monitor/dist/plugins/{claude,antigravity,codex,orca}`. See [Monitor & Plugins](./monitor.md) and [Architecture](./architecture.md#monitor).
 
 ## Monitor HTTP API
 
