@@ -7,5 +7,6 @@ export * from "./providers/index.js";
 export * from "./redact.js";
 export * from "./scheduler/index.js";
 export * from "./search.js";
+export * from "./status.js";
 export * from "./tokenizer.js";
 export * from "./vault.js";

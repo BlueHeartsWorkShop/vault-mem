@@ -1,24 +1,19 @@
-import fs from "node:fs";
 import path from "node:path";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import {
-  assertInsideVault,
   createEmbedProvider,
-  formatFrontmatter,
   loadConfig,
-  redact,
   search,
-  slugify,
-  writeAtomically,
   type ConfigOverrides,
 } from "@blueheartsworkshop/vault-mem-core";
+import { readVaultToc, saveVaultNote } from "./vault-ops.js";
 
 export function createVaultMcpServer(configOverrides?: ConfigOverrides): McpServer {
   const server = new McpServer({
     name: "vault-mem",
-    version: "0.6.1",
+    version: "0.7.0",
   });
 
   server.registerTool(
@@ -84,26 +79,8 @@ export function createVaultMcpServer(configOverrides?: ConfigOverrides): McpServ
     },
     async ({ filter = "" }) => {
       const cfg = loadConfig(configOverrides);
-      const vault = cfg.vault;
-      if (!fs.lstatSync(vault, { throwIfNoEntry: false })) {
-        return { content: [{ type: "text", text: "(index.md missing)\n\n---" }] };
-      }
-      const idxPath = assertInsideVault(vault, path.join(vault, "index.md"));
-      const recPath = assertInsideVault(vault, path.join(vault, "recent-mem.md"));
-      const idx = fs.existsSync(idxPath)
-        ? fs.readFileSync(idxPath, "utf8")
-        : "(index.md missing)";
-      const q = filter.trim().toLowerCase();
-      const filtered = q
-        ? idx
-            .split("\n")
-            .filter((l) => l.startsWith("## ") || l.toLowerCase().includes(q))
-            .join("\n")
-        : idx;
-      const rec = fs.existsSync(recPath)
-        ? fs.readFileSync(recPath, "utf8").split("\n").slice(0, 35).join("\n")
-        : "";
-      return { content: [{ type: "text", text: `${filtered.trim()}\n\n---\n\n${rec.trim()}`.trim() }] };
+      const { text } = readVaultToc(cfg.vault, filter);
+      return { content: [{ type: "text", text }] };
     },
   );
 
@@ -119,26 +96,9 @@ export function createVaultMcpServer(configOverrides?: ConfigOverrides): McpServ
         content: z.string().min(1),
       },
     },
-    async ({ title, project = "general", content }) => {
+    async ({ title, project, content }) => {
       const cfg = loadConfig(configOverrides);
-      const vault = cfg.vault;
-      const day = new Date().toLocaleDateString("sv-SE");
-      const cleanTitle = redact(title).trim();
-      const rel = `raw/remote/${day}-${slugify(cleanTitle)}.md`;
-      fs.mkdirSync(vault, { recursive: true });
-      const abs = assertInsideVault(vault, path.join(vault, rel));
-      fs.mkdirSync(path.dirname(abs), { recursive: true });
-      const cleanBody = redact(content).trim();
-      if (fs.existsSync(abs)) {
-        const prev = fs.readFileSync(abs, "utf8").replace(/\n*$/, "\n");
-        writeAtomically(abs, `${prev}\n${cleanBody}\n`, 0o644);
-      } else {
-        writeAtomically(
-          abs,
-          `${formatFrontmatter({ title: cleanTitle, project: redact(project).trim(), date: day, source: "vault_note" })}\n${cleanBody}\n`,
-          0o644,
-        );
-      }
+      const { rel } = saveVaultNote(cfg.vault, { title, project, content });
       return { content: [{ type: "text", text: `Saved note to ${rel}` }] };
     },
   );

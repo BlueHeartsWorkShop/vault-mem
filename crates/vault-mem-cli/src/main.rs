@@ -5,13 +5,15 @@
 //   vault-mem-mcp            stdio MCP server (default)
 //   vault-mem-mcp mcp        same
 //   vault-mem-mcp search "<query>" [--k 5] [--json]
+//   vault-mem-mcp toc [--filter <keyword>] [--json]
+//   vault-mem-mcp note "<title>" [--project general] [--content <text> | --file <path>] [--json]
 //   vault-mem-mcp context    SessionStart hook JSON
 use regex::Regex;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
-use std::io::{self, BufRead, Read, Write};
+use std::io::{self, BufRead, IsTerminal, Read, Write};
 #[cfg(unix)]
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
@@ -750,6 +752,244 @@ fn run_search(vault: &Path, cfg: &Value, query: &str, k: usize, include_supersed
     Ok(out)
 }
 
+/// Reads a file under `root` (already canonical). Missing files, non-regular
+/// files and symlinks that resolve outside the vault all yield `None`.
+fn read_vault_file(root: &Path, name: &str) -> Option<String> {
+    let target = root.join(name).canonicalize().ok()?;
+    if !target.starts_with(root) || !target.is_file() {
+        return None;
+    }
+    let bytes = std::fs::read(target).ok()?;
+    Some(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+fn read_toc(vault: &Path, filter: &str) -> Value {
+    let root = vault.canonicalize().ok();
+    let read = |name| root.as_deref().and_then(|root| read_vault_file(root, name));
+    let index = read("index.md");
+    let recent = read("recent-mem.md");
+    let (index_exists, recent_exists) = (index.is_some(), recent.is_some());
+
+    let q = filter.trim().to_lowercase();
+    let mut index = index.unwrap_or_else(|| "(index.md missing)".into());
+    if index_exists && !q.is_empty() {
+        index = index
+            .lines()
+            .filter(|line| line.starts_with("## ") || line.to_lowercase().contains(&q))
+            .collect::<Vec<_>>()
+            .join("\n");
+    }
+    let recent = recent
+        .map(|text| text.lines().take(35).collect::<Vec<_>>().join("\n"))
+        .unwrap_or_default();
+    let text = format!("{}\n\n---\n\n{}", index.trim(), recent.trim())
+        .trim()
+        .to_string();
+
+    json!({
+        "filter": q,
+        "indexExists": index_exists,
+        "recentExists": recent_exists,
+        "index": index,
+        "recent": recent,
+        "text": text,
+    })
+}
+
+fn redact(input: &str) -> String {
+    static RULES: OnceLock<Vec<(Regex, &'static str)>> = OnceLock::new();
+    let rules = RULES.get_or_init(|| {
+        [
+            (
+                r"(?s)-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|\z)",
+                "[REDACTED]",
+            ),
+            (r"(?i)(Authorization\s*:\s*Bearer\s+)[A-Za-z0-9._~+/=-]+", "${1}[REDACTED]"),
+            // The length floor keeps prose such as "bearer of" intact.
+            (r"(?i)\b(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}", "${1}[REDACTED]"),
+            (r"([A-Za-z][A-Za-z0-9+.-]*://)[^/\s:@]*:[^/\s]+@", "${1}[REDACTED]@"),
+            (r"\beyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+", "[REDACTED]"),
+            (r"\bsk-[A-Za-z0-9_-]{8,}", "[REDACTED]"),
+            (r"\bgh[pousr]_[A-Za-z0-9]{10,}", "[REDACTED]"),
+            (r"\bgithub_pat_[A-Za-z0-9_]{10,}", "[REDACTED]"),
+            (r"\bnpm_[A-Za-z0-9]{36,}", "[REDACTED]"),
+            (r"\bAIza[0-9A-Za-z_-]{10,}", "[REDACTED]"),
+            (r"\bxox[baprs]-[0-9A-Za-z-]+", "[REDACTED]"),
+            (r"\b(?:AKIA|ASIA)[0-9A-Z]{16}", "[REDACTED]"),
+        ]
+        .into_iter()
+        .map(|(pattern, replacement)| (Regex::new(pattern).unwrap(), replacement))
+        .collect()
+    });
+    rules.iter().fold(input.to_string(), |text, (re, replacement)| {
+        re.replace_all(&text, *replacement).into_owned()
+    })
+}
+
+fn slugify(title: &str) -> String {
+    let lower = title.nfc().collect::<String>().to_lowercase();
+    let joined = lower
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join("-");
+    let mut slug = String::new();
+    // The byte bound keeps "YYYY-MM-DD-<slug>.md" within 255-byte filename limits.
+    for c in joined.chars().take(64) {
+        if slug.len() + c.len_utf8() > 200 {
+            break;
+        }
+        slug.push(c);
+    }
+    let slug = slug.trim_matches('-');
+    if slug.is_empty() {
+        "note".into()
+    } else {
+        slug.into()
+    }
+}
+
+/// Days since 1970-01-01 to a proleptic Gregorian (year, month, day).
+fn civil_from_days(days: i64) -> (i64, i64, i64) {
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    (yoe + era * 400 + i64::from(month <= 2), month, day)
+}
+
+fn today_utc() -> String {
+    let (y, m, d) = civil_from_days(now_ms().div_euclid(86_400_000));
+    format!("{y:04}-{m:02}-{d:02}")
+}
+
+/// Returns the canonical vault root and `<root>/raw/remote`, creating missing
+/// directories one level at a time so that no symlink is ever followed.
+fn ensure_note_dir(vault: &Path) -> Result<PathBuf, String> {
+    let fail = |path: &Path, err: io::Error| format!("Cannot prepare {}: {err}", path.display());
+    let check_dir = |path: &Path| -> Result<(), String> {
+        let meta = std::fs::symlink_metadata(path).map_err(|e| fail(path, e))?;
+        if meta.file_type().is_symlink() {
+            return Err(format!("Refusing symlinked directory: {}", path.display()));
+        }
+        if !meta.is_dir() {
+            return Err(format!("Not a directory: {}", path.display()));
+        }
+        Ok(())
+    };
+
+    // `symlink_metadata` first: `create_dir_all` would follow a symlinked vault.
+    if std::fs::symlink_metadata(vault).is_err() {
+        std::fs::create_dir_all(vault).map_err(|e| fail(vault, e))?;
+    }
+    check_dir(vault)?;
+    let root = vault.canonicalize().map_err(|e| fail(vault, e))?;
+
+    let mut dir = root.clone();
+    for part in ["raw", "remote"] {
+        dir.push(part);
+        match std::fs::create_dir(&dir) {
+            Err(err) if err.kind() != io::ErrorKind::AlreadyExists => return Err(fail(&dir, err)),
+            _ => check_dir(&dir)?,
+        }
+    }
+    let canonical = dir.canonicalize().map_err(|e| fail(&dir, e))?;
+    if !canonical.starts_with(&root) {
+        return Err(format!("Note directory escapes vault: {}", dir.display()));
+    }
+    Ok(canonical)
+}
+
+fn save_note(vault: &Path, title: &str, project: &str, content: &str) -> Result<Value, String> {
+    let clean_title = redact(title).trim().to_string();
+    let clean_project = redact(project).trim().to_string();
+    let clean_body = redact(content).trim().to_string();
+    if clean_title.is_empty() || clean_body.is_empty() {
+        return Err("A note requires a non-empty title and content".into());
+    }
+
+    let day = today_utc();
+    let name = format!("{day}-{}.md", slugify(&clean_title));
+    let rel = format!("raw/remote/{name}");
+    let path = ensure_note_dir(vault)?.join(name);
+    let fail = |err: io::Error| format!("Cannot write note {}: {err}", path.display());
+
+    // `create_new` fails on any existing entry, including a dangling symlink.
+    let (mut file, appended) = match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+        Ok(file) => (file, false),
+        Err(err) if err.kind() == io::ErrorKind::AlreadyExists => {
+            let entry = std::fs::symlink_metadata(&path).map_err(fail)?;
+            if !entry.is_file() {
+                return Err(format!("Note path must be a regular file: {}", path.display()));
+            }
+            let file = std::fs::OpenOptions::new().append(true).open(&path).map_err(fail)?;
+            #[cfg(unix)]
+            {
+                let meta = file.metadata().map_err(fail)?;
+                if meta.dev() != entry.dev() || meta.ino() != entry.ino() {
+                    return Err(format!("Note path changed while opening: {}", path.display()));
+                }
+            }
+            (file, true)
+        }
+        Err(err) => return Err(fail(err)),
+    };
+
+    let data = if appended {
+        format!("\n{clean_body}\n")
+    } else {
+        // JSON strings are valid YAML scalars, so user text cannot add keys.
+        format!(
+            "---\ntitle: {}\nproject: {}\ndate: {day}\nsource: vault_note\n---\n\n{clean_body}\n",
+            json!(clean_title),
+            json!(clean_project),
+        )
+    };
+    file.write_all(data.as_bytes()).map_err(fail)?;
+
+    Ok(json!({
+        "rel": rel,
+        "path": path.to_string_lossy(),
+        "appended": appended,
+        "title": clean_title,
+        "project": clean_project,
+        "date": day,
+    }))
+}
+
+fn call_tool(vault: &Path, cfg: &Value, req: &Value) -> Result<String, String> {
+    let arg = |name: &str| req.pointer("/params/arguments").and_then(|a| a.get(name));
+    let text = |name: &str| arg(name).and_then(Value::as_str).unwrap_or_default();
+    let pretty = |value: Value| serde_json::to_string_pretty(&value).map_err(|e| e.to_string());
+
+    match req.pointer("/params/name").and_then(Value::as_str) {
+        Some("vault_search") => {
+            let query = text("query").trim();
+            if query.is_empty() {
+                return Err("vault_search requires a non-empty query".into());
+            }
+            let k = arg("k")
+                .and_then(Value::as_f64)
+                .map_or(5, |k| k.clamp(1.0, 15.0) as usize);
+            let include_superseded = arg("includeSuperseded").and_then(Value::as_bool).unwrap_or(true);
+            run_search(vault, cfg, query, k, include_superseded).and_then(pretty)
+        }
+        Some("vault_index") => Ok(read_toc(vault, text("filter"))["text"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string()),
+        Some("vault_note") => {
+            let project = arg("project").and_then(Value::as_str).unwrap_or("general");
+            save_note(vault, text("title"), project, text("content")).and_then(pretty)
+        }
+        _ => Err("Unknown tool".into()),
+    }
+}
+
 fn handle_mcp(vault: &Path, cfg: &Value) {
     let stdin = io::stdin();
     let mut stdout = io::stdout();
@@ -798,45 +1038,43 @@ fn handle_mcp(vault: &Path, cfg: &Value) {
                                 },
                                 "required": ["query"]
                             }
+                        },
+                        {
+                            "name": "vault_index",
+                            "description": "Read index.md (optionally filtered by keyword) and recent-mem.md.",
+                            "inputSchema": {
+                                "type": "object",
+                                "properties": { "filter": { "type": "string" } }
+                            }
+                        },
+                        {
+                            "name": "vault_note",
+                            "description": "Save an architectural decision, root-cause fix, or setup note into raw/remote/ (secrets automatically redacted).",
+                            "inputSchema": {
+                                "type": "object",
+                                "properties": {
+                                    "title": { "type": "string", "minLength": 1 },
+                                    "project": { "type": "string" },
+                                    "content": { "type": "string", "minLength": 1 }
+                                },
+                                "required": ["title", "content"]
+                            }
                         }
                     ]
                 }
             }),
-            "tools/call" => {
-                let query = req.pointer("/params/arguments/query").and_then(Value::as_str)
-                    .unwrap_or_default().trim();
-                let k = req.pointer("/params/arguments/k")
-                    .and_then(Value::as_f64)
-                    .map_or(5, |k| k.clamp(1.0, 15.0) as usize);
-                let include_superseded = req
-                    .pointer("/params/arguments/includeSuperseded")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(true);
-                let result = if req.pointer("/params/name").and_then(Value::as_str) != Some("vault_search") {
-                    Err("Unknown tool".into())
-                } else if query.is_empty() {
-                    Err("vault_search requires a non-empty query".into())
-                } else {
-                    run_search(vault, cfg, query, k, include_superseded)
-                };
-                match result {
-                    Ok(res) => json!({
-                        "jsonrpc": "2.0",
-                        "id": id,
-                        "result": {
-                            "content": [{ "type": "text", "text": serde_json::to_string_pretty(&res).unwrap_or_default() }]
-                        }
-                    }),
-                    Err(err) => json!({
-                        "jsonrpc": "2.0",
-                        "id": id,
-                        "result": {
-                            "isError": true,
-                            "content": [{ "type": "text", "text": err }]
-                        }
-                    }),
-                }
-            }
+            "tools/call" => match call_tool(vault, cfg, &req) {
+                Ok(text) => json!({
+                    "jsonrpc": "2.0",
+                    "id": id,
+                    "result": { "content": [{ "type": "text", "text": text }] }
+                }),
+                Err(err) => json!({
+                    "jsonrpc": "2.0",
+                    "id": id,
+                    "result": { "isError": true, "content": [{ "type": "text", "text": err }] }
+                }),
+            },
             _ => json!({
                 "jsonrpc": "2.0",
                 "id": id,
@@ -903,6 +1141,78 @@ fn context_snippet(vault: &Path) -> String {
         }
     }
     snippet
+}
+
+const USAGE: &str = "Usage: vault-mem-mcp [mcp | search <query> [--k N] [--json] \
+| toc [--filter <keyword>] [--json] \
+| note <title> [--project <name>] [--content <text> | --file <path>] [--json] | context]";
+
+struct CliArgs {
+    positional: String,
+    flags: HashMap<String, String>,
+    json: bool,
+}
+
+/// Parses `[words...] [--flag value]... [--json]`; only `allowed` flags pass.
+fn parse_cli_args(args: &[String], allowed: &[&str]) -> Result<CliArgs, String> {
+    let mut words = Vec::new();
+    let mut flags = HashMap::new();
+    let mut as_json = false;
+    let mut iter = args.iter();
+    while let Some(arg) = iter.next() {
+        if arg == "--json" {
+            as_json = true;
+        } else if let Some(name) = arg.strip_prefix("--") {
+            if !allowed.contains(&name) {
+                return Err(format!("Unknown option: {arg}\n{USAGE}"));
+            }
+            let value = iter.next().ok_or_else(|| format!("Missing value for {arg}\n{USAGE}"))?;
+            flags.insert(name.to_string(), value.clone());
+        } else {
+            words.push(arg.as_str());
+        }
+    }
+    Ok(CliArgs { positional: words.join(" "), flags, json: as_json })
+}
+
+fn run_toc(vault: &Path, args: &[String]) -> Result<(), String> {
+    let cli = parse_cli_args(args, &["filter"])?;
+    let toc = read_toc(vault, cli.flags.get("filter").unwrap_or(&cli.positional));
+    if cli.json {
+        println!("{}", serde_json::to_string_pretty(&toc).map_err(|e| e.to_string())?);
+    } else {
+        println!("{}", toc["text"].as_str().unwrap_or_default());
+    }
+    Ok(())
+}
+
+fn run_note(vault: &Path, args: &[String]) -> Result<(), String> {
+    let cli = parse_cli_args(args, &["title", "project", "content", "file"])?;
+    if cli.flags.contains_key("content") && cli.flags.contains_key("file") {
+        return Err("Use either --content or --file, not both".to_string());
+    }
+    let title = cli.flags.get("title").unwrap_or(&cli.positional);
+    if title.trim().is_empty() {
+        return Err(format!("note requires a title\n{USAGE}"));
+    }
+    let content = if let Some(content) = cli.flags.get("content") {
+        content.clone()
+    } else if let Some(file) = cli.flags.get("file") {
+        std::fs::read_to_string(expand_tilde(file))
+            .map_err(|e| format!("Cannot read {file}: {e}"))?
+    } else if !io::stdin().is_terminal() {
+        io::read_to_string(io::stdin()).map_err(|e| format!("Cannot read stdin: {e}"))?
+    } else {
+        return Err(format!("note requires --content, --file, or stdin\n{USAGE}"));
+    };
+    let project = cli.flags.get("project").map_or("general", String::as_str);
+    let note = save_note(vault, title, project, &content)?;
+    if cli.json {
+        println!("{}", serde_json::to_string_pretty(&note).map_err(|e| e.to_string())?);
+    } else {
+        println!("Saved note to {}", note["rel"].as_str().unwrap_or_default());
+    }
+    Ok(())
 }
 
 fn main() {
@@ -991,11 +1301,18 @@ fn main() {
                 }
             }
         }
+        Some(command @ ("toc" | "note")) => {
+            let run = if command == "toc" { run_toc } else { run_note };
+            if let Err(e) = run(&vault, &args[1..]) {
+                eprintln!("{e}");
+                std::process::exit(1);
+            }
+        }
         Some("context") => {
             println!("{}", json!({ "additionalContext": context_snippet(&vault) }));
         }
         Some(other) => {
-            eprintln!("Unknown command: {other}\nUsage: vault-mem-mcp [mcp | search <query> [--k N] [--json] | context]");
+            eprintln!("Unknown command: {other}\n{USAGE}");
             std::process::exit(1);
         }
     }
@@ -1201,6 +1518,139 @@ mod tests {
             let error = merge_vault_config(json!({}), &temp.0).unwrap_err();
             assert!(error.contains(key), "{yaml}: {error}");
         }
+    }
+
+    #[test]
+    fn reads_toc_with_filter_and_missing_files() {
+        let temp = ConfigTestDir::new();
+        let missing = read_toc(&temp.0.join("absent"), "");
+        assert_eq!(missing["indexExists"], false);
+        assert_eq!(missing["recentExists"], false);
+        assert_eq!(missing["index"], "(index.md missing)");
+        assert_eq!(read_toc(&temp.0, "zzz")["index"], "(index.md missing)");
+
+        std::fs::write(temp.0.join("index.md"), "# Top\n## Section\n- Rust CLI\n- other\n").unwrap();
+        let recent: String = (1..=40).map(|n| format!("line{n}\n")).collect();
+        std::fs::write(temp.0.join("recent-mem.md"), recent).unwrap();
+
+        let all = read_toc(&temp.0, "  ");
+        assert!(all["text"].as_str().unwrap().contains("- other"));
+        assert!(all["recent"].as_str().unwrap().ends_with("line35"));
+
+        let filtered = read_toc(&temp.0, " RUST ");
+        assert_eq!(filtered["filter"], "rust");
+        assert_eq!(filtered["index"], "## Section\n- Rust CLI");
+        assert!(filtered["text"].as_str().unwrap().starts_with("## Section\n- Rust CLI\n\n---\n\nline1\n"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn toc_ignores_symlinks_that_escape_the_vault() {
+        let temp = ConfigTestDir::new();
+        let vault = temp.0.join("vault");
+        std::fs::create_dir(&vault).unwrap();
+        let outside = temp.0.join("outside.md");
+        std::fs::write(&outside, "private").unwrap();
+        for name in ["index.md", "recent-mem.md"] {
+            std::os::unix::fs::symlink(&outside, vault.join(name)).unwrap();
+        }
+        let toc = read_toc(&vault, "");
+        assert_eq!(toc["indexExists"], false);
+        assert_eq!(toc["recentExists"], false);
+        assert!(!toc.to_string().contains("private"));
+    }
+
+    #[test]
+    fn creates_then_appends_note() {
+        let temp = ConfigTestDir::new();
+        let vault = temp.0.join("new-vault");
+        let first = save_note(&vault, "Hello, 세계!", "demo\ninjected: true", "one").unwrap();
+        let day = first["date"].as_str().unwrap();
+        assert_eq!(first["rel"], format!("raw/remote/{day}-hello-세계.md"));
+        assert_eq!(first["appended"], false);
+        let second = save_note(&vault, "Hello, 세계!", "demo", "two").unwrap();
+        assert_eq!(second["appended"], true);
+        let header = format!(
+            "---\ntitle: \"Hello, 세계!\"\nproject: \"demo\\ninjected: true\"\ndate: {day}\nsource: vault_note\n---\n"
+        );
+        assert_eq!(
+            std::fs::read_to_string(first["path"].as_str().unwrap()).unwrap(),
+            format!("{header}\none\n\ntwo\n")
+        );
+        assert!(save_note(&vault, " ", "demo", "body").is_err());
+        assert!(save_note(&vault, "title", "demo", " \n").is_err());
+    }
+
+    #[test]
+    fn redacts_secrets_in_saved_notes() {
+        let temp = ConfigTestDir::new();
+        // Fixtures are assembled at runtime so secret scanners skip this source.
+        let secrets = [
+            format!("sk-{}", "a1".repeat(12)),
+            format!("ghp_{}", "b2".repeat(18)),
+            format!("gho_{}", "c3".repeat(18)),
+            format!("AIza{}", "d".repeat(35)),
+            format!("xoxb-{}", "1234567890-abc"),
+            format!("AKIA{}", "E".repeat(16)),
+            "tok.en-value_123".to_string(),
+            "p@ssw0rd".to_string(),
+        ];
+        let body = format!(
+            "{}\nAuthorization: Bearer {}\nhttps://user:{}@example.com/x",
+            secrets[..6].join(" "),
+            secrets[6],
+            secrets[7]
+        );
+        let note = save_note(&temp.0, &format!("key {}", secrets[0]), &secrets[1], &body).unwrap();
+        let saved = std::fs::read_to_string(note["path"].as_str().unwrap()).unwrap();
+        for secret in &secrets {
+            assert!(!saved.contains(secret.as_str()), "leaked {secret}");
+            assert!(!note.to_string().contains(secret.as_str()), "leaked {secret}");
+        }
+        assert!(saved.contains("https://[REDACTED]@example.com/x"));
+        assert_eq!(redact("the bearer of news"), "the bearer of news");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn note_rejects_symlink_escapes() {
+        use std::os::unix::fs::symlink;
+        let temp = ConfigTestDir::new();
+        let outside = temp.0.join("outside");
+        std::fs::create_dir(&outside).unwrap();
+
+        // Symlinked vault root, then each parent directory.
+        for (i, link) in ["", "raw", "raw/remote"].into_iter().enumerate() {
+            let vault = temp.0.join(format!("vault{i}"));
+            let at = if link.is_empty() { vault.clone() } else { vault.join(link) };
+            std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+            symlink(&outside, &at).unwrap();
+            assert!(save_note(&vault, "t", "p", "body").unwrap_err().contains("symlink"), "{link}");
+        }
+        assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 0);
+
+        // Target file: a dangling link, then a link to an existing file.
+        let vault = temp.0.join("vault-file");
+        let target = outside.join("target.md");
+        let name = format!("{}-t.md", today_utc());
+        std::fs::create_dir_all(vault.join("raw/remote")).unwrap();
+        symlink(&target, vault.join("raw/remote").join(name)).unwrap();
+        assert!(save_note(&vault, "t", "p", "body").is_err());
+        assert!(!target.exists());
+        std::fs::write(&target, "keep").unwrap();
+        assert!(save_note(&vault, "t", "p", "body").is_err());
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), "keep");
+    }
+
+    #[test]
+    fn slugifies_and_converts_dates() {
+        assert_eq!(slugify("  A__b / C!! "), "a-b-c");
+        assert_eq!(slugify("../.."), "note");
+        assert_eq!(slugify(&"x".repeat(100)).len(), 64);
+        assert!(slugify(&"𠀀".repeat(100)).len() <= 200);
+        assert_eq!(civil_from_days(0), (1970, 1, 1));
+        assert_eq!(civil_from_days(11_016), (2000, 2, 29));
+        assert_eq!(civil_from_days(20_817), (2026, 12, 30));
     }
 
     #[test]

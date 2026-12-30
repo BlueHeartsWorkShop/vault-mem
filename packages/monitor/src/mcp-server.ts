@@ -4,8 +4,15 @@ import { fileURLToPath } from "node:url";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
-import { listPendingReviews, listVaultPages, readVaultPage, restorePage } from "@blueheartsworkshop/vault-mem-core";
-import { decideReview, knowledgeError, loadMonitorConfig, supersedeMonitorPage } from "./knowledge.js";
+import {
+  decideReview,
+  knowledgeError,
+  listMonitorPages,
+  listMonitorReviews,
+  readMonitorPage,
+  restoreMonitorPage,
+  supersedeMonitorPage,
+} from "./knowledge.js";
 import {
   formatMarkdownSummary,
   getVaultStatus,
@@ -73,7 +80,7 @@ export function createMonitorMcpServer(): McpServer {
   const appOnly = { ui: { visibility: ["app"] } };
   const server = new McpServer({
     name: "vault-mem-monitor",
-    version: "0.6.1",
+    version: "0.7.0",
   });
 
   server.registerResource(
@@ -216,22 +223,21 @@ export function createMonitorMcpServer(): McpServer {
 
   server.registerTool("vault_reviews", {
     title: "List Pending Reviews", inputSchema: {}, _meta: appOnly,
-  }, () => knowledgeResult(() => ({ reviews: listPendingReviews(loadMonitorConfig()) })));
+  }, () => knowledgeResult(() => listMonitorReviews()));
 
   server.registerTool("vault_review_decide", {
     title: "Decide a Review",
     inputSchema: { action: z.enum(["approve", "dismiss"]), id: z.string().trim().min(1) },
     _meta: appOnly,
-  }, ({ action, id }) => knowledgeResult(() => decideReview(loadMonitorConfig(), action, id)));
+  }, ({ action, id }) => knowledgeResult(() => decideReview(action, id)));
 
   server.registerTool("vault_pages", {
     title: "Browse Vault Pages",
     inputSchema: { rel: z.string().trim().min(1).optional() },
     _meta: appOnly,
-  }, ({ rel }) => knowledgeResult(() => {
-    const cfg = loadMonitorConfig();
-    if (rel === undefined) return { pages: listVaultPages(cfg) };
-    const page = readVaultPage(cfg, rel);
+  }, ({ rel }) => knowledgeResult(async () => {
+    if (rel === undefined) return listMonitorPages();
+    const page = await readMonitorPage(rel);
     if (!page) throw new Error(`Page not found: ${rel}`);
     return { page };
   }));
@@ -244,12 +250,9 @@ export function createMonitorMcpServer(): McpServer {
       by: z.string().trim().min(1).optional(),
     },
     _meta: appOnly,
-  }, ({ action, rel, by }) => knowledgeResult(async () => {
-    const cfg = loadMonitorConfig();
-    return action === "restore"
-      ? { ok: true, page: await restorePage(cfg, rel) }
-      : await supersedeMonitorPage(cfg, rel, by);
-  }));
+  }, ({ action, rel, by }) => knowledgeResult(() => action === "restore"
+    ? restoreMonitorPage(rel)
+    : supersedeMonitorPage(rel, by)));
 
   return server;
 }

@@ -3,14 +3,17 @@ import http from "node:http";
 import crypto from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import type { ConfigOverrides } from "@blueheartsworkshop/vault-mem-core";
 import {
-  listPendingReviews,
-  listVaultPages,
-  readVaultPage,
-  restorePage,
-  type VaultMemConfig,
-} from "@blueheartsworkshop/vault-mem-core";
-import { decideReview, knowledgeError, loadMonitorConfig, requiredString, supersedeMonitorPage } from "./knowledge.js";
+  decideReview,
+  knowledgeError,
+  listMonitorPages,
+  listMonitorReviews,
+  readMonitorPage,
+  requiredString,
+  restoreMonitorPage,
+  supersedeMonitorPage,
+} from "./knowledge.js";
 import {
   getVaultStatus,
   runMonitorAction,
@@ -20,7 +23,7 @@ import {
 export interface WebServerOptions {
   port?: number;
   host?: string;
-  configOverrides?: Partial<VaultMemConfig> & { configPath?: string };
+  configOverrides?: ConfigOverrides;
   htmlPath?: string;
   token?: string;
 }
@@ -241,22 +244,22 @@ export function createMonitorWebServer(options: WebServerOptions = {}): http.Ser
     try {
       switch (route) {
         case "GET /api/reviews":
-          sendJson(res, 200, { reviews: listPendingReviews(loadMonitorConfig(options.configOverrides)) });
+          sendJson(res, 200, await listMonitorReviews(options.configOverrides));
           return;
         case "POST /api/reviews/approve":
         case "POST /api/reviews/dismiss": {
           const { id } = await readJsonBody(req);
           const action = route.endsWith("/approve") ? "approve" : "dismiss";
-          const result = await decideReview(loadMonitorConfig(options.configOverrides), action, requiredString(id, "id"));
+          const result = await decideReview(action, requiredString(id, "id"), options.configOverrides);
           sendJson(res, 200, result);
           return;
         }
         case "GET /api/pages":
-          sendJson(res, 200, { pages: listVaultPages(loadMonitorConfig(options.configOverrides)) });
+          sendJson(res, 200, await listMonitorPages(options.configOverrides));
           return;
         case "GET /api/page": {
           const rel = requiredString(url.searchParams.get("rel"), "rel");
-          const page = readVaultPage(loadMonitorConfig(options.configOverrides), rel);
+          const page = await readMonitorPage(rel, options.configOverrides);
           if (!page) {
             sendJson(res, 404, { ok: false, error: `Page not found: ${rel}` });
             return;
@@ -268,10 +271,11 @@ export function createMonitorWebServer(options: WebServerOptions = {}): http.Ser
         case "POST /api/pages/restore": {
           const body = await readJsonBody(req);
           const rel = requiredString(body.rel, "rel");
-          const cfg = loadMonitorConfig(options.configOverrides);
           const result = route.endsWith("/restore")
-            ? { ok: true, page: await restorePage(cfg, rel) }
-            : await supersedeMonitorPage(cfg, rel, body.by === undefined ? undefined : requiredString(body.by, "by"));
+            ? await restoreMonitorPage(rel, options.configOverrides)
+            : await supersedeMonitorPage(
+              rel, body.by === undefined ? undefined : requiredString(body.by, "by"), options.configOverrides,
+            );
           sendJson(res, 200, result);
           return;
         }

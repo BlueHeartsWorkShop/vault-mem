@@ -6,6 +6,20 @@ This file records notable changes to vault-mem. It follows [Keep a Changelog](ht
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-30
+
+### Added
+
+- Completed Node CLI parity with MCP through shared `vault-ops.ts` helpers: `vault-mem toc`, `note`, `pages`, `page`, `restore`, `search --full`, and `supersede --json`. Users and agents can choose MCP or CLI for every capability.
+- Added core three-tool parity to native Rust `vault-mem-mcp`: MCP (`vault_search`, `vault_index`, `vault_note`) and CLI (`search`, `toc`, `note`) modes with secret redaction and symlink-escape protection.
+- Added a thin CLI bridge (`packages/monitor/src/cli-bridge.ts`) so the Monitor MCP App side panel and loopback Web UI run vault operations through the `vault-mem` CLI `--json` subprocess, with `VAULT_MEM_BIN` override and `VAULT_MEM_MONITOR_TRANSPORT=in-process` fallback.
+
+### Changed
+
+- Moved pure status inspection and summary helpers (`getVaultStatus`, `formatMarkdownSummary`, `formatLocalTime`) into `@blueheartsworkshop/vault-mem-core` to remove the circular dependency between `@blueheartsworkshop/vault-mem` and `@blueheartsworkshop/vault-mem-monitor`.
+- Aligned `vault-mem supersede` with Monitor behavior (review job lock and automatic wiki and search index refresh) and added job-lock protection to `vault-mem lint --report`.
+- Updated bilingual CLI, MCP, and Monitor documentation with an MCP ↔ CLI parity matrix and thin CLI-bridge architecture notes.
+
 ## [0.6.1] - 2026-12-30
 
 ### Added
@@ -231,7 +245,8 @@ This file records notable changes to vault-mem. It follows [Keep a Changelog](ht
 - Added vault path and SQLite symlink checks, expanded secret redaction, and hardened Monitor host and origin checks. ([`fcf30f2`](https://github.com/BlueHeartsWorkShop/vault-mem/commit/fcf30f2), [`ce37180`](https://github.com/BlueHeartsWorkShop/vault-mem/commit/ce37180))
 - Added optional Monitor API token authentication, restricted automatic Git commits to selected vault paths, and protected existing notes against pipeline filename collisions. ([`9034d84`](https://github.com/BlueHeartsWorkShop/vault-mem/commit/9034d84))
 
-[Unreleased]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.6.1...HEAD
+[Unreleased]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.6.1...v0.7.0
 [0.6.1]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.4.1...v0.5.0

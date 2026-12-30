@@ -18,15 +18,17 @@ description: MCP App 및 루프백 웹 UI로 실행되는 로컬 상태 대시�
 
 - **AI 클라이언트 → stdio MCP App → vault-mem-monitor**: IDE 플러그인이 `open_vault_monitor` / `vault_status_snapshot` / `app_get_status` / `app_run_action` / `app_search`를 통해 모니터를 등록·호출합니다.
 - **브라우저 → 127.0.0.1:4173 HTTP API → vault-mem-monitor → Markdown 볼트, SQLite search.db, LLM/임베딩 체인**: 전체 HTTP API 인터페이스를 제공하는 루프백 웹 UI입니다.
+- MCP App 사이드 패널과 루프백 웹 UI는 얇은 UI 셸로 동작하며, 볼트 읽기·쓰기·작업을 `vault-mem` CLI `--json` 서브프로세스에 위임합니다. `VAULT_MEM_BIN`으로 실행 파일을 지정합니다(Node `vault-mem` CLI를 가리켜야 하며, Rust `vault-mem-mcp` 바이너리는 불가). 또한 `VAULT_MEM_MONITOR_TRANSPORT=in-process`로 프로세스 내 대체 경로를 사용할 수 있습니다.
 
 ```mermaid
 flowchart LR
     AI["AI 클라이언트 (Claude Code, Antigravity, Cursor, Codex, Orca)"] <-->|stdio MCP| MA["vault-mem-monitor (MCP App)"]
     BR["브라우저"] <-->|HTTP API 127.0.0.1:4173| MA
-    MA <--> Vault["Markdown 볼트"]
-    MA <--> DB[("SQLite search.db")]
-    MA <--> LLM["LLM / 임베딩 체인"]
-    MA <--> Events[("events.jsonl")]
+    MA --> CLI["vault-mem CLI (--json)"]
+    CLI <--> Vault["Markdown 볼트"]
+    CLI <--> DB[("SQLite search.db")]
+    CLI <--> LLM["LLM / 임베딩 체인"]
+    CLI <--> Events[("events.jsonl")]
 ```
 
 ## 대화형 둘러보기

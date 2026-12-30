@@ -12,8 +12,9 @@
 | `mcp` | 지원 | 지원 |
 | `search` | 지원 | 지원 |
 | `context` | 지원 | 지원 |
-| `init`, `install`, `uninstall`, `index`, `sync`, `promote`, `compile`, `review`, `lint`, `nightly`, `weekly`, `tick`, `status`, `supersede`, `setup`, `schedule`, `monitor`, `config` | 지원 | 미지원 |
-| MCP 도구 | `vault_search`, `vault_index`, `vault_note` | `vault_search` |
+| `toc`, `note` | 지원 | 지원 |
+| `init`, `install`, `uninstall`, `index`, `sync`, `promote`, `compile`, `review`, `lint`, `nightly`, `weekly`, `tick`, `status`, `pages`, `page`, `supersede`, `restore`, `setup`, `schedule`, `monitor`, `config` | 지원 | 미지원 |
+| MCP 도구 | `vault_search`, `vault_index`, `vault_note` | `vault_search`, `vault_index`, `vault_note` |
 | `--config`, `--vault` 플래그 | 지원 | 미지원 (환경 변수 또는 설정 파일 사용) |
 | 인덱스 생성 | 가능 | 불가. "No search index yet. Run `vault-mem index` first." 오류 |
 | 텍스트 출력 | 제목, 헤딩, 경로, 점수, 앞 320자 | 제목, 경로, 청크 전문 |
@@ -32,7 +33,11 @@ vault-mem install [<dir> | --vault <dir>] [--locale en|ko]
                   [--pull-ollama] [--ollama-model <name>] [--ollama-embed <name>]
 vault-mem uninstall [--keep-config] [--remove-vault] [--remove-global] [--dry-run] [--json]
 vault-mem init [<dir> | --vault <dir>] [--locale en|ko]
-vault-mem search <query> [--k 5] [--exclude-superseded] [--json]
+vault-mem search <query> [--k 5] [--exclude-superseded] [--full] [--json]
+vault-mem toc [--filter <keyword>] [--json]
+vault-mem note <title> [--project <name>] [--content <text> | --file <path> | stdin] [--json]
+vault-mem pages [--status <active|superseded|deprecated|all>] [--category <cat>] [--json]
+vault-mem page <wiki/path.md> [--json]
 vault-mem index
 vault-mem sync
 vault-mem promote [--dry-run]
@@ -43,7 +48,8 @@ vault-mem nightly
 vault-mem weekly
 vault-mem tick
 vault-mem status [--json]
-vault-mem supersede <wiki/path.md> [--by <target>]
+vault-mem supersede <wiki/path.md> [--by <target>] [--json]
+vault-mem restore <wiki/path.md> [--json]
 vault-mem mcp
 vault-mem context
 vault-mem setup <claude|antigravity|cursor|codex|orca> [--dry-run]
@@ -53,6 +59,18 @@ vault-mem config <path|show|migrate|init-vault|schema>
 ```
 
 `vault-mem help`, `--help`, `-h`는 이 목록을 출력합니다.
+
+### MCP와 CLI 기능 비교
+
+| MCP 기능 | CLI 대응 명령 |
+| :--- | :--- |
+| `vault_search` | `vault-mem search <query> [--k 5] [--exclude-superseded] [--full] [--json]` 또는 `vault-mem-mcp search` |
+| `vault_index` | `vault-mem toc [--filter <keyword>] [--json]` 또는 `vault-mem-mcp toc` |
+| `vault_note` | `vault-mem note <title> [--project <name>] [--content <text> \| --file <path> \| stdin] [--json]` 또는 `vault-mem-mcp note` |
+| `vault_pages` | `vault-mem pages [--status <active\|superseded\|deprecated\|all>] [--category <cat>] [--json]` 및 `vault-mem page <wiki/path.md> [--json]` |
+| `vault_page_status` | `vault-mem supersede <wiki/path.md> [--by <target>] [--json]` 및 `vault-mem restore <wiki/path.md> [--json]` |
+| `vault_reviews` / `vault_review_decide` | `vault-mem review [list \| approve <id\|--all> \| dismiss <id>] [--json]` |
+| `open_vault_monitor` / `vault_status_snapshot` | `vault-mem status [--json]` / `vault-mem monitor [--port 4173]` |
 
 ### 플래그 규칙
 
@@ -68,10 +86,13 @@ vault-mem config <path|show|migrate|init-vault|schema>
 | :--- | :--- | :--- |
 | `init` | `<dir>` 또는 `--vault <dir>` (`--vault` 우선), `--locale en\|ko`, `--no-git` | vault 구조 생성, `--no-git`이 없으면 `git init`, 설정 파일 저장 |
 | `index` / `sync` | 없음 | 동일한 동작. `recent-mem.md` 재작성, `wiki/` 증분 인덱싱, 활성화 시 임베딩, `pipeline.gitAutoCommit`이면 커밋 |
-| `search <query>` | `--k <n>` (기본 5), `--exclude-superseded`, `--json` | 하이브리드 또는 키워드 검색. 재인덱싱하지 않음. 대체된 페이지의 활성 대체 문서를 자동으로 따라감 |
+| `search <query>` | `--k <n>` (기본 5), `--exclude-superseded`, `--full`, `--json` | 하이브리드 또는 키워드 검색. 재인덱싱하지 않음. 대체된 페이지의 활성 대체 문서를 자동으로 따라감 |
+| `toc` | `[<keyword> \| --filter <keyword>]`, `--json` | 목차를 출력하며 키워드로 필터링할 수 있음. 위치 인자 `<keyword>`는 `--filter <keyword>`의 축약형 |
+| `note <title>` | `--project <name>`, `--content <text>` 또는 `--file <path>` (생략 시 stdin), `--json` | raw inbox에 노트를 저장 |
+| `pages` / `page <wiki/path.md>` | `--status <active\|superseded\|deprecated\|all>`, `--category <cat>`, `--json` | 위키 페이지 목록 또는 단일 페이지 출력 |
 | `status` | `--json` | Markdown 요약 또는 전체 JSON. LLM·임베딩 엔드포인트를 점검 |
 | `context` | 없음 | `index.md` 앞 40줄과 `recent-mem.md` 앞 20줄을 `{"additionalContext": "..."}`로 출력 |
-| `supersede <wiki/path.md>` | `--by <target>` | `status: superseded`, `updated`, `superseded_by` 설정. 경로는 상대 경로이며 `wiki/`로 시작하고 `.md`로 끝나야 함 |
+| `supersede <wiki/path.md>` / `restore <wiki/path.md>` | `--by <target>`, `--json` | 페이지를 대체됨으로 표시하거나 복원. 경로는 상대 경로이며 `wiki/`로 시작하고 `.md`로 끝나야 함 |
 
 `search`의 `--json` 출력: `mode`(`hybrid`/`keyword`), `keywordHits`, `bestSimilarity`, `weak`, `results[]`(`rel`, `title`, `heading`, `text`, `score`, `status`, `supersededBy`), 해당하는 경우 `vectorError`, `modelMismatch`.
 
@@ -115,7 +136,9 @@ vault-mem config <path|show|migrate|init-vault|schema>
 ```
 vault-mem-mcp                                      # stdio MCP 서버
 vault-mem-mcp mcp                                  # 동일
-vault-mem-mcp search <query> [--k 5] [--json]
+vault-mem-mcp search <query> [--k 5] [--exclude-superseded] [--json]
+vault-mem-mcp toc [--filter <keyword>] [--json]
+vault-mem-mcp note <title> [--project <name>] [--content <text> | --file <path> | stdin] [--json]
 vault-mem-mcp context
 ```
 
@@ -145,7 +168,7 @@ vault-mem-mcp context
 { "name": "vault_note", "arguments": { "title": "WAL 모드 사용", "project": "my-app", "content": "- 결정: SQLite WAL 활성화\n- 이유: 동시 읽기" } }
 ```
 
-네이티브 `vault-mem-mcp` 서버는 `vault_search`만 제공하며(파라미터 동일, `k`는 1–15로 제한) 검색 결과를 JSON 텍스트로 반환합니다.
+네이티브 `vault-mem-mcp`는 MCP 모드에서 세 가지 핵심 도구(`vault_search`, `vault_index`, `vault_note`)를 모두 제공하며, CLI 모드에서도 대응하는 `search`, `toc`, `note` 명령을 지원합니다.
 
 ### Monitor MCP (서버 이름 `vault-mem-monitor`)
 

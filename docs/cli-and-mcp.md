@@ -12,8 +12,9 @@ See also: [Getting started](./getting-started.md) · [Configuration](./configura
 | `mcp` | Yes | Yes |
 | `search` | Yes | Yes |
 | `context` | Yes | Yes |
-| `init`, `install`, `uninstall`, `index`, `sync`, `promote`, `compile`, `review`, `lint`, `nightly`, `weekly`, `tick`, `status`, `supersede`, `setup`, `schedule`, `monitor`, `config` | Yes | No |
-| MCP tools | `vault_search`, `vault_index`, `vault_note` | `vault_search` |
+| `toc`, `note` | Yes | Yes |
+| `init`, `install`, `uninstall`, `index`, `sync`, `promote`, `compile`, `review`, `lint`, `nightly`, `weekly`, `tick`, `status`, `pages`, `page`, `supersede`, `restore`, `setup`, `schedule`, `monitor`, `config` | Yes | No |
+| MCP tools | `vault_search`, `vault_index`, `vault_note` | `vault_search`, `vault_index`, `vault_note` |
 | `--config`, `--vault` flags | Yes | No (use env vars or config file) |
 | Creates the index | Yes | No. Fails with "No search index yet. Run `vault-mem index` first." |
 | Text output | title, heading, path, score, first 320 characters | title, path, full chunk text |
@@ -32,7 +33,11 @@ vault-mem install [<dir> | --vault <dir>] [--locale en|ko]
                   [--pull-ollama] [--ollama-model <name>] [--ollama-embed <name>]
 vault-mem uninstall [--keep-config] [--remove-vault] [--remove-global] [--dry-run] [--json]
 vault-mem init [<dir> | --vault <dir>] [--locale en|ko]
-vault-mem search <query> [--k 5] [--exclude-superseded] [--json]
+vault-mem search <query> [--k 5] [--exclude-superseded] [--full] [--json]
+vault-mem toc [--filter <keyword>] [--json]
+vault-mem note <title> [--project <name>] [--content <text> | --file <path> | stdin] [--json]
+vault-mem pages [--status <active|superseded|deprecated|all>] [--category <cat>] [--json]
+vault-mem page <wiki/path.md> [--json]
 vault-mem index
 vault-mem sync
 vault-mem promote [--dry-run]
@@ -43,7 +48,8 @@ vault-mem nightly
 vault-mem weekly
 vault-mem tick
 vault-mem status [--json]
-vault-mem supersede <wiki/path.md> [--by <target>]
+vault-mem supersede <wiki/path.md> [--by <target>] [--json]
+vault-mem restore <wiki/path.md> [--json]
 vault-mem mcp
 vault-mem context
 vault-mem setup <claude|antigravity|cursor|codex|orca> [--dry-run]
@@ -53,6 +59,18 @@ vault-mem config <path|show|migrate|init-vault|schema>
 ```
 
 `vault-mem help`, `--help`, or `-h` prints this list.
+
+### MCP vs CLI parity
+
+| MCP capability | CLI equivalent |
+| :--- | :--- |
+| `vault_search` | `vault-mem search <query> [--k 5] [--exclude-superseded] [--full] [--json]` or `vault-mem-mcp search` |
+| `vault_index` | `vault-mem toc [--filter <keyword>] [--json]` or `vault-mem-mcp toc` |
+| `vault_note` | `vault-mem note <title> [--project <name>] [--content <text> \| --file <path> \| stdin] [--json]` or `vault-mem-mcp note` |
+| `vault_pages` | `vault-mem pages [--status <active\|superseded\|deprecated\|all>] [--category <cat>] [--json]` and `vault-mem page <wiki/path.md> [--json]` |
+| `vault_page_status` | `vault-mem supersede <wiki/path.md> [--by <target>] [--json]` and `vault-mem restore <wiki/path.md> [--json]` |
+| `vault_reviews` / `vault_review_decide` | `vault-mem review [list \| approve <id\|--all> \| dismiss <id>] [--json]` |
+| `open_vault_monitor` / `vault_status_snapshot` | `vault-mem status [--json]` / `vault-mem monitor [--port 4173]` |
 
 ### Flag rules
 
@@ -68,10 +86,13 @@ vault-mem config <path|show|migrate|init-vault|schema>
 | :--- | :--- | :--- |
 | `init` | `<dir>` or `--vault <dir>` (`--vault` wins), `--locale en\|ko`, `--no-git` | Creates the vault layout, runs `git init` unless `--no-git`, saves the config file. |
 | `index` / `sync` | none | Identical. Rewrites `recent-mem.md`, incrementally indexes `wiki/`, embeds chunks if enabled, commits if `pipeline.gitAutoCommit`. |
-| `search <query>` | `--k <n>` (default 5), `--exclude-superseded`, `--json` | Hybrid or keyword search. Does not re-index. Active replacements of superseded pages are auto-followed. |
+| `search <query>` | `--k <n>` (default 5), `--exclude-superseded`, `--full`, `--json` | Hybrid or keyword search. Does not re-index. Active replacements of superseded pages are auto-followed. |
+| `toc` | `[<keyword> \| --filter <keyword>]`, `--json` | Prints the table of contents, optionally filtered by keyword. A positional `<keyword>` is shorthand for `--filter <keyword>`. |
+| `note <title>` | `--project <name>`, `--content <text>` or `--file <path>` (stdin if omitted), `--json` | Saves a note to the raw inbox. |
+| `pages` / `page <wiki/path.md>` | `--status <active\|superseded\|deprecated\|all>`, `--category <cat>`, `--json` | Lists wiki pages or prints one page. |
 | `status` | `--json` | Markdown summary or full JSON. Probes the LLM and embedding endpoints. |
 | `context` | none | Prints `{"additionalContext": "..."}` with the first 40 lines of `index.md` and the first 20 of `recent-mem.md`. |
-| `supersede <wiki/path.md>` | `--by <target>` | Sets `status: superseded`, `updated`, and `superseded_by`. The path must be relative, start with `wiki/`, and end with `.md`. |
+| `supersede <wiki/path.md>` / `restore <wiki/path.md>` | `--by <target>`, `--json` | Marks a page superseded or restores it. The path must be relative, start with `wiki/`, and end with `.md`. |
 
 `--json` output of `search`: `mode` (`hybrid`/`keyword`), `keywordHits`, `bestSimilarity`, `weak`, `results[]` (`rel`, `title`, `heading`, `text`, `score`, `status`, `supersededBy`), plus `vectorError` or `modelMismatch` when relevant.
 
@@ -115,7 +136,9 @@ vault-mem config <path|show|migrate|init-vault|schema>
 ```
 vault-mem-mcp                                      # stdio MCP server
 vault-mem-mcp mcp                                  # same
-vault-mem-mcp search <query> [--k 5] [--json]
+vault-mem-mcp search <query> [--k 5] [--exclude-superseded] [--json]
+vault-mem-mcp toc [--filter <keyword>] [--json]
+vault-mem-mcp note <title> [--project <name>] [--content <text> | --file <path> | stdin] [--json]
 vault-mem-mcp context
 ```
 
@@ -145,7 +168,7 @@ Arguments for `tools/call`:
 { "name": "vault_note", "arguments": { "title": "Use WAL mode", "project": "my-app", "content": "- Decision: enable SQLite WAL\n- Reason: concurrent readers" } }
 ```
 
-The native `vault-mem-mcp` server exposes only `vault_search` (same parameters; `k` is clamped to 1–15) and returns the search result as JSON text.
+The native `vault-mem-mcp` server supports all three core tools (`vault_search`, `vault_index`, and `vault_note`) in MCP mode and the corresponding `search`, `toc`, and `note` commands in CLI mode.
 
 ### Monitor MCP (server name `vault-mem-monitor`)
 

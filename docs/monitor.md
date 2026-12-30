@@ -18,15 +18,17 @@ description: Local status dashboard running as MCP App and loopback Web UI with 
 
 - **AI Clients → stdio MCP App → vault-mem-monitor**: IDE plugins register the monitor via `open_vault_monitor` / `vault_status_snapshot` / `app_get_status` / `app_run_action` / `app_search`.
 - **Browser → 127.0.0.1:4173 HTTP API → vault-mem-monitor → Markdown Vault, SQLite search.db, LLM/Embed Chain**: loopback Web UI with full HTTP API surface.
+- The MCP App side panel and loopback Web UI are thin UI shells. They delegate vault reads, writes, and actions to the `vault-mem` CLI `--json` subprocess. Set `VAULT_MEM_BIN` to choose the executable (it must point to the Node `vault-mem` CLI, not the Rust `vault-mem-mcp` binary); `VAULT_MEM_MONITOR_TRANSPORT=in-process` enables the in-process fallback.
 
 ```mermaid
 flowchart LR
     AI["AI Clients (Claude Code, Antigravity, Cursor, Codex, Orca)"] <-->|stdio MCP| MA["vault-mem-monitor (MCP App)"]
     BR["Browser"] <-->|HTTP API 127.0.0.1:4173| MA
-    MA <--> Vault["Markdown Vault"]
-    MA <--> DB[("SQLite search.db")]
-    MA <--> LLM["LLM / Embed Chain"]
-    MA <--> Events[("events.jsonl")]
+    MA --> CLI["vault-mem CLI (--json)"]
+    CLI <--> Vault["Markdown Vault"]
+    CLI <--> DB[("SQLite search.db")]
+    CLI <--> LLM["LLM / Embed Chain"]
+    CLI <--> Events[("events.jsonl")]
 ```
 
 ## Interactive Walkthrough

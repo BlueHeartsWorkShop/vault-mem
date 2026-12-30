@@ -6,6 +6,20 @@ vault-mem의 주요 변경 사항을 기록합니다. [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-30
+
+### 추가
+
+- 공유 `vault-ops.ts` 헬퍼를 통해 Node CLI와 MCP의 기능을 완전히 일치시켰습니다. `vault-mem toc`, `note`, `pages`, `page`, `restore`, `search --full`, `supersede --json`을 제공해 사용자와 에이전트가 모든 기능에서 MCP 또는 CLI를 선택할 수 있습니다.
+- 네이티브 Rust `vault-mem-mcp`에 핵심 3개 도구의 동등한 기능을 추가했습니다. 비밀값 마스킹과 심볼릭 링크 경로 탈출 방지를 적용한 MCP(`vault_search`, `vault_index`, `vault_note`) 및 CLI(`search`, `toc`, `note`) 모드를 지원합니다.
+- Monitor MCP App 사이드 패널과 루프백 웹 UI가 `vault-mem` CLI `--json` 서브프로세스로 볼트 작업을 수행하도록 얇은 CLI 브리지(`packages/monitor/src/cli-bridge.ts`)를 추가했습니다. `VAULT_MEM_BIN` 실행 파일 재정의와 `VAULT_MEM_MONITOR_TRANSPORT=in-process` 대체 경로를 지원합니다.
+
+### 변경
+
+- 순수 상태 조회 및 요약 헬퍼(`getVaultStatus`, `formatMarkdownSummary`, `formatLocalTime`)를 `@blueheartsworkshop/vault-mem-core`로 옮겨 `@blueheartsworkshop/vault-mem`과 `@blueheartsworkshop/vault-mem-monitor` 사이의 순환 의존성을 제거했습니다.
+- `vault-mem supersede`를 Monitor 동작에 맞춰 검토 작업 잠금 및 위키·검색 인덱스 자동 갱신을 적용하고, `vault-mem lint --report`에도 작업 잠금 보호를 추가했습니다.
+- MCP ↔ CLI 기능 비교표와 얇은 CLI 브리지 아키텍처 설명을 한·영 CLI, MCP 및 Monitor 문서에 반영했습니다.
+
 ## [0.6.1] - 2026-12-30
 
 ### 추가
@@ -231,7 +245,8 @@ vault-mem의 주요 변경 사항을 기록합니다. [Keep a Changelog](https:/
 - 볼트 경로 및 SQLite 심볼릭 링크 검사를 추가하고, 비밀값 마스킹 범위를 넓혔으며, Monitor의 Host 및 Origin 검사를 강화했습니다. ([`fcf30f2`](https://github.com/BlueHeartsWorkShop/vault-mem/commit/fcf30f2), [`ce37180`](https://github.com/BlueHeartsWorkShop/vault-mem/commit/ce37180))
 - 선택적 Monitor API 토큰 인증을 추가하고, 자동 Git 커밋을 선택된 볼트 경로로 제한했으며, 파이프라인에서 파일 이름이 겹칠 때 기존 노트를 보호합니다. ([`9034d84`](https://github.com/BlueHeartsWorkShop/vault-mem/commit/9034d84))
 
-[Unreleased]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.6.1...HEAD
+[Unreleased]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.6.1...v0.7.0
 [0.6.1]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.4.1...v0.5.0

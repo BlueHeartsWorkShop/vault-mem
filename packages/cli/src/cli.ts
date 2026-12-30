@@ -4,23 +4,30 @@ import {
   acquireJobLock,
   approveReview,
   assertInsideVault,
+  buildIndex,
   compile,
   createEmbedProvider,
   dismissReview,
   expandTilde,
   formatConfigYaml,
+  formatMarkdownSummary,
   formatVaultOverrideTemplate,
   getConfigJsonSchema,
   getScheduler,
+  getVaultStatus,
   initVault,
   lint,
   listPendingReviews,
+  listVaultPages,
   loadConfig,
   migrateConfigToYaml,
   promote,
+  readVaultPage,
+  rebuildIndex,
   redactConfigSecrets,
   resolveConfigPath,
   resolveVaultConfigPath,
+  restorePage,
   runNightly,
   runTick,
   runWeekly,
@@ -33,11 +40,6 @@ import {
   type Locale,
 } from "@blueheartsworkshop/vault-mem-core";
 import {
-  formatMarkdownSummary,
-  getVaultStatus,
-  startMonitorWebServer,
-} from "@blueheartsworkshop/vault-mem-monitor";
-import {
   formatInstallResult,
   formatUninstallResult,
   runInstall,
@@ -45,23 +47,35 @@ import {
 } from "./install.js";
 import { startVaultMcpServer } from "./mcp-server.js";
 import { setupAgent, SETUP_TARGETS, type SetupTarget } from "./setup.js";
+import { readVaultToc, saveVaultNote } from "./vault-ops.js";
 
 // Flags that never take a value, so `install --dry-run <dir>` keeps <dir> positional.
 const BOOLEAN_FLAGS = new Set([
   "dry-run", "json", "no-schedule", "no-global", "no-sync", "no-git",
   "keep-config", "keep-json", "force", "remove-vault", "remove-global", "pull-ollama", "exclude-superseded", "all", "report",
-  "agent", "single",
+  "agent", "single", "full",
 ]);
 
-function parseFlags(argv: string[]): { positional: string[]; flags: Record<string, string | boolean> } {
+type Flags = Record<string, string | true | undefined>;
+
+function parseFlags(argv: string[]): { positional: string[]; flags: Flags } {
   const positional: string[] = [];
-  const flags: Record<string, string | boolean> = {};
+  const flags: Flags = {};
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
+    if (a === "--") {
+      positional.push(...argv.slice(i + 1));
+      break;
+    }
     if (a.startsWith("--")) {
-      const key = a.slice(2);
+      const equals = a.indexOf("=");
+      const key = a.slice(2, equals < 0 ? undefined : equals);
+      if (equals >= 0 && !BOOLEAN_FLAGS.has(key)) {
+        flags[key] = a.slice(equals + 1);
+        continue;
+      }
       const next = argv[i + 1];
-      if (!BOOLEAN_FLAGS.has(key) && next && !next.startsWith("--")) {
+      if (!BOOLEAN_FLAGS.has(key) && next !== undefined && !next.startsWith("--")) {
         flags[key] = next;
         i++;
       } else {
@@ -93,7 +107,12 @@ Usage:
   vault-mem config migrate [--keep-json] [--dry-run] [--json]
   vault-mem config init-vault [--vault <dir>] [--force]
   vault-mem config schema
-  vault-mem search <query> [--k 5] [--exclude-superseded] [--json]
+  vault-mem search <query> [--k 5] [--exclude-superseded] [--full] [--json]
+  vault-mem toc [<keyword> | --filter <keyword>] [--json]
+  vault-mem note <title | --title <title>> [--project <name>]
+                 [--content <text> | --file <path>] [--json] (reads piped stdin by default)
+  vault-mem pages [--status <active|superseded|deprecated|all>] [--category <cat>] [--json]
+  vault-mem page <wiki/path.md> [--json]
   vault-mem index
   vault-mem sync
   vault-mem promote [--dry-run]
@@ -104,7 +123,8 @@ Usage:
   vault-mem weekly
   vault-mem tick
   vault-mem status [--json]
-  vault-mem supersede <wiki/path.md> [--by <target>]
+  vault-mem supersede <wiki/path.md> [--by <target>] [--json]
+  vault-mem restore <wiki/path.md> [--json]
   vault-mem mcp
   vault-mem context
   vault-mem setup <claude|antigravity|cursor|codex|orca> [--dry-run]
@@ -116,7 +136,7 @@ Usage:
 function runConfigCommand(
   subcommand: string | undefined,
   overrides: ConfigOverrides,
-  flags: Record<string, string | boolean>,
+  flags: Flags,
 ): void {
   switch (subcommand) {
   case "path": {
@@ -285,7 +305,7 @@ async function main(): Promise<void> {
   case "search": {
     const query = positional.slice(1).join(" ").trim();
     if (!query) {
-      console.error("Usage: vault-mem search <query> [--k 5] [--json]");
+      console.error("Usage: vault-mem search <query> [--k 5] [--exclude-superseded] [--full] [--json]");
       process.exit(1);
     }
     const k = Number(flags.k ?? 5);
@@ -317,9 +337,91 @@ async function main(): Promise<void> {
             : "";
         const replacesTag = r.followedFrom ? ` [REPLACES ${r.followedFrom}]` : "";
         console.log(`\n### ${r.title}${r.heading ? ` > ${r.heading}` : ""} (${r.rel})${staleTag}${replacesTag} [score ${r.score}]`);
-        console.log(r.text.slice(0, 320));
+        console.log(flags.full ? r.text : r.text.slice(0, 320));
       }
     }
+    break;
+  }
+
+  case "toc": {
+    if (flags.filter === true) {
+      console.error("--filter requires a keyword");
+      process.exitCode = 1;
+      break;
+    }
+    const toc = readVaultToc(vaultPath, flags.filter ?? positional.slice(1).join(" "));
+    console.log(flags.json ? JSON.stringify(toc, null, 2) : toc.text);
+    break;
+  }
+
+  case "note": {
+    const title = flags.title ?? positional.slice(1).join(" ");
+    const { project, file } = flags;
+    let content = flags.content;
+    if (title === true || !title?.trim()) {
+      console.error("Note title is required.");
+      process.exitCode = 1;
+      break;
+    }
+    if (project === true || file === true || content === true ||
+        (content !== undefined && file !== undefined)) {
+      console.error("Usage: vault-mem note <title | --title <title>> [--project <name>] [--content <text> | --file <path>] [--json]");
+      process.exitCode = 1;
+      break;
+    }
+    if (file !== undefined) {
+      content = fs.readFileSync(file, "utf8");
+    } else if (content === undefined && !process.stdin.isTTY) {
+      content = "";
+      process.stdin.setEncoding("utf8");
+      for await (const chunk of process.stdin) content += chunk;
+    }
+    if (!content?.trim()) {
+      console.error("Note content is required. Use --content, --file, or piped stdin.");
+      process.exitCode = 1;
+      break;
+    }
+    const note = saveVaultNote(vaultPath, { title, project, content });
+    console.log(flags.json ? JSON.stringify(note, null, 2) : `Saved note to ${note.rel}`);
+    break;
+  }
+
+  case "pages": {
+    const { status = "all", category } = flags;
+    if (typeof status !== "string" || !["active", "superseded", "deprecated", "all"].includes(status)) {
+      console.error("--status must be active, superseded, deprecated, or all");
+      process.exitCode = 1;
+      break;
+    }
+    if (category === true) {
+      console.error("--category requires a name");
+      process.exitCode = 1;
+      break;
+    }
+    const pages = listVaultPages(resolvedCfg).filter((page) =>
+      (status === "all" || page.status.toLowerCase() === status) &&
+      (category === undefined || page.category === category),
+    );
+    if (flags.json) console.log(JSON.stringify(pages, null, 2));
+    else for (const page of pages) console.log(`${page.rel}\t[${page.status}] ${page.title}`);
+    break;
+  }
+
+  case "page": {
+    const target = positional[1];
+    if (!target) {
+      console.error("Usage: vault-mem page <wiki/path.md> [--json]");
+      process.exitCode = 1;
+      break;
+    }
+    const page = readVaultPage(resolvedCfg, target);
+    if (!page) {
+      console.error(`Page not found: ${target}`);
+      process.exitCode = 1;
+      break;
+    }
+    if (flags.json) console.log(JSON.stringify(page, null, 2));
+    else process.stdout.write(page.raw);
     break;
   }
 
@@ -479,15 +581,26 @@ async function main(): Promise<void> {
   }
 
   case "lint": {
-    const rep = lint(resolvedCfg, { writeReport: flags.report === true });
-    console.log(JSON.stringify(rep, null, 2));
+    const writeReport = flags.report === true;
+    const lock = writeReport ? acquireJobLock(vaultPath, "lint") : undefined;
+    if (lock === null) {
+      console.error("Another vault-mem job is already running.");
+      process.exitCode = 1;
+      break;
+    }
+    try {
+      const rep = lint(resolvedCfg, { writeReport });
+      console.log(JSON.stringify(rep, null, 2));
+    } finally {
+      lock?.release();
+    }
     break;
   }
 
   case "nightly": {
     const res = await runNightly(resolvedCfg);
     console.log(res.message);
-    if (!res.ok) process.exit(1);
+    if (!res.ok) process.exitCode = 1;
     break;
   }
 
@@ -521,16 +634,72 @@ async function main(): Promise<void> {
   case "supersede": {
     const target = positional[1];
     if (!target) {
-      console.error("Usage: vault-mem supersede <wiki/path.md> [--by <target>]");
-      process.exit(1);
+      console.error("Usage: vault-mem supersede <wiki/path.md> [--by <target>] [--json]");
+      process.exitCode = 1;
+      break;
     }
-    const by = typeof flags.by === "string" ? flags.by : undefined;
-    const res = supersedePage(resolvedCfg, target, by);
-    if (!res.ok) {
-      console.error(res.error);
-      process.exit(1);
+    let reviewLock: ReturnType<typeof acquireJobLock> = null;
+    let jobLock: ReturnType<typeof acquireJobLock> = null;
+    try {
+      reviewLock = acquireJobLock(vaultPath, "supersede", "review");
+      if (!reviewLock) throw new Error("Another vault-mem review operation is already running.");
+      jobLock = acquireJobLock(vaultPath, "supersede");
+      if (!jobLock) throw new Error("Another vault-mem job is already running.");
+      const by = typeof flags.by === "string" ? flags.by : undefined;
+      const res = supersedePage(resolvedCfg, target, by);
+      if (res.ok) {
+        rebuildIndex(resolvedCfg);
+        const provider = createEmbedProvider(resolvedCfg);
+        await buildIndex(vaultPath, {
+          tokenizer: resolvedCfg.tokenizer,
+          embed: provider
+            ? { enabled: true, model: provider.model, embedFn: (inputs) => provider.embed(inputs) }
+            : undefined,
+        });
+      }
+      if (flags.json) console.log(JSON.stringify(res, null, 2));
+      else if (res.ok) console.log(`Superseded: ${res.path}`);
+      else console.error(res.error);
+      if (!res.ok) process.exitCode = 1;
+    } catch (err) {
+      const error = err instanceof Error ? err.message : String(err);
+      if (flags.json) console.log(JSON.stringify({ ok: false, error }, null, 2));
+      else console.error(error);
+      process.exitCode = 1;
+    } finally {
+      jobLock?.release();
+      reviewLock?.release();
     }
-    console.log(`Superseded: ${res.path}`);
+    break;
+  }
+
+  case "restore": {
+    const target = positional[1];
+    if (!target) {
+      console.error("Usage: vault-mem restore <wiki/path.md> [--json]");
+      process.exitCode = 1;
+      break;
+    }
+    const lock = acquireJobLock(vaultPath, "restore");
+    if (!lock) {
+      console.error("Another vault-mem job is already running.");
+      process.exitCode = 1;
+      break;
+    }
+    try {
+      const res = await restorePage(resolvedCfg, target);
+      if (flags.json) console.log(JSON.stringify(res, null, 2));
+      else if (res.ok) console.log(`Restored: ${res.rel}`);
+      else console.error(res.error);
+      if (!res.ok) process.exitCode = 1;
+    } catch (err) {
+      const error = err instanceof Error ? err.message : String(err);
+      if (flags.json) console.log(JSON.stringify({ ok: false, rel: target, error }, null, 2));
+      else console.error(error);
+      process.exitCode = 1;
+    } finally {
+      lock.release();
+    }
     break;
   }
 
@@ -580,6 +749,7 @@ async function main(): Promise<void> {
   }
 
   case "monitor": {
+    const { startMonitorWebServer } = await import("@blueheartsworkshop/vault-mem-monitor");
     const port = Number(flags.port ?? 4173);
     const { url } = await startMonitorWebServer({
       port: Number.isFinite(port) ? port : 4173,

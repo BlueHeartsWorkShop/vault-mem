@@ -35,14 +35,19 @@ vault-mem install [<dir> | --vault <dir>] [--locale en|ko]
 vault-mem uninstall [--keep-config] [--remove-vault] [--remove-global] [--dry-run] [--json]
 vault-mem init [<dir> | --vault <dir>] [--locale en|ko]
 vault-mem config <path|show|migrate|init-vault|schema>
-vault-mem search <query> [--k 5] [--json]
+vault-mem search <query> [--k 5] [--exclude-superseded] [--full] [--json]
+vault-mem toc [--filter <keyword>] [--json]
+vault-mem note <title> [--project <name>] [--content <text> | --file <path> | stdin] [--json]
+vault-mem pages [--status <active|superseded|deprecated|all>] [--category <cat>] [--json]
+vault-mem page <wiki/path.md> [--json]
 vault-mem index | sync
 vault-mem promote [--dry-run]
 vault-mem compile [--dry-run] [--agent | --single] [--max-steps <1..6>]
 vault-mem lint [--report]
 vault-mem nightly | weekly | tick
 vault-mem status [--json]
-vault-mem supersede <wiki/path.md> [--by <target>]
+vault-mem supersede <wiki/path.md> [--by <target>] [--json]
+vault-mem restore <wiki/path.md> [--json]
 vault-mem mcp
 vault-mem context
 vault-mem setup <claude|antigravity|cursor> [--dry-run]

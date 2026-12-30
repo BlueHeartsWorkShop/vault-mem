@@ -6,7 +6,7 @@ description: vault-mem을 관리형 메모리, 벡터 데이터베이스, 일반
 
 [English](./comparison.md)
 
-vault-mem v0.6.1은 사람과 에이전트가 꾸준히 읽고 수정하고 검증해야 하는 개발 지식을 위해 설계됐습니다. 원본은 일반 Markdown입니다. Git diff에서 의사결정 변경을 검토하고, 에디터에서 고치고, Obsidian에서 볼트를 열 수 있습니다. 내장 SQLite 인덱스는 위키에서 파생되며 `vault-mem index`로 다시 만들 수 있습니다.
+vault-mem v0.7.0은 사람과 에이전트가 꾸준히 읽고 수정하고 검증해야 하는 개발 지식을 위해 설계됐습니다. 원본은 일반 Markdown입니다. Git diff에서 의사결정 변경을 검토하고, 에디터에서 고치고, Obsidian에서 볼트를 열 수 있습니다. 내장 SQLite 인덱스는 위키에서 파생되며 `vault-mem index`로 다시 만들 수 있습니다.
 
 FTS5는 API 이름이나 오류 메시지처럼 정확한 용어를 찾습니다. 선택적으로 임베딩을 사용하면 노트와 다른 표현으로 질문해도 의미가 비슷한 내용을 찾을 수 있습니다. 두 인덱스는 하나의 SQLite 데이터베이스에 저장됩니다. 벡터 검색은 저장된 벡터를 코사인 유사도로 비교하고, 하이브리드 검색은 순위 역수 결합(RRF)으로 두 결과의 순위를 합칩니다. 개발자 볼트에 별도의 데이터베이스 서비스 없이 키워드 검색과 의미 검색을 제공하는 구조입니다. 분산 인덱싱, 높은 동시 쿼리 처리량, 또는 독립적으로 관리하는 데이터베이스가 필요한 워크로드라면 전용 벡터 데이터베이스를 검토하세요.
 
@@ -16,7 +16,7 @@ FTS5는 API 이름이나 오류 메시지처럼 정확한 용어를 찾습니다
 
 표는 각 유형의 일반적인 배포 방식을 기준으로 합니다. SaaS 열은 관리형 메모리 API를 다룹니다. 벡터 데이터베이스는 내장형 클라이언트, 자체 호스팅 서버, 관리형 클라우드 인덱스 등으로 배포할 수 있습니다. [Mem0 Platform](https://docs.mem0.ai/platform/quickstart) · [Zep](https://help.getzep.com/memory-mcp-server/connect) · [Qdrant](https://qdrant.tech/documentation/quickstart/) · [Chroma](https://docs.trychroma.com/docs/run-chroma/clients) · [Pinecone](https://docs.pinecone.io/guides/get-started/architecture)
 
-| 비교 기준 | vault-mem v0.6.1 | 클라우드 메모리 서비스(Mem0/Zep 계열 SaaS) | 독립형 벡터 데이터베이스(Qdrant, Chroma, Pinecone) | Obsidian / 일반 Markdown만 사용 |
+| 비교 기준 | vault-mem v0.7.0 | 클라우드 메모리 서비스(Mem0/Zep 계열 SaaS) | 독립형 벡터 데이터베이스(Qdrant, Chroma, Pinecone) | Obsidian / 일반 Markdown만 사용 |
 | --- | --- | --- | --- | --- |
 | 데이터 주권 | Markdown과 로컬 SQLite 인덱스를 직접 관리하고 추론 실행 위치도 선택합니다. | 서비스의 배포 및 보존 정책에 따라 전송한 데이터를 처리하거나 저장합니다. | 배포 방식에 따라 다릅니다. 로컬 및 자체 호스팅 인스턴스의 저장소를 직접 관리할 수 있습니다. | 파일을 직접 관리하고 백업이나 동기화 서비스도 선택할 수 있습니다. |
 | 오프라인 및 LAN 지원 | 키워드 검색은 오프라인에서 작동합니다. 하이브리드 검색과 컴파일은 로컬 또는 LAN 엔드포인트를 사용할 수 있습니다. | 관리형 검색은 서비스에 연결해야 사용할 수 있습니다. | 로컬 배포는 오프라인 또는 LAN에서 사용할 수 있습니다. 관리형 배포는 서비스에 연결해야 합니다. | 읽기, 편집, 로컬 텍스트 검색은 오프라인에서 가능합니다. LAN 접근은 파일 공유나 동기화 방식에 따릅니다. |
