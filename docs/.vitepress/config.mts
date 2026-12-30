@@ -4,7 +4,7 @@ import { withMermaid } from "vitepress-plugin-mermaid";
 const base = "/vault-mem/";
 const site = `https://blueheartsworkshop.github.io${base}`;
 const repo = "https://github.com/BlueHeartsWorkShop/vault-mem";
-const version = "0.7.0";
+const version = "0.7.1";
 const npm = "https://www.npmjs.com/package/@blueheartsworkshop/vault-mem";
 const crates = "https://crates.io/crates/vault-mem-cli";
 const license = `${repo}/blob/main/LICENSE`;

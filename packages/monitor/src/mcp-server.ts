@@ -76,12 +76,8 @@ async function knowledgeResult(run: () => Record<string, unknown> | Promise<Reco
   }
 }
 
-export function createMonitorMcpServer(): McpServer {
+export function registerMonitorTools(server: McpServer): void {
   const appOnly = { ui: { visibility: ["app"] } };
-  const server = new McpServer({
-    name: "vault-mem-monitor",
-    version: "0.7.0",
-  });
 
   server.registerResource(
     "vault-mem-dashboard",
@@ -253,7 +249,14 @@ export function createMonitorMcpServer(): McpServer {
   }, ({ action, rel, by }) => knowledgeResult(() => action === "restore"
     ? restoreMonitorPage(rel)
     : supersedeMonitorPage(rel, by)));
+}
 
+export function createMonitorMcpServer(): McpServer {
+  const server = new McpServer({
+    name: "vault-mem-monitor",
+    version: "0.8.0",
+  });
+  registerMonitorTools(server);
   return server;
 }
 

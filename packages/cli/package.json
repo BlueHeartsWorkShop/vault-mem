@@ -1,7 +1,8 @@
 {
   "name": "@blueheartsworkshop/vault-mem",
   "author": "BlueHeartsWorkShop (https://github.com/BlueHeartsWorkShop)",
-  "version": "0.7.0",
+  "version": "0.7.1",
+  "mcpName": "io.github.BlueHeartsWorkShop/vault-mem",
   "description": "CLI, MCP server, and agent setup wizard for vault-mem.",
   "type": "module",
   "license": "MIT",

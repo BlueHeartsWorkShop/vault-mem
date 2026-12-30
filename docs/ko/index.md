@@ -13,8 +13,8 @@ hero:
       text: "GitHub에서 보기"
       link: https://github.com/BlueHeartsWorkShop/vault-mem
     - theme: alt
-      text: "v0.7.0 릴리스"
-      link: https://github.com/BlueHeartsWorkShop/vault-mem/releases/tag/v0.7.0
+      text: "v0.7.1 릴리스"
+      link: https://github.com/BlueHeartsWorkShop/vault-mem/releases/tag/v0.7.1
 
 features:
   - title: "순수 Markdown 단일 원본"

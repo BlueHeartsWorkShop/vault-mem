@@ -24,6 +24,7 @@
 | `packages/monitor/src/mcp-server.ts` | MCP 서버 `version` |
 | `packages/monitor/src/ui/app.ts` | MCP App `version` |
 | `packages/monitor/scripts/build.mjs` | 플러그인 매니페스트 `version` 두 곳 |
+| `server.json` | `version`, `packages[0].version` |
 
 누락 확인:
 
@@ -72,6 +73,7 @@ git push origin v1.2.3
    └─ build-rust (3개 타깃)
         ├─ github-release
         ├─ publish-npm
+        │    └─ publish-mcp-registry
         └─ publish-crates
 ```
 
@@ -81,6 +83,7 @@ git push origin v1.2.3
 | `github-release` | 압축 파일 3개 첨부. 태그에 `-`가 있으면 prerelease 표시 |
 | `publish-npm` | Environment `npm`, Node 24, pnpm 10, OIDC Trusted Publishing. frozen install, build, test, pack dry run, `pnpm -r publish --access public --no-git-checks --provenance` |
 | `publish-crates` | `cargo publish --dry-run` 후 `cargo publish` |
+| `publish-mcp-registry` | GitHub OIDC(`id-token: write`); `server.json` 버전 일치 확인, npm `mcpName` 전파 대기, `mcp-publisher` 검증 후 Official MCP Registry 게시 |
 
 | Secret | 사용 Job | 없을 때 |
 | :--- | :--- | :--- |

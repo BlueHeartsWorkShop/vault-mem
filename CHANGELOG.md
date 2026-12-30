@@ -6,6 +6,13 @@ This file records notable changes to vault-mem. It follows [Keep a Changelog](ht
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-30
+
+### Added
+
+- Added Official MCP Registry metadata (`server.json` at the repo root and `mcpName: "io.github.BlueHeartsWorkShop/vault-mem"` in `@blueheartsworkshop/vault-mem`) so the npm package can be verified and discovered via `registry.modelcontextprotocol.io`.
+- Added a `publish-mcp-registry` job to `.github/workflows/release.yml` using GitHub OIDC (`id-token: write`) and `mcp-publisher` after npm registry propagation.
+
 ## [0.7.0] - 2026-12-30
 
 ### Added

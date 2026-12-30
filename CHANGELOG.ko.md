@@ -6,6 +6,13 @@ vault-mem의 주요 변경 사항을 기록합니다. [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-30
+
+### 추가
+
+- Official MCP Registry 등재 및 소유권 검증을 위해 루트 `server.json`과 `@blueheartsworkshop/vault-mem`의 `mcpName: "io.github.BlueHeartsWorkShop/vault-mem"` 메타데이터를 추가했습니다.
+- `.github/workflows/release.yml`에 npm 레지스트리 전파 확인 후 GitHub OIDC(`id-token: write`)와 `mcp-publisher`로 자동 등록하는 `publish-mcp-registry` 잡을 추가했습니다.
+
 ## [0.7.0] - 2026-12-30
 
 ### 추가

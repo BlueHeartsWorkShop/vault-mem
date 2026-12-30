@@ -24,6 +24,7 @@ No script or CI step checks these, so update all of them:
 | `packages/monitor/src/mcp-server.ts` | MCP server `version` |
 | `packages/monitor/src/ui/app.ts` | MCP App `version` |
 | `packages/monitor/scripts/build.mjs` | both plugin manifest `version` values |
+| `server.json` | `version`, `packages[0].version` |
 
 Find leftovers:
 
@@ -72,6 +73,7 @@ push tag v*
    └─ build-rust (3 targets)
         ├─ github-release
         ├─ publish-npm
+        │    └─ publish-mcp-registry
         └─ publish-crates
 ```
 
@@ -81,6 +83,7 @@ push tag v*
 | `github-release` | Attaches the three archives; marks a prerelease if the tag contains `-` |
 | `publish-npm` | Environment `npm`; Node 24, pnpm 10, OIDC Trusted Publishing; frozen install, build, test, pack dry run, `pnpm -r publish --access public --no-git-checks --provenance` |
 | `publish-crates` | `cargo publish --dry-run`, then `cargo publish` |
+| `publish-mcp-registry` | GitHub OIDC (`id-token: write`); checks `server.json` matches the tag, waits for npm `mcpName` propagation, validates with `mcp-publisher`, and publishes to the Official MCP Registry |
 
 | Secret | Used by | If missing |
 | :--- | :--- | :--- |
