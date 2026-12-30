@@ -4,7 +4,7 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { VaultMemConfig } from "../config.js";
 import { createEmbedProvider } from "../providers/index.js";
-import { loadIgnorePatterns } from "../redact.js";
+import { loadIgnorePatterns, isIgnored } from "../redact.js";
 import { buildIndex, cosineSimilarity, fromBlob, normalizeSupersededTarget } from "../search.js";
 import { tokenize } from "../tokenizer.js";
 import {
@@ -278,7 +278,9 @@ function requireWikiPath(rel: string): string {
 
 export function readVaultPage(cfg: VaultMemConfig, rel: string): VaultPageDetail | null {
   try {
-    const detail = readPage(cfg, requireWikiPath(rel));
+    const safeRel = requireWikiPath(rel);
+    if (isIgnored(safeRel, loadIgnorePatterns(cfg.vault))) return null;
+    const detail = readPage(cfg, safeRel);
     detail.replaces = listVaultPages(cfg).find((page) => page.rel === detail.rel)?.replaces ?? [];
     return detail;
   } catch (err) {

@@ -154,6 +154,26 @@ describe("bounded compile loop", () => {
     });
   });
 
+  it("rejects read_page for pages ignored by .vaultmemignore", async () => {
+    const { cfg, vault } = setup();
+    const ignoredRel = "wiki/decisions/secret.md";
+    const secretContent = "super-secret-decision-data";
+    fs.writeFileSync(path.join(vault, ignoredRel), secretContent);
+    fs.writeFileSync(path.join(vault, ".vaultmemignore"), "wiki/decisions/secret.md\n");
+
+    const llm = scriptedLlm(
+      () => ({ action: "read_page", path: ignoredRel }),
+      (prompt) => {
+        expect(prompt).toContain('<vault_context tool="read_page">\nInvalid or missing wiki path.');
+        expect(prompt).not.toContain(secretContent);
+        return { pages: [] };
+      },
+    );
+    expect(await runBoundedCompileLoop(cfg, llm, "", "", 2)).toEqual({
+      pages: [], stepsUsed: 2, toolCalls: 1,
+    });
+  });
+
   it("deduplicates identical calls even after an intervening tool call", async () => {
     const { cfg } = setup();
     const searchAction = { action: "search_wiki", query: "routing", k: 2 };

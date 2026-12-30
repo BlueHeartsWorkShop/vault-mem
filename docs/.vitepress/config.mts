@@ -37,7 +37,7 @@ function sidebar(
   groups: {
     intro: [string, string, string];
     core: [string, string, string];
-    ops: [string, string, string, string];
+    ops: [string, string, string, string, string];
   },
 ): DefaultTheme.SidebarItem[] {
   return [
@@ -59,8 +59,9 @@ function sidebar(
       text: groups.ops[0],
       items: [
         { text: groups.ops[1], link: `${prefix}/cli-and-mcp` },
-        { text: groups.ops[2], link: `${prefix}/troubleshooting` },
-        { text: groups.ops[3], link: `${prefix}/releasing` },
+        { text: groups.ops[2], link: `${prefix}/monitor` },
+        { text: groups.ops[3], link: `${prefix}/troubleshooting` },
+        { text: groups.ops[4], link: `${prefix}/releasing` },
       ],
     },
   ];
@@ -132,13 +133,14 @@ export default withMermaid(defineConfig({
           { text: "Architecture", link: "/architecture" },
           { text: "Configuration", link: "/configuration" },
           { text: "CLI & MCP", link: "/cli-and-mcp" },
+          { text: "Monitor", link: "/monitor" },
           { text: "Troubleshooting", link: "/troubleshooting" },
           { text: "Engineering Note", link: "https://blueheartsworkshop.github.io/notes/vault-mem-local-first.html" },
         ],
         sidebar: sidebar("", {
           intro: ["Introduction", "Getting Started", "Why Local-First & Comparison"],
           core: ["Core Concepts", "Architecture", "Configuration"],
-          ops: ["Reference & Operations", "CLI & MCP", "Troubleshooting & Operations", "Releasing"],
+          ops: ["Reference & Operations", "CLI & MCP", "Monitor & Plugins", "Troubleshooting & Operations", "Releasing"],
         }),
       },
     },
@@ -153,13 +155,14 @@ export default withMermaid(defineConfig({
           { text: "아키텍처", link: "/ko/architecture" },
           { text: "설정", link: "/ko/configuration" },
           { text: "CLI · MCP", link: "/ko/cli-and-mcp" },
+          { text: "모니터", link: "/ko/monitor" },
           { text: "트러블슈팅", link: "/ko/troubleshooting" },
           { text: "엔지니어링 노트", link: "https://blueheartsworkshop.github.io/notes/vault-mem-local-first.html" },
         ],
         sidebar: sidebar("/ko", {
           intro: ["소개", "시작하기", "로컬 우선 비교 · 선택 가이드"],
           core: ["핵심 아키텍처", "아키텍처", "설정 가이드"],
-          ops: ["레퍼런스 · 운영", "CLI · MCP", "트러블슈팅 · 운영", "릴리스"],
+          ops: ["레퍼런스 · 운영", "CLI · MCP", "모니터 · 플러그인", "트러블슈팅 · 운영", "릴리스"],
         }),
       },
     },

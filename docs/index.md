@@ -33,8 +33,8 @@ features:
     details: "Prioritize OpenAI-compatible and Ollama endpoints across devices, managed in declarative YAML."
     link: /configuration
   - title: "Live Monitor"
-    details: "Inspect index freshness, chunk distribution, test searches, and supersede reviews in a dashboard."
-    link: /troubleshooting
+    details: "Inspect index freshness, chunk distribution, test searches, and supersede reviews in a dashboard. Ships as MCP App plugins for Antigravity, Claude, Codex, and Orca, plus a loopback web UI."
+    link: /monitor
   - title: "Why Local-First"
     details: "See how it differs from cloud memory APIs and standalone vector databases."
     link: /comparison
@@ -75,6 +75,18 @@ flowchart LR
     E <--> L["LLM Chain (local and remote endpoints)"]
     V["Live Monitor"] <--> E
 ```
+
+## Live Monitor & IDE Plugins
+
+Vault Mem Console runs as both loopback web UI via vault-mem monitor and MCP App plugins for Antigravity, Claude Code / Desktop, Codex App, and Orca.
+
+![Vault Mem Console Overview](/images/monitor-overview.png)
+
+```bash
+vault-mem monitor --port 4173
+```
+
+[Full walkthrough & IDE plugin setup: Monitor & Plugins](/monitor)
 
 ## Why Local-First Markdown?
 

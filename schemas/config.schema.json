@@ -112,13 +112,12 @@
                 "type": "string"
               },
               "maxRetries": {
-                "default": 2,
+                "default": 0,
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 9007199254740991
               },
               "timeoutMs": {
-                "default": 5000,
                 "type": "integer",
                 "exclusiveMinimum": 0,
                 "maximum": 9007199254740991

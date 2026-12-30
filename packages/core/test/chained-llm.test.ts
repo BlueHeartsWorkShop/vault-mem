@@ -397,4 +397,89 @@ describe("LLM fallback configuration", () => {
     expect(resolveLlmEndpoints(config({ fallbacks })).map((node) => node.url)).toEqual([nodeA, `${nodeA}/v1///`]);
     expect(resolveLlmEndpoints(config({ provider: "ollama", fallbacks })).map((node) => node.url)).toEqual([nodeA]);
   });
+
+  it("inherits cfg.llm.timeoutMs (120000 default and custom e.g. 45000) when a fallback entry omits timeoutMs", () => {
+    const defaultCfg = config({ fallbacks: [{ model: "b" }] });
+    expect(resolveLlmEndpoints(defaultCfg).map((node) => node.timeoutMs)).toEqual([120000, 120000]);
+
+    const customCfg = config({ timeoutMs: 45000, fallbacks: [{ model: "b" }, { model: "c", timeoutMs: 10000 }] });
+    expect(resolveLlmEndpoints(customCfg).map((node) => node.timeoutMs)).toEqual([45000, 45000, 10000]);
+  });
+
+  it("retries a fallback endpoint up to 3 total attempts with maxRetries: 2, succeeding on 3rd or failing over", async () => {
+    let fallbackAttempts = 0;
+    mockFetch((url) => {
+      if (url === `${nodeA}/models`) throw new Error("ECONNREFUSED");
+      if (url === `${nodeB}/models`) return models("model-b");
+      if (url === `${nodeB}/chat/completions`) {
+        fallbackAttempts++;
+        if (fallbackAttempts < 3) return new Response("", { status: 503 });
+        return completion("success on 3rd");
+      }
+      throw new Error(`Unexpected URL ${url}`);
+    });
+    const providerSucceeds = createLlmProvider(config({
+      fallbacks: [
+        { id: "node-2", url: nodeB, model: "model-b", maxRetries: 2 },
+        { id: "node-3", url: nodeC, model: "model-c" },
+      ],
+    }));
+    await expect(providerSucceeds.chat(messages)).resolves.toBe("success on 3rd");
+    expect(fallbackAttempts).toBe(3);
+
+    let failAttempts = 0;
+    mockFetch((url) => {
+      if (url === `${nodeA}/models`) throw new Error("ECONNREFUSED");
+      if (url === `${nodeB}/models`) return models("model-b");
+      if (url === `${nodeB}/chat/completions`) {
+        failAttempts++;
+        return new Response("", { status: 503 });
+      }
+      if (url === `${nodeC}/chat/completions`) return completion("node-3 failover");
+      throw new Error(`Unexpected URL ${url}`);
+    });
+    const providerFailover = createLlmProvider(config({
+      fallbacks: [
+        { id: "node-2", url: nodeB, model: "model-b", maxRetries: 2 },
+        { id: "node-3", url: nodeC, model: "model-c" },
+      ],
+    }));
+    await expect(providerFailover.chat(messages)).resolves.toBe("node-3 failover");
+    expect(failAttempts).toBe(3);
+  });
+
+  it("omits or sets fetch init.signal based on enableTimeout for openai-compatible and ollama fallbacks", async () => {
+    const signals: Record<string, AbortSignal | null | undefined> = {};
+    mockFetch((url, init) => {
+      if (url === `${nodeA}/models`) throw new Error("ECONNREFUSED");
+      if (url === `${nodeB}/models`) return models("model-b");
+      if (url === `${nodeB}/chat/completions`) {
+        signals.openai = init?.signal;
+        return completion("ok-openai");
+      }
+      if (url === "http://node-b.local:11434/api/chat") {
+        signals.ollama = init?.signal;
+        return Response.json({ message: { content: "ok-ollama" } });
+      }
+      throw new Error(`Unexpected URL ${url}`);
+    });
+
+    const openaiDisabled = createLlmProvider(config({
+      fallbacks: [{ provider: "openai-compatible", url: nodeB, model: "model-b", enableTimeout: false }],
+    }));
+    await expect(openaiDisabled.chat(messages)).resolves.toBe("ok-openai");
+    expect(signals.openai).toBeUndefined();
+
+    const ollamaDisabled = createLlmProvider(config({
+      fallbacks: [{ provider: "ollama", url: nodeB, model: "model-b", enableTimeout: false }],
+    }));
+    await expect(ollamaDisabled.chat(messages)).resolves.toBe("ok-ollama");
+    expect(signals.ollama).toBeUndefined();
+
+    const openaiEnabled = createLlmProvider(config({
+      fallbacks: [{ provider: "openai-compatible", url: nodeB, model: "model-b", enableTimeout: true }],
+    }));
+    await expect(openaiEnabled.chat(messages)).resolves.toBe("ok-openai");
+    expect(signals.openai).toBeInstanceOf(AbortSignal);
+  });
 });

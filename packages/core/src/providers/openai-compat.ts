@@ -32,6 +32,7 @@ export class OpenAiCompatLlmProvider implements LlmProvider {
   private readonly apiKey?: string;
   private readonly timeoutMs: number;
   private readonly probeTimeoutMs: number;
+  private readonly enableTimeout: boolean;
   private primaryReachableCache?: { at: number; ok: boolean };
 
   constructor(options: {
@@ -42,6 +43,7 @@ export class OpenAiCompatLlmProvider implements LlmProvider {
     apiKey?: string;
     timeoutMs?: number;
     probeTimeoutMs?: number;
+    enableTimeout?: boolean;
   }) {
     this.url = normalizeBaseUrl(options.url);
     this.model = options.model;
@@ -52,6 +54,7 @@ export class OpenAiCompatLlmProvider implements LlmProvider {
     this.apiKey = options.apiKey;
     this.timeoutMs = options.timeoutMs ?? 120_000;
     this.probeTimeoutMs = options.probeTimeoutMs ?? 2_000;
+    this.enableTimeout = options.enableTimeout ?? true;
   }
 
   private async requestChat(
@@ -76,7 +79,7 @@ export class OpenAiCompatLlmProvider implements LlmProvider {
       method: "POST",
       headers: buildHeaders(sameOrigin(baseUrl, this.url) ? this.apiKey : undefined),
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(options.timeoutMs ?? this.timeoutMs),
+      signal: this.enableTimeout ? AbortSignal.timeout(options.timeoutMs ?? this.timeoutMs) : undefined,
     });
     if (!res.ok) {
       const text = await res.text().catch(() => "");

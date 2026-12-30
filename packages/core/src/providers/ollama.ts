@@ -19,12 +19,14 @@ export class OllamaLlmProvider implements LlmProvider {
   readonly model: string;
   private readonly timeoutMs: number;
   private readonly probeTimeoutMs: number;
+  private readonly enableTimeout: boolean;
 
-  constructor(options: { url: string; model: string; timeoutMs?: number; probeTimeoutMs?: number }) {
+  constructor(options: { url: string; model: string; timeoutMs?: number; probeTimeoutMs?: number; enableTimeout?: boolean }) {
     this.url = normalizeOllamaUrl(options.url);
     this.model = options.model;
     this.timeoutMs = options.timeoutMs ?? 120_000;
     this.probeTimeoutMs = options.probeTimeoutMs ?? 2_000;
+    this.enableTimeout = options.enableTimeout ?? true;
   }
 
   async chat(messages: ChatMessage[], options: ChatOptions = {}): Promise<string> {
@@ -45,7 +47,7 @@ export class OllamaLlmProvider implements LlmProvider {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(options.timeoutMs ?? this.timeoutMs),
+      signal: this.enableTimeout ? AbortSignal.timeout(options.timeoutMs ?? this.timeoutMs) : undefined,
     });
     if (!res.ok) {
       const text = await res.text().catch(() => "");

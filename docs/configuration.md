@@ -155,9 +155,9 @@ The chain tries enabled entries in array order, followed by the legacy fallback 
 | `model` | Non-empty string | Unset | No | Inherits the primary model when omitted. |
 | `apiKeyEnv` | String | Unset | No | Name of the environment variable holding this endpoint’s key. |
 | `apiKey` | String | Unset | No | Literal key. With no `apiKeyEnv`, `""` disables same-origin key inheritance. |
-| `maxRetries` | Integer ≥ 0 | `2` | No | Accepted by the schema. The current Node chain makes one chat attempt per eligible endpoint per request. |
-| `timeoutMs` | Integer ≥ 1 | `5000` | No | Chat timeout in milliseconds. Increase for cold model loads or slower inference. |
-| `enableTimeout` | Boolean | `true` | No | Accepted by the schema. The current Node chain applies a timeout even when this field is `false`. |
+| `maxRetries` | Integer ≥ 0 | `0` | No | Number of additional chat retry attempts on the same fallback endpoint before moving to the next endpoint. |
+| `timeoutMs` | Integer ≥ 1 | Unset | No | Chat timeout in milliseconds. Inherits `llm.timeoutMs` (default `120000`) when omitted. Increase for cold model loads or slower inference. |
+| `enableTimeout` | Boolean | `true` | No | Set to `false` to disable chat request timeouts on this fallback endpoint. Health probes still use `probeTimeoutMs`. |
 | `maxInputChars` | Integer ≥ 0 | Unset | No | Skip this endpoint when combined message text exceeds the limit. Omission or `0` means unlimited. |
 
 ### `embed`

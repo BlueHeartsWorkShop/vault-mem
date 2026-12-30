@@ -78,7 +78,7 @@ Node CLI는 esbuild로 번들되며 core와 monitor를 포함합니다. Rust 바
 | 인덱싱과 파이프라인 | 지원 | 미지원 |
 | 질의 토크나이저 | 인덱스를 만든 코드와 동일하며 `tokenizer` 설정을 따름 | 더 단순한 독립 구현 |
 | 임베딩 모델 불일치 | `modelMismatch`로 알리고 키워드 모드로 전환 | 다른 모델의 벡터를 걸러냄 |
-| 볼트별 재정의 키 | 허용 목록 전체 | `pipeline.compileMode`와 `pipeline.compileMaxSteps`를 아직 받지 않음 |
+| 볼트별 재정의 키 | 허용 목록 전체 | `pipeline.compileMode`와 `pipeline.compileMaxSteps`를 포함하는 전체 허용 목록 |
 
 두 토크나이저가 동일하지 않으므로 같은 질의라도 순위가 조금 다를 수 있습니다.
 
@@ -353,7 +353,7 @@ sequenceDiagram
 | 도구 | 입력 | 동작 |
 | :--- | :--- | :--- |
 | `search_wiki` | `query`, `k` (1..8, 기본값 5) | 임베딩 호출 없는 로컬 FTS5 검색입니다. superseded 결과는 제외합니다. 경로, 제목, 200자 발췌를 반환합니다. |
-| `read_page` | `wiki/decisions/example.md` 형태의 정확한 경로 | `safeWikiPath` → `assertInsideVault` → `redact` → 앞 3500자. 안전하지 않은 경로와 없는 경로에는 같은 오류 문구를 반환합니다. |
+| `read_page` | `wiki/decisions/example.md` 형태의 정확한 경로 | `safeWikiPath` → `.vaultmemignore` 확인 → `assertInsideVault` → `redact` → 앞 3500자. 안전하지 않은 경로와 없는 경로에는 같은 오류 문구를 반환합니다. |
 
 보장 사항과 한계:
 
@@ -387,8 +387,8 @@ llm:
       timeoutMs: 120000
 ```
 
-::: warning 모든 fallback에 타임아웃을 지정하세요
-`timeoutMs`가 없는 fallback 항목에는 주 엔드포인트의 값이 아니라 **5000 ms**가 적용됩니다. 로컬 모델이 wiki 페이지를 생성하기에는 보통 너무 짧습니다.
+::: tip 폴백 타임아웃 상속
+`timeoutMs`가 없는 fallback 항목은 주 엔드포인트의 `llm.timeoutMs`(기본 **120000 ms**)를 상속합니다. 특정 엔드포인트에 다른 제한 시간이 필요할 때만 `timeoutMs`를 지정하거나, 채팅 요청 제한 시간을 끄려면 `enableTimeout: false`를 설정하세요.
 :::
 
 ### 요청 하나가 체인을 통과하는 과정
@@ -448,7 +448,7 @@ stateDiagram-v2
 
 알아 두면 좋은 동작:
 
-- **엔드포인트당 한 번 시도.** 체인은 다음으로 넘어가기 전에 같은 엔드포인트를 재시도하지 않습니다. fallback 항목의 `maxRetries`와 `enableTimeout` 필드는 입력할 수 있지만 현재 사용하지 않습니다.
+- **폴백별 재시도 및 타임아웃 제어.** 기본값(`maxRetries: 0`)에서는 엔드포인트당 한 번씩 시도합니다. fallback 항목에 `maxRetries`를 지정하면 쿨다운 기록 및 다음 엔드포인트 이동 전에 같은 엔드포인트를 최대 `maxRetries`회 추가 재시도합니다. `enableTimeout: false`를 설정하면 해당 fallback 엔드포인트의 채팅 요청 제한 시간을 비활성화하며, 헬스 프로브는 계속 `probeTimeoutMs`를 사용합니다.
 - **마지막 수단.** 입력 길이 조건을 충족하는 마지막 엔드포인트는 재시도 대기 중이거나 접속 불가 상태여도 시도합니다.
 - **상태 확인 공유.** 동시에 호출하면 진행 중인 같은 확인 요청을 함께 기다립니다.
 - **JSON도 같은 루프.** `chatJson()`은 장애 전환 루프 안에서 파싱하므로, 잘못된 JSON을 반환하는 모델은 다음 모델로 넘어갑니다.
@@ -510,7 +510,7 @@ flowchart TD
 - 이스케이프와 지시문은 프롬프트 인젝션 위험을 **줄일 뿐** 없애지는 못합니다. 생성된 페이지를 검토하세요.
 - 마스킹은 패턴 기반입니다. 알려지지 않은 비밀 형식과 이메일 주소 같은 개인정보는 파이프라인에서 마스킹하지 않습니다.
 - 인덱싱되는 wiki 본문은 마스킹하지 않습니다. 작성된 그대로 검색 결과에 반환되고 임베딩 엔드포인트로 전송됩니다.
-- `.vaultmemignore`는 인덱싱과 컴파일 입력에서 페이지를 제외하지만, agent의 `read_page` 도구는 `wiki/` 경로에 이 목록을 적용하지 않습니다.
+- `.vaultmemignore`는 인덱싱, 컴파일 입력, `readVaultPage`, 그리고 compile agent의 `read_page` 도구 모두에서 일치하는 경로를 제외합니다.
 - vault 파일과 `search.db`는 **암호화되지 않으며**, 토큰이 없으면 모든 로컬 프로세스가 Monitor API를 호출할 수 있습니다.
 :::
 

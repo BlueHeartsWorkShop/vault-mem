@@ -33,8 +33,8 @@ features:
     details: "여러 기기의 OpenAI 호환 및 Ollama 엔드포인트에 우선순위를 지정하고 선언형 YAML로 관리합니다."
     link: /ko/configuration
   - title: "실시간 모니터"
-    details: "인덱스 최신성, 청크 분포, 검색 테스트, 대체 검토를 대시보드에서 점검합니다."
-    link: /ko/troubleshooting
+    details: "인덱스 최신성, 청크 분포, 검색 테스트, 대체 검토를 대시보드에서 점검합니다. Antigravity, Claude, Codex, Orca용 MCP App 플러그인과 루프백 웹 UI를 제공합니다."
+    link: /ko/monitor
   - title: "로컬 우선 선택 기준"
     details: "클라우드 메모리 API, 단독 벡터 DB와 무엇이 다른지 비교합니다."
     link: /ko/comparison
@@ -75,6 +75,18 @@ flowchart LR
     E <--> L["LLM 체인 (로컬·원격 엔드포인트)"]
     V["실시간 모니터"] <--> E
 ```
+
+## 실시간 모니터 · IDE 플러그인
+
+Vault Mem 콘솔은 `vault-mem monitor`를 통한 루프백 웹 UI와 Antigravity, Claude, Codex, Orca용 MCP App 플러그인으로 모두 동작합니다.
+
+![Vault Mem Console Overview](/images/monitor-overview.png)
+
+```bash
+vault-mem monitor --port 4173
+```
+
+[전체 가이드 및 IDE 플러그인 설정: 모니터 · 플러그인 가이드](/ko/monitor)
 
 ## 왜 로컬 우선 Markdown인가?
 

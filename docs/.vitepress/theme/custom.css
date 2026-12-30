@@ -38,6 +38,7 @@
 /* Mermaid diagram card container */
 .vp-mermaid,
 .mermaid {
+  position: relative;
   margin: 1.5rem 0;
   padding: 1.25rem;
   border-radius: 12px;
@@ -46,12 +47,187 @@
   overflow-x: auto;
   display: flex;
   justify-content: center;
+  cursor: zoom-in;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.vp-mermaid:hover,
+.mermaid:hover {
+  border-color: var(--vp-c-brand-1);
+  box-shadow: 0 6px 20px rgba(2, 132, 199, 0.08);
+}
+
+.dark .vp-mermaid:hover,
+.dark .mermaid:hover {
+  box-shadow: 0 6px 20px rgba(56, 189, 248, 0.1);
+}
+
+.vp-mermaid::after,
+.mermaid::after {
+  content: "Click to zoom";
+  position: absolute;
+  top: 0.6rem;
+  right: 0.75rem;
+  padding: 0.2rem 0.55rem;
+  border-radius: 6px;
+  font-size: 0.72rem;
+  font-weight: 500;
+  line-height: 1.3;
+  color: var(--vp-c-text-2);
+  background: var(--vp-c-bg);
+  border: 1px solid var(--vp-c-divider);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.16s ease;
+}
+
+:lang(ko) .vp-mermaid::after,
+:lang(ko) .mermaid::after {
+  content: "클릭하여 확대";
+}
+
+.vp-mermaid:hover::after,
+.mermaid:hover::after {
+  opacity: 0.92;
 }
 
 .vp-mermaid svg,
 .mermaid svg {
   max-width: 100%;
   height: auto;
+}
+
+/* Mermaid zoom lightbox modal */
+dialog.mermaid-lightbox {
+  width: min(94vw, 1440px);
+  height: min(90vh, 960px);
+  max-width: none;
+  max-height: none;
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 14px;
+  background: var(--vp-c-bg);
+  color: var(--vp-c-text-1);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.35);
+  overflow: hidden;
+}
+
+dialog.mermaid-lightbox[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+dialog.mermaid-lightbox:modal {
+  overscroll-behavior: contain;
+}
+
+dialog.mermaid-lightbox::backdrop {
+  background: rgba(15, 23, 42, 0.72);
+  backdrop-filter: blur(4px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+.mermaid-lightbox__toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.65rem 1rem;
+  border-bottom: 1px solid var(--vp-c-divider);
+  background: var(--vp-c-bg-soft);
+  flex-shrink: 0;
+}
+
+.mermaid-lightbox__hint {
+  font-size: 0.78rem;
+  color: var(--vp-c-text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mermaid-lightbox__controls {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-shrink: 0;
+}
+
+.mermaid-lightbox__zoom {
+  min-width: 3.2rem;
+  text-align: center;
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--vp-c-text-1);
+}
+
+.mermaid-lightbox__btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2rem;
+  height: 2rem;
+  padding: 0 0.5rem;
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 7px;
+  background: var(--vp-c-bg);
+  color: var(--vp-c-text-1);
+  font-size: 0.9rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.mermaid-lightbox__btn:hover {
+  border-color: var(--vp-c-brand-1);
+  background: var(--vp-c-brand-soft);
+}
+
+.mermaid-lightbox__btn--text {
+  font-size: 0.78rem;
+  padding: 0 0.65rem;
+}
+
+.mermaid-lightbox__btn--close {
+  margin-left: 0.35rem;
+}
+
+.mermaid-lightbox__canvas {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.5rem;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+  background: var(--vp-c-bg);
+}
+
+.mermaid-lightbox__canvas.is-dragging {
+  cursor: grabbing;
+}
+
+.mermaid-lightbox__stage {
+  transform-origin: center center;
+  will-change: transform;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.mermaid-lightbox__stage svg {
+  display: block;
+}
+
+@media (max-width: 640px) {
+  .mermaid-lightbox__hint {
+    display: none;
+  }
 }
 
 /* Home page extra content sections */

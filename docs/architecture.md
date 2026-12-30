@@ -78,7 +78,7 @@ The Node CLI is bundled with esbuild and includes core and monitor. The Rust bin
 | Indexing and pipeline | Yes | No |
 | Query tokenizer | Same code that built the index, honors `tokenizer` | Independent, simpler implementation |
 | Embedding model mismatch | Reported as `modelMismatch`, keyword mode | Vectors from other models are filtered out |
-| Vault override keys | Full allowlist | Does not yet accept `pipeline.compileMode` or `pipeline.compileMaxSteps` |
+| Vault override keys | Full allowlist | Full allowlist including `pipeline.compileMode` and `pipeline.compileMaxSteps` |
 
 Because the two tokenizers are not identical, the same query can rank slightly differently in each.
 
@@ -353,7 +353,7 @@ sequenceDiagram
 | Tool | Input | Behavior |
 | :--- | :--- | :--- |
 | `search_wiki` | `query`, `k` (1..8, default 5) | Local FTS5 search with no embedding call. Superseded hits are excluded. Returns path, title, and a 200-character excerpt. |
-| `read_page` | exact path such as `wiki/decisions/example.md` | `safeWikiPath` → `assertInsideVault` → `redact` → first 3500 characters. Unsafe and missing paths get the same error text. |
+| `read_page` | exact path such as `wiki/decisions/example.md` | `safeWikiPath` → `.vaultmemignore` check → `assertInsideVault` → `redact` → first 3500 characters. Unsafe and missing paths get the same error text. |
 
 Guarantees and limits:
 
@@ -387,8 +387,8 @@ llm:
       timeoutMs: 120000
 ```
 
-::: warning Set a timeout on every fallback
-A fallback entry without `timeoutMs` gets **5000 ms**, not the primary's value. That is usually too short for a local model to generate a wiki page.
+::: tip Fallback timeout inheritance
+A fallback entry without `timeoutMs` inherits the primary's `llm.timeoutMs` (default **120000 ms**). Set `timeoutMs` per fallback only when a specific endpoint needs a different limit, or `enableTimeout: false` to disable chat request timeouts on that endpoint.
 :::
 
 ### One request through the chain
@@ -448,7 +448,7 @@ A network-class error (HTTP 429 or 5xx, timeout, abort, connection or memory err
 
 Behavior worth knowing:
 
-- **One attempt per endpoint.** The chain does not retry an endpoint before moving on. The `maxRetries` and `enableTimeout` fields are accepted in fallback entries but not currently used.
+- **Per-fallback retries and timeouts.** By default, the chain makes one attempt per endpoint (`maxRetries: 0`). Setting `maxRetries` on a fallback entry retries that endpoint up to `maxRetries` additional times before marking cooldown and moving on. Setting `enableTimeout: false` disables chat request timeouts for that fallback endpoint while health probes still use `probeTimeoutMs`.
 - **Last resort.** The last endpoint that fits the input limit is tried even while cooling down or unreachable.
 - **Shared probes.** Concurrent callers await the same in-flight probe.
 - **Same loop for JSON.** `chatJson()` parses inside the failover loop, so a model that returns invalid JSON hands over to the next one.
@@ -510,7 +510,7 @@ Config files are written with mode `0600` and new config directories with `0700`
 - Escaping and instructions **reduce** prompt-injection risk; they cannot remove it. Review generated pages.
 - Redaction is pattern based. Unknown secret formats and personal data such as email addresses are not masked by the pipeline.
 - Indexed wiki text is not redacted: it is returned by search and sent to the embedding endpoint as written.
-- `.vaultmemignore` keeps pages out of indexing and compile inputs, but the agent's `read_page` tool does not consult it for `wiki/` paths.
+- `.vaultmemignore` excludes matching paths from indexing, compile inputs, `readVaultPage`, and the compile agent's `read_page` tool.
 - Vault files and `search.db` are **not encrypted**, and without a token any local process can call the Monitor API.
 :::
 

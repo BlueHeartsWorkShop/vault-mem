@@ -205,6 +205,8 @@ fn validate_override_field(section: &str, key: &str, value: &Value) -> Result<()
         ("embed", "enabled")
         | ("ingestors", "claudeCode" | "antigravity" | "codex" | "claudeDesktop") => value.is_boolean(),
         ("pipeline", "supersedeMode") => matches!(value.as_str(), Some("review" | "auto")),
+        ("pipeline", "compileMode") => matches!(value.as_str(), Some("single" | "agent")),
+        ("pipeline", "compileMaxSteps") => integer(1.0, 6.0),
         ("pipeline", "nightHour" | "weekHour") => integer(0.0, 23.0),
         ("pipeline", "autoPromoteThreshold" | "autoPromoteCooldownMinutes") => integer(0.0, safe_max),
         _ => return Err(format!("Disallowed vault override key: {section}.{key}")),
@@ -1007,8 +1009,10 @@ mod tests {
 
     impl ConfigTestDir {
         fn new() -> Self {
+            static COUNTER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+            let seq = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
-            let dir = std::env::temp_dir().join(format!("vault-mem-config-{}-{nonce}", std::process::id()));
+            let dir = std::env::temp_dir().join(format!("vault-mem-config-{}-{nonce}-{seq}", std::process::id()));
             std::fs::create_dir(&dir).unwrap();
             Self(dir)
         }
@@ -1138,6 +1142,33 @@ mod tests {
                 "pipeline": {"nightHour": 4}
             })
         );
+    }
+
+    #[test]
+    fn accepts_and_rejects_compile_mode_and_max_steps() {
+        let temp = ConfigTestDir::new();
+        let path = temp.0.join("vault-mem.yaml");
+        // Accept valid compileMode and compileMaxSteps
+        for mode in ["single", "agent"] {
+            std::fs::write(&path, format!("pipeline: {{ compileMode: '{mode}' }}")).unwrap();
+            assert!(merge_vault_config(json!({}), &temp.0).is_ok(), "compileMode {mode} should be accepted");
+        }
+        for steps in 1..=6 {
+            std::fs::write(&path, format!("pipeline: {{ compileMaxSteps: {steps} }}")).unwrap();
+            assert!(merge_vault_config(json!({}), &temp.0).is_ok(), "compileMaxSteps {steps} should be accepted");
+        }
+        // Reject invalid compileMode and compileMaxSteps
+        std::fs::write(&path, "pipeline: { compileMode: 'invalid' }").unwrap();
+        let err = merge_vault_config(json!({}), &temp.0).unwrap_err();
+        assert!(err.contains("compileMode"), "Unexpected error: {err}");
+
+        std::fs::write(&path, "pipeline: { compileMaxSteps: 0 }").unwrap();
+        let err = merge_vault_config(json!({}), &temp.0).unwrap_err();
+        assert!(err.contains("compileMaxSteps"), "Unexpected error: {err}");
+
+        std::fs::write(&path, "pipeline: { compileMaxSteps: 7 }").unwrap();
+        let err = merge_vault_config(json!({}), &temp.0).unwrap_err();
+        assert!(err.contains("compileMaxSteps"), "Unexpected error: {err}");
     }
 
     #[test]

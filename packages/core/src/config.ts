@@ -28,8 +28,8 @@ const LlmFallbackEntrySchema = z.object({
   model: z.string().min(1).optional(),
   apiKeyEnv: z.string().optional(),
   apiKey: z.string().optional(),
-  maxRetries: z.number().int().min(0).default(2),
-  timeoutMs: z.number().int().positive().default(5000),
+  maxRetries: z.number().int().min(0).default(0),
+  timeoutMs: z.number().int().positive().optional(),
   enableTimeout: z.boolean().default(true),
   maxInputChars: z.number().int().min(0).optional(),
 });
@@ -119,6 +119,8 @@ export interface ResolvedLlmEndpoint {
   apiKey?: string;
   timeoutMs: number;
   maxInputChars: number;
+  maxRetries?: number;
+  enableTimeout?: boolean;
 }
 
 export function expandTilde(p: string): string {
@@ -164,6 +166,8 @@ export function resolveLlmEndpoints(cfg: VaultMemConfig): ResolvedLlmEndpoint[] 
     apiKey: primaryApiKey,
     timeoutMs: cfg.llm.timeoutMs,
     maxInputChars: cfg.llm.maxInputChars ?? 0,
+    maxRetries: 0,
+    enableTimeout: true,
   });
   dedup.add(`${cfg.llm.provider}|${normalizeUrl(cfg.llm.url, cfg.llm.provider)}|${cfg.llm.model}`);
 
@@ -190,6 +194,8 @@ export function resolveLlmEndpoints(cfg: VaultMemConfig): ResolvedLlmEndpoint[] 
     const model = f.model ?? cfg.llm.model;
     const timeoutMs = f.timeoutMs ?? cfg.llm.timeoutMs;
     const maxInputChars = f.maxInputChars ?? 0;
+    const maxRetries = f.maxRetries ?? 0;
+    const enableTimeout = f.enableTimeout ?? true;
 
     // API key isolation: only inherit primary apiKey if neither f.apiKey nor f.apiKeyEnv is set
     // AND sameOrigin(url, cfg.llm.url) is true
@@ -209,6 +215,8 @@ export function resolveLlmEndpoints(cfg: VaultMemConfig): ResolvedLlmEndpoint[] 
         apiKey,
         timeoutMs,
         maxInputChars,
+        maxRetries,
+        enableTimeout,
       });
     }
   }
@@ -235,6 +243,8 @@ export function resolveLlmEndpoints(cfg: VaultMemConfig): ResolvedLlmEndpoint[] 
         apiKey,
         timeoutMs: cfg.llm.timeoutMs,
         maxInputChars: 0,
+        maxRetries: 0,
+        enableTimeout: true,
       });
     }
   }

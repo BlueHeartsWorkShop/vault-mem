@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { VaultMemConfig } from "../config.js";
 import type { LlmProvider } from "../providers/types.js";
-import { redact } from "../redact.js";
+import { redact, isIgnored, loadIgnorePatterns } from "../redact.js";
 import { search } from "../search.js";
 import { assertInsideVault, safeWikiPath } from "../vault.js";
 
@@ -89,7 +89,7 @@ async function searchWiki(cfg: VaultMemConfig, query: string, k: number): Promis
 
 function readPage(cfg: VaultMemConfig, rel: string): string {
   const validated = safeWikiPath(rel);
-  if (validated) {
+  if (validated && !isIgnored(validated, loadIgnorePatterns(cfg.vault))) {
     try {
       const abs = assertInsideVault(cfg.vault, path.join(cfg.vault, validated));
       if (fs.statSync(abs).isFile()) return redact(fs.readFileSync(abs, "utf8")).slice(0, 3500);

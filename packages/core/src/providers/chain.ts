@@ -5,6 +5,7 @@ import type { ChainNodeHealth, ChatMessage, ChatOptions, LlmProvider, ProviderHe
 export interface ChainedLlmEndpointConfig extends Pick<ResolvedLlmEndpoint, "id" | "role" | "provider" | "url" | "model"> {
   client: LlmProvider;
   maxInputChars?: number;
+  maxRetries?: number;
 }
 
 function endpointKey(ep: ChainedLlmEndpointConfig): string {
@@ -132,20 +133,24 @@ export class ChainedLlmProvider implements LlmProvider {
         continue;
       }
 
-      try {
-        const raw = await ep.client.chat(messages, options);
-        if (typeof raw !== "string" || raw.trim() === "") throw new Error("Empty response from model");
-        const result = decode(raw);
-        this.cooldownMap.delete(key);
-        this.setReachability(key, true);
-        return result;
-      } catch (err) {
-        const message = err instanceof Error ? err.message : String(err);
-        this.cooldownMap.set(key, Date.now() + this.cooldownMs);
-        if (/HTTP (?:429|5\d\d)\b|memory|timeout|abort|fetch failed|econnrefused|ehostunreach|enetunreach|etimedout|network|socket/i.test(message)) {
-          this.setReachability(key, false);
+      const maxAttempts = 1 + Math.max(0, ep.maxRetries ?? 0);
+      for (let attempt = 0; attempt < maxAttempts; ++attempt) {
+        try {
+          const raw = await ep.client.chat(messages, options);
+          if (typeof raw !== "string" || raw.trim() === "") throw new Error("Empty response from model");
+          const result = decode(raw);
+          this.cooldownMap.delete(key);
+          this.setReachability(key, true);
+          return result;
+        } catch (err) {
+          if (attempt < maxAttempts - 1) continue;
+          const message = err instanceof Error ? err.message : String(err);
+          this.cooldownMap.set(key, Date.now() + this.cooldownMs);
+          if (/HTTP (?:429|5\d\d)\b|memory|timeout|abort|fetch failed|econnrefused|ehostunreach|enetunreach|etimedout|network|socket/i.test(message)) {
+            this.setReachability(key, false);
+          }
+          attempts.push(`${label}: ${redactSensitiveText(message).slice(0, 120)}`);
         }
-        attempts.push(`${label}: ${redactSensitiveText(message).slice(0, 120)}`);
       }
     }
 

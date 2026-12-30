@@ -25,6 +25,7 @@ export function createLlmProvider(cfg: VaultMemConfig): LlmProvider {
           model: ep.model,
           timeoutMs: ep.timeoutMs,
           probeTimeoutMs: cfg.llm.probeTimeoutMs,
+          enableTimeout: ep.enableTimeout,
         }),
       };
     }
@@ -36,6 +37,7 @@ export function createLlmProvider(cfg: VaultMemConfig): LlmProvider {
         apiKey: ep.apiKey,
         timeoutMs: ep.timeoutMs,
         probeTimeoutMs: cfg.llm.probeTimeoutMs,
+        enableTimeout: ep.enableTimeout,
       }),
     };
   });
