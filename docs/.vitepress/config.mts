@@ -4,7 +4,7 @@ import { withMermaid } from "vitepress-plugin-mermaid";
 const base = "/vault-mem/";
 const site = `https://blueheartsworkshop.github.io${base}`;
 const repo = "https://github.com/BlueHeartsWorkShop/vault-mem";
-const ogImage = "https://blueheartsworkshop.github.io/assets/notes/vault-mem/superseded-ranking.svg";
+const ogImage = `${site}og-image.png`;
 const description =
   "Local-first LLM wiki & hybrid memory library: Markdown vault, SQLite FTS5/vector hybrid search, MCP server, and live monitor.";
 const descriptionKo =
@@ -91,6 +91,10 @@ export default withMermaid(defineConfig({
       },
     ],
     ["meta", { property: "og:image", content: ogImage }],
+    ["meta", { property: "og:image:width", content: "1200" }],
+    ["meta", { property: "og:image:height", content: "630" }],
+    ["meta", { name: "twitter:card", content: "summary_large_image" }],
+    ["meta", { name: "twitter:image", content: ogImage }],
   ],
 
   transformHead({ pageData }) {
