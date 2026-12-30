@@ -7,7 +7,7 @@ import { getMeta, openSearchDb, setMeta } from "./db.js";
 import { loadIgnorePatterns } from "./redact.js";
 import { queryStopTokens, tokenize } from "./tokenizer.js";
 import type { TokenizerMode } from "./tokenizer.js";
-import { parseFrontmatter, walkMarkdown } from "./vault.js";
+import { assertInsideVault, parseFrontmatter, walkMarkdown } from "./vault.js";
 
 const CHUNK_SIZE = 1500;
 const CHUNK_OVERLAP = 100;
@@ -472,6 +472,13 @@ export interface SearchOptions {
   followSuperseded?: boolean;
 }
 
+export interface PendingSupersedeNotice {
+  reviewId: string;
+  newRel: string;
+  newTitle?: string;
+  confidence?: number;
+}
+
 export interface SearchResult {
   rel: string;
   title: string;
@@ -481,6 +488,59 @@ export interface SearchResult {
   status: string;
   supersededBy: string;
   followedFrom?: string;
+  pendingSupersede?: PendingSupersedeNotice[];
+}
+
+const MAX_PENDING_REVIEWS_BYTES = 2 * 1024 * 1024;
+
+function loadPendingSupersedeMap(vaultDir: string): Map<string, PendingSupersedeNotice[]> {
+  const result = new Map<string, PendingSupersedeNotice[]>();
+  try {
+    const queuePath = assertInsideVault(vaultDir, path.join(vaultDir, ".vault-mem", "pending-reviews.json"));
+    const stat = fs.lstatSync(queuePath);
+    if (!stat.isFile() || stat.size > MAX_PENDING_REVIEWS_BYTES) return result;
+    const raw = fs.readFileSync(queuePath, "utf8");
+    const parsed = JSON.parse(raw) as { pending?: unknown };
+    if (!Array.isArray(parsed?.pending)) return result;
+
+    const seen = new Map<string, Set<string>>();
+    for (const entry of parsed.pending) {
+      if (!entry || typeof entry !== "object") continue;
+      const item = entry as Record<string, unknown>;
+      if (item.kind !== "supersede") continue;
+      const oldRel = typeof item.oldRel === "string" ? item.oldRel.trim() : "";
+      const newRel = typeof item.newRel === "string" ? item.newRel.trim() : "";
+      if (!oldRel || !newRel) continue;
+      let seenForOld = seen.get(oldRel);
+      if (!seenForOld) {
+        seenForOld = new Set<string>();
+        seen.set(oldRel, seenForOld);
+      }
+      if (seenForOld.has(newRel)) continue;
+      seenForOld.add(newRel);
+
+      const notice: PendingSupersedeNotice = {
+        reviewId: typeof item.id === "string" ? item.id : "",
+        newRel,
+      };
+      if (typeof item.newTitle === "string" && item.newTitle.trim()) {
+        notice.newTitle = item.newTitle.trim();
+      }
+      if (typeof item.confidence === "number" && Number.isFinite(item.confidence)) {
+        notice.confidence = item.confidence;
+      }
+      const list = result.get(oldRel) ?? [];
+      list.push(notice);
+      result.set(oldRel, list);
+    }
+
+    for (const list of result.values()) {
+      list.sort((a, b) => (b.confidence ?? 0) - (a.confidence ?? 0) || a.newRel.localeCompare(b.newRel));
+    }
+  } catch {
+    // Missing, unsafe, or malformed pending-reviews.json must not break search.
+  }
+  return result;
 }
 
 export interface SearchResponse {
@@ -740,13 +800,27 @@ export async function search(
       }
     }
 
+    const sliced = finalResults.slice(0, k);
+    if (sliced.some((item) => !isStale(item.status))) {
+      const pendingMap = loadPendingSupersedeMap(vaultDir);
+      if (pendingMap.size > 0) {
+        for (const item of sliced) {
+          if (isStale(item.status)) continue;
+          const notices = pendingMap.get(item.rel);
+          if (notices && notices.length > 0) {
+            item.pendingSupersede = notices;
+          }
+        }
+      }
+    }
+
     const weak = keywordHits === 0 && vectorHits.length === 0;
     const response: SearchResponse = {
       mode,
       keywordHits,
       bestSimilarity,
       weak,
-      results: finalResults.slice(0, k),
+      results: sliced,
     };
     if (vectorError !== undefined) response.vectorError = vectorError;
     if (modelMismatch) response.modelMismatch = true;

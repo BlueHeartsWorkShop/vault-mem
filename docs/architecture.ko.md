@@ -276,6 +276,10 @@ score(chunk) = Σ 1 / (60 + rank)        rank는 1부터 시작, 두 목록에 �
 
 오래된 결과에 `superseded_by` 대상(경로, 파일 이름 또는 `[[위키링크]]`)이 있으면, 대체 페이지의 첫 청크를 바로 앞에 넣고 `followedFrom`으로 표시합니다. 한 단계만 따라갑니다. `includeSuperseded: false`이면 오래된 페이지는 제외하지만 대체 페이지는 그대로 추가합니다.
 
+### 대기 중인 대체 알림 (`pendingSupersede`)
+
+상위 `k`개 청크를 반환하기 전에 검색 엔진은 `.vault-mem/pending-reviews.json`을 읽습니다(`assertInsideVault`, 2 MiB 상한, 심볼릭 링크 검사, 손상 JSON 폴백 적용). `followedFrom` 대체 결과를 포함한 활성 결과에 대기 중인 `supersede` 제안이 있으면 `pendingSupersede`(`reviewId`, `newRel`, `newTitle`, `confidence`)로 부착하며, 신뢰도 내림차순 정렬과 `newRel` 중복 제거를 수행합니다. 승인 전까지는 검색 점수를 감점하지 않습니다.
+
 ### 응답 읽기
 
 | 필드 | 의미 |

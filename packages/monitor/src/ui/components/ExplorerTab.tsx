@@ -12,8 +12,8 @@ import { Selector } from "@astryxdesign/core/Selector";
 import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { VStack } from "@astryxdesign/core/VStack";
-import type { Locale, VaultPageDetail, VaultPageSummary } from "@blueheartsworkshop/vault-mem-core";
-import { isStaleStatus, labelCategory, translate, type Label } from "../i18n.js";
+import type { Locale, PendingReview, VaultPageDetail, VaultPageSummary } from "@blueheartsworkshop/vault-mem-core";
+import { formatPercent, isStaleStatus, labelCategory, translate, type Label } from "../i18n.js";
 import { MarkdownView } from "./MarkdownView.js";
 
 type Props = {
@@ -37,6 +37,8 @@ type Props = {
   onSelectPage: (rel: string) => void;
   onCopy: (text: string) => void;
   onChangeStatus: (action: "supersede" | "restore", rel: string, by?: string) => void;
+  pendingReviews?: PendingReview[];
+  onOpenReview: (reviewId: string) => void;
 };
 
 export function ExplorerTab({
@@ -60,11 +62,26 @@ export function ExplorerTab({
   onSelectPage,
   onCopy,
   onChangeStatus,
+  pendingReviews,
+  onOpenReview,
 }: Props): React.ReactElement {
   const tr = (k: Label) => translate(locale, k);
   const [viewMode, setViewMode] = useState<"formatted" | "raw">("formatted");
 
   const allPages = pages ?? [];
+  const pendingByOldRel = useMemo(() => {
+    const map = new Map<string, PendingReview[]>();
+    for (const review of pendingReviews ?? []) {
+      if (review.kind !== "supersede" || !review.oldRel) continue;
+      const list = map.get(review.oldRel) ?? [];
+      list.push(review);
+      map.set(review.oldRel, list);
+    }
+    return map;
+  }, [pendingReviews]);
+  const detailPending = pageDetail && !isStaleStatus(pageDetail.status)
+    ? (pendingByOldRel.get(pageDetail.rel) ?? [])
+    : [];
   const categories = useMemo(
     () => [...new Set(allPages.map((p) => p.category).filter(Boolean))].sort(),
     [allPages],
@@ -134,6 +151,7 @@ export function ExplorerTab({
           ) : (
             visible.map((p) => {
               const stale = isStaleStatus(p.status);
+              const hasPending = !stale && (pendingByOldRel.get(p.rel)?.length ?? 0) > 0;
               return (
                 <button
                   key={p.rel}
@@ -144,7 +162,10 @@ export function ExplorerTab({
                 >
                   <div className="vm-list-item-head">
                     <span className="vm-truncate"><Text type="label" weight="semibold">{p.title || p.rel}</Text></span>
-                    <Badge variant={stale ? "warning" : "success"} label={stale ? tr("supersededBadge") : tr("active")} />
+                    <Badge
+                      variant={stale || hasPending ? "warning" : "success"}
+                      label={stale ? tr("supersededBadge") : hasPending ? tr("pendingSupersedeBadge") : tr("active")}
+                    />
                   </div>
                   <span className="vm-truncate"><Text type="code" size="sm" color="secondary">{p.rel}</Text></span>
                 </button>
@@ -180,6 +201,31 @@ export function ExplorerTab({
               </HStack>
 
               {pageDetail.summary ? <Text color="secondary">{pageDetail.summary}</Text> : null}
+
+              {detailPending.length > 0 ? (
+                <Banner status="warning" title={tr("explorerPendingBanner")} collapsible={false}>
+                  <VStack gap={2}>
+                    {detailPending.map((review) => (
+                      <HStack key={review.id} gap={2} wrap="wrap" vAlign="center">
+                        <button
+                          type="button"
+                          className="vm-kpi-link vm-mono vm-wrap"
+                          onClick={() => onSelectPage(review.newRel)}
+                        >
+                          {review.newTitle ? `${review.newTitle} (${review.newRel})` : review.newRel}
+                        </button>
+                        <Badge variant="warning" label={formatPercent(locale, review.confidence)} />
+                        <Button
+                          label={tr("openReview")}
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => onOpenReview(review.id)}
+                        />
+                      </HStack>
+                    ))}
+                  </VStack>
+                </Banner>
+              ) : null}
 
               {(pageDetail.replaces?.length || pageDetail.supersededBy) ? (
                 <VStack gap={1}>

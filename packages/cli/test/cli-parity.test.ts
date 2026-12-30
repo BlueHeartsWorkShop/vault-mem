@@ -249,6 +249,39 @@ describe("CLI vault parity", () => {
     expect(JSON.parse(failed.stdout)).toMatchObject({ ok: false, error: expect.stringContaining("File not found") });
   });
 
+  it("shows pending supersede review warnings in search text and JSON output", () => {
+    const oldRel = "wiki/decisions/old-policy.md";
+    const newRel = "wiki/decisions/new-policy.md";
+    write(oldRel, "# Old Policy\n\nContested policy token.\n");
+    write(newRel, "# New Policy\n\nReplacement guidance.\n");
+    runOk("index");
+    write(
+      ".vault-mem/pending-reviews.json",
+      JSON.stringify({
+        pending: [
+          {
+            id: "rev_test1234",
+            kind: "supersede",
+            oldRel,
+            newRel,
+            newTitle: "New Policy",
+            confidence: 0.88,
+          },
+        ],
+        dismissed: [],
+      }),
+    );
+
+    const text = runOk("search", "contested");
+    expect(text).toContain(`[POSSIBLY SUPERSEDED, PENDING REVIEW -> ${newRel}]`);
+    const json = JSON.parse(runOk("search", "contested", "--json"));
+    expect(json.results[0]).toMatchObject({
+      rel: oldRel,
+      status: "active",
+      pendingSupersede: [{ reviewId: "rev_test1234", newRel, newTitle: "New Policy", confidence: 0.88 }],
+    });
+  });
+
   it("blocks supersede while a job holds the vault lock and releases the review lock", () => {
     const rel = "wiki/notes/old.md";
     write(rel, "# Old\n");

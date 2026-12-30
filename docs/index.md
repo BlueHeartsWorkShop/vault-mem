@@ -13,8 +13,8 @@ hero:
       text: "View on GitHub"
       link: https://github.com/BlueHeartsWorkShop/vault-mem
     - theme: alt
-      text: "v0.7.1 Releases"
-      link: https://github.com/BlueHeartsWorkShop/vault-mem/releases/tag/v0.7.1
+      text: "v0.9.1 Releases"
+      link: https://github.com/BlueHeartsWorkShop/vault-mem/releases/tag/v0.9.1
 
 features:
   - title: "Plain Markdown Source of Truth"

@@ -259,7 +259,7 @@ export function registerMonitorTools(server: McpServer, configOverrides?: Config
 export function createMonitorMcpServer(configOverrides?: ConfigOverrides): McpServer {
   const server = new McpServer({
     name: "vault-mem-monitor",
-    version: "0.9.0",
+    version: "0.9.1",
   });
   registerMonitorTools(server, configOverrides);
   return server;

@@ -94,7 +94,7 @@ vault-mem config <path|show|migrate|init-vault|schema>
 | `context` | none | Prints `{"additionalContext": "..."}` with the first 40 lines of `index.md` and the first 20 of `recent-mem.md`. |
 | `supersede <wiki/path.md>` / `restore <wiki/path.md>` | `--by <target>`, `--json` | Marks a page superseded or restores it. The path must be relative, start with `wiki/`, and end with `.md`. |
 
-`--json` output of `search`: `mode` (`hybrid`/`keyword`), `keywordHits`, `bestSimilarity`, `weak`, `results[]` (`rel`, `title`, `heading`, `text`, `score`, `status`, `supersededBy`), plus `vectorError` or `modelMismatch` when relevant.
+`--json` output of `search`: `mode` (`hybrid`/`keyword`), `keywordHits`, `bestSimilarity`, `weak`, `results[]` (`rel`, `title`, `heading`, `text`, `score`, `status`, `supersededBy`, optional `followedFrom`, optional `pendingSupersede[]` with `{ reviewId, newRel, newTitle?, confidence? }`), plus `vectorError` or `modelMismatch` when relevant. Text output appends `[POSSIBLY SUPERSEDED, PENDING REVIEW -> ...]` to active hits that have queued supersede proposals.
 
 ### Pipeline
 
@@ -142,7 +142,7 @@ vault-mem-mcp note <title> [--project <name>] [--content <text> | --file <path> 
 vault-mem-mcp context
 ```
 
-The query is every argument before the first `--` flag. `--json` output matches the Node shape with these differences: `bestSimilarity` is `null` without vector search; results carry `similarity` for vector hits; `status` appears only when not `active`; `supersededBy` only when set.
+The query is every argument before the first `--` flag. `--json` output matches the Node shape (including `pendingSupersede` notices on active hits and `followedFrom` replacements) with these differences: `bestSimilarity` is `null` without vector search; results carry `similarity` for vector hits; `status` appears only when not `active`; `supersededBy` only when set.
 
 ## MCP reference
 

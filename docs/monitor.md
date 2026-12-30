@@ -12,7 +12,7 @@ description: Local status dashboard running as MCP App and loopback Web UI with 
 
 ## Vault Mem Console
 
-Since v0.8.0, **Vault Mem Console** is bundled directly inside **`@blueheartsworkshop/vault-mem`** (alongside the CLI, unified MCP server, and portable agent plugins). It runs identically as an MCP App (`ui://vault-mem/dashboard.html`) inside AI IDEs and as a loopback Web UI at `127.0.0.1:4173`, with a built-in EN/KO language toggle.
+Since v0.8.0, **Vault Mem Console** is bundled directly inside **`@blueheartsworkshop/vault-mem`** (alongside the CLI, unified MCP server, and portable agent plugins). As of v0.9.0 it is built with React 19 and Meta Astryx (build-time only — zero new runtime dependencies) and runs identically as an MCP App (`ui://vault-mem/dashboard.html`) inside AI IDEs and as a loopback Web UI at `127.0.0.1:4173`, with light/dark host theming, responsive side-panel layouts, and a built-in EN/KO language toggle.
 
 ## Delivery Modes
 
@@ -42,11 +42,11 @@ Inspect and manage review candidates and supersede recommendations.
 ![Vault Mem Console Review Queue](/images/monitor-reviews.png)
 
 ### 3. Vault Explorer
-Browse and manage vault pages and note status.
+Browse and manage vault pages and note status. Pages with queued supersede proposals display a `Pending review` badge in the list and a warning banner with candidate links, confidence, and an `Open review` jump button in the detail pane.
 ![Vault Mem Console Vault Explorer](/images/monitor-explorer.png)
 
 ### 4. Search Inspector
-Test and inspect semantic and keyword searches against the vault index.
+Test and inspect semantic and keyword searches against the vault index. Active hits with queued supersede proposals surface a non-collapsible warning banner (`pendingSupersede`) with candidate links, confidence, and an `Open review` button, alongside `REPLACES` badges and `replacedBy` links. Approving or dismissing a review immediately updates the search warnings.
 ![Vault Mem Console Search Inspector](/images/monitor-search.png)
 
 ### 5. Activity & Action Output

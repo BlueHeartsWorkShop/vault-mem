@@ -26,6 +26,79 @@ const DEFAULT_EMBED_MODEL: &str = "nomic-embed-text";
 const DEFAULT_MIN_SIMILARITY: f64 = 0.42;
 const QCACHE_MAX: i64 = 500;
 const SUPERSEDED_PENALTY: f64 = 0.35;
+const MAX_PENDING_REVIEWS_BYTES: u64 = 2 * 1024 * 1024;
+
+fn load_pending_supersede_map(vault_root: &Path) -> HashMap<String, Vec<Value>> {
+    let mut map: HashMap<String, Vec<Value>> = HashMap::new();
+    let meta_dir = vault_root.join(".vault-mem");
+    if let Ok(meta) = std::fs::symlink_metadata(&meta_dir) {
+        if !meta.file_type().is_dir() {
+            return map;
+        }
+    } else {
+        return map;
+    }
+    let queue_path = meta_dir.join("pending-reviews.json");
+    let Ok(meta) = std::fs::symlink_metadata(&queue_path) else {
+        return map;
+    };
+    if !meta.file_type().is_file() || meta.len() > MAX_PENDING_REVIEWS_BYTES {
+        return map;
+    }
+    let Ok(raw) = std::fs::read_to_string(&queue_path) else {
+        return map;
+    };
+    let Ok(parsed) = serde_json::from_str::<Value>(&raw) else {
+        return map;
+    };
+    let Some(pending) = parsed.get("pending").and_then(Value::as_array) else {
+        return map;
+    };
+
+    let mut seen: HashMap<String, HashSet<String>> = HashMap::new();
+    for entry in pending {
+        let Some(obj) = entry.as_object() else {
+            continue;
+        };
+        if obj.get("kind").and_then(Value::as_str) != Some("supersede") {
+            continue;
+        }
+        let old_rel = obj.get("oldRel").and_then(Value::as_str).unwrap_or("").trim();
+        let new_rel = obj.get("newRel").and_then(Value::as_str).unwrap_or("").trim();
+        if old_rel.is_empty() || new_rel.is_empty() {
+            continue;
+        }
+        if !seen.entry(old_rel.to_string()).or_default().insert(new_rel.to_string()) {
+            continue;
+        }
+        let mut notice = json!({
+            "reviewId": obj.get("id").and_then(Value::as_str).unwrap_or(""),
+            "newRel": new_rel,
+        });
+        if let Some(new_title) = obj.get("newTitle").and_then(Value::as_str).map(str::trim) {
+            if !new_title.is_empty() {
+                notice["newTitle"] = json!(new_title);
+            }
+        }
+        if let Some(conf) = obj.get("confidence").and_then(Value::as_f64).filter(|c| c.is_finite()) {
+            notice["confidence"] = json!(conf);
+        }
+        map.entry(old_rel.to_string()).or_default().push(notice);
+    }
+
+    for notices in map.values_mut() {
+        notices.sort_by(|a, b| {
+            let ca = a.get("confidence").and_then(Value::as_f64).unwrap_or(0.0);
+            let cb = b.get("confidence").and_then(Value::as_f64).unwrap_or(0.0);
+            cb.total_cmp(&ca).then_with(|| {
+                let ra = a.get("newRel").and_then(Value::as_str).unwrap_or("");
+                let rb = b.get("newRel").and_then(Value::as_str).unwrap_or("");
+                ra.cmp(rb)
+            })
+        });
+    }
+    map
+}
 
 pub fn normalize_superseded_target(target_ref: &str) -> String {
     let mut result = target_ref.trim();
@@ -671,6 +744,7 @@ fn run_search(vault: &Path, cfg: &Value, query: &str, k: usize, include_supersed
         }
     }
 
+    let pending_map = load_pending_supersede_map(vault);
     let mut results = Vec::new();
     for (id, score, rel, title, heading, text, status, superseded_by) in rows {
         let is_stale = matches!(status.trim().to_ascii_lowercase().as_str(), "superseded" | "deprecated");
@@ -683,14 +757,23 @@ fn run_search(vault: &Path, cfg: &Value, query: &str, k: usize, include_supersed
                     format!("{cleaned}.md")
                 };
                 let base = with_md.rsplit('/').next().unwrap_or(&with_md);
-                let like_pat = format!("%/{base}");
+                let escaped_base = base
+                    .replace('\\', "\\\\")
+                    .replace('%', "\\%")
+                    .replace('_', "\\_");
+                let like_pat = format!("%/{escaped_base}");
                 let wiki_pref = format!("wiki/{with_md}");
                 let rep = db
                     .query_row(
                         "SELECT rel, title, heading, text, status, superseded_by FROM chunks \
                          WHERE lower(coalesce(status, 'active')) NOT IN ('superseded', 'deprecated') \
-                           AND (rel = ? OR rel = ? OR rel = ? OR rel LIKE ?) \
-                         ORDER BY id ASC LIMIT 1",
+                           AND (rel = ?1 OR rel = ?2 OR rel = ?3 OR rel LIKE ?4 ESCAPE '\\') \
+                         ORDER BY CASE \
+                           WHEN rel = ?1 THEN 0 \
+                           WHEN rel = ?2 THEN 1 \
+                           WHEN rel = ?3 THEN 2 \
+                           ELSE 3 \
+                         END, id ASC LIMIT 1",
                         params![cleaned, with_md, wiki_pref, like_pat],
                         |r| {
                             let t = |idx| r.get::<_, Option<String>>(idx).map(Option::unwrap_or_default);
@@ -702,14 +785,20 @@ fn run_search(vault: &Path, cfg: &Value, query: &str, k: usize, include_supersed
                 if let Some((r_rel, r_title, r_heading, r_text, _r_status, _r_sup)) = rep {
                     if !r_rel.is_empty() && seen_rels.insert(r_rel.clone()) {
                         let rep_score = ((score + 0.0001) * 10000.0).round() / 10000.0;
-                        results.push(json!({
+                        let mut rep_item = json!({
                             "rel": r_rel,
                             "title": r_title,
                             "heading": r_heading,
                             "text": r_text,
                             "score": rep_score,
                             "followedFrom": rel,
-                        }));
+                        });
+                        if let Some(notices) = pending_map.get(&r_rel) {
+                            if !notices.is_empty() {
+                                rep_item["pendingSupersede"] = json!(notices);
+                            }
+                        }
+                        results.push(rep_item);
                     }
                 }
             }
@@ -732,6 +821,13 @@ fn run_search(vault: &Path, cfg: &Value, query: &str, k: usize, include_supersed
         }
         if !superseded_by.is_empty() {
             item["supersededBy"] = json!(superseded_by);
+        }
+        if !is_stale {
+            if let Some(notices) = pending_map.get(&rel) {
+                if !notices.is_empty() {
+                    item["pendingSupersede"] = json!(notices);
+                }
+            }
         }
         results.push(item);
     }
@@ -1280,15 +1376,38 @@ fn main() {
                             } else {
                                 String::new()
                             };
+                            let pending_tag = if stale_tag.is_empty() {
+                                item["pendingSupersede"]
+                                    .as_array()
+                                    .filter(|arr| !arr.is_empty())
+                                    .map(|arr| {
+                                        let targets: Vec<&str> = arr
+                                            .iter()
+                                            .filter_map(|p| p.get("newRel").and_then(Value::as_str))
+                                            .collect();
+                                        if targets.is_empty() {
+                                            String::new()
+                                        } else {
+                                            format!(
+                                                " [POSSIBLY SUPERSEDED, PENDING REVIEW -> {}]",
+                                                targets.join(", ")
+                                            )
+                                        }
+                                    })
+                                    .unwrap_or_default()
+                            } else {
+                                String::new()
+                            };
                             let replaces_tag = item["followedFrom"]
                                 .as_str()
                                 .map(|f| format!(" [REPLACES {f}]"))
                                 .unwrap_or_default();
                             println!(
-                                "\n### {} ({}){}{}\n{}",
+                                "\n### {} ({}){}{}{}\n{}",
                                 item["title"].as_str().unwrap_or(""),
                                 item["rel"].as_str().unwrap_or(""),
                                 stale_tag,
+                                pending_tag,
                                 replaces_tag,
                                 item["text"].as_str().unwrap_or("")
                             );
@@ -1723,5 +1842,123 @@ mod tests {
       // With empty/whitespace input
       assert!(normalize_superseded_target("").is_empty());
       assert!(normalize_superseded_target("   ").is_empty());
+    }
+
+    #[test]
+    fn run_search_followed_from_receives_pending_supersede() {
+        let temp = ConfigTestDir::new();
+        let meta = temp.0.join(".vault-mem");
+        std::fs::create_dir_all(&meta).unwrap();
+        let queue_path = meta.join("pending-reviews.json");
+        std::fs::write(
+            &queue_path,
+            serde_json::to_string(&json!({
+                "pending": [
+                    {
+                        "id": "rev_1",
+                        "kind": "supersede",
+                        "oldRel": "wiki/decisions/new.md",
+                        "newRel": "wiki/decisions/newer.md",
+                        "newTitle": "Newer Page",
+                        "confidence": 0.8
+                    }
+                ]
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+
+        let db_path = meta.join("search.db");
+        let db = Connection::open(&db_path).unwrap();
+        db.execute_batch(
+            "CREATE TABLE chunks (id INTEGER PRIMARY KEY, rel TEXT, title TEXT, heading TEXT, text TEXT, status TEXT, superseded_by TEXT, model TEXT, vec BLOB);
+             CREATE VIRTUAL TABLE fts USING fts5(title, heading, text, content='chunks', content_rowid='id');",
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO chunks (id, rel, title, heading, text, status, superseded_by) VALUES (1, 'wiki/decisions/old.md', 'Old Auth', '', 'legacyauth token rule', 'superseded', 'wiki/decisions/new.md')",
+            [],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO chunks (id, rel, title, heading, text, status, superseded_by) VALUES (2, 'wiki/decisions/new.md', 'New Auth', '', 'updated token rule', 'active', '')",
+            [],
+        )
+        .unwrap();
+        db.execute("INSERT INTO fts(fts) VALUES('rebuild')", []).unwrap();
+
+        let cfg = json!({ "tokenizer": "standard", "embed": { "enabled": false } });
+        let res = run_search(&temp.0, &cfg, "legacyauth", 5, true).unwrap();
+        let results = res["results"].as_array().unwrap();
+        assert_eq!(results.len(), 2);
+        let rep = results
+            .iter()
+            .find(|r| r.get("followedFrom").and_then(Value::as_str) == Some("wiki/decisions/old.md"))
+            .expect("Expected a followedFrom replacement result");
+        let notices = rep["pendingSupersede"]
+            .as_array()
+            .expect("Expected pendingSupersede on followedFrom item");
+        assert_eq!(notices.len(), 1);
+        assert_eq!(notices[0]["newRel"].as_str(), Some("wiki/decisions/newer.md"));
+        assert_eq!(notices[0]["newTitle"].as_str(), Some("Newer Page"));
+        assert_eq!(notices[0]["confidence"].as_f64(), Some(0.8));
+    }
+
+    #[test]
+    fn loads_pending_supersede_notices_and_ignores_malformed_or_symlinks() {
+        let dir = ConfigTestDir::new();
+        let meta = dir.0.join(".vault-mem");
+        std::fs::create_dir_all(&meta).unwrap();
+        let queue_path = meta.join("pending-reviews.json");
+        std::fs::write(
+            &queue_path,
+            serde_json::to_string(&json!({
+                "pending": [
+                    {
+                        "id": "rev_1",
+                        "kind": "supersede",
+                        "oldRel": "wiki/decisions/old.md",
+                        "newRel": "wiki/decisions/new-low.md",
+                        "confidence": 0.5
+                    },
+                    {
+                        "id": "rev_2",
+                        "kind": "supersede",
+                        "oldRel": "wiki/decisions/old.md",
+                        "newRel": "wiki/decisions/new-high.md",
+                        "newTitle": "New High",
+                        "confidence": 0.9
+                    },
+                    {
+                        "id": "rev_dup",
+                        "kind": "supersede",
+                        "oldRel": "wiki/decisions/old.md",
+                        "newRel": "wiki/decisions/new-high.md",
+                        "confidence": 0.1
+                    }
+                ]
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+
+        let map = load_pending_supersede_map(&dir.0);
+        let notices = map.get("wiki/decisions/old.md").unwrap();
+        assert_eq!(notices.len(), 2);
+        assert_eq!(notices[0]["newRel"], "wiki/decisions/new-high.md");
+        assert_eq!(notices[0]["newTitle"], "New High");
+        assert_eq!(notices[1]["newRel"], "wiki/decisions/new-low.md");
+
+        std::fs::write(&queue_path, "{broken json").unwrap();
+        assert!(load_pending_supersede_map(&dir.0).is_empty());
+
+        #[cfg(unix)]
+        {
+            let outside = dir.0.join("outside.json");
+            std::fs::write(&outside, r#"{"pending":[{"id":"r","kind":"supersede","oldRel":"a","newRel":"b"}]}"#).unwrap();
+            std::fs::remove_file(&queue_path).unwrap();
+            std::os::unix::fs::symlink(&outside, &queue_path).unwrap();
+            assert!(load_pending_supersede_map(&dir.0).is_empty());
+        }
     }
 }

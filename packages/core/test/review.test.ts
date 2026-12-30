@@ -214,4 +214,44 @@ describe("supersede reviews", () => {
       '---\r\ntags:\r\n  - one\r\n  - two\r\nstatus: superseded\r\nsuperseded_by: "[[current-cache-routing|Current Cache Routing]]"\r\nupdated: 2025-02-01\r\n---\r\n\r\nBody',
     );
   });
+
+  it("annotates active search results with pendingSupersede without penalizing score", async () => {
+    const cfg = setup();
+    write(cfg, oldRel, oldRaw);
+    await compileReplacement(cfg, [oldRel]);
+    await buildIndex(cfg.vault);
+
+    const before = await search(cfg.vault, "oldneedle");
+    expect(before.results[0]).toMatchObject({
+      rel: oldRel,
+      status: "active",
+      pendingSupersede: [expect.objectContaining({ newRel, newTitle: "Current Cache Routing" })],
+    });
+    const pendingScore = before.results[0].score;
+
+    const [pending] = listPendingReviews(cfg);
+    dismissReview(cfg, pending.id);
+    const afterDismiss = await search(cfg.vault, "oldneedle");
+    expect(afterDismiss.results[0]).toMatchObject({ rel: oldRel, status: "active" });
+    expect(afterDismiss.results[0].pendingSupersede).toBeUndefined();
+    expect(afterDismiss.results[0].score).toBe(pendingScore);
+
+    // Malformed queue file must not break search.
+    fs.writeFileSync(path.join(cfg.vault, ".vault-mem", "pending-reviews.json"), "{broken");
+    const afterCorrupt = await search(cfg.vault, "oldneedle");
+    expect(afterCorrupt.results[0]).toMatchObject({ rel: oldRel, status: "active" });
+    expect(afterCorrupt.results[0].pendingSupersede).toBeUndefined();
+  });
+
+  it("drops pendingSupersede once a review is approved and superseded", async () => {
+    const cfg = setup();
+    write(cfg, oldRel, oldRaw);
+    await compileReplacement(cfg, [oldRel]);
+    const [pending] = listPendingReviews(cfg);
+    await approveReview(cfg, pending.id);
+    const res = await search(cfg.vault, "oldneedle");
+    const oldHit = res.results.find((r) => r.rel === oldRel);
+    expect(oldHit?.status).toBe("superseded");
+    expect(oldHit?.pendingSupersede).toBeUndefined();
+  });
 });

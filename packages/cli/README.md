@@ -26,7 +26,7 @@ VAULT_MEM_VAULT="$PWD/demo-vault" vault-mem index
 VAULT_MEM_VAULT="$PWD/demo-vault" vault-mem search "SQLite" --k 5
 ```
 
-`index` runs the sync pipeline and rebuilds the SQLite index. `sync` is an alias for the same pipeline. Add `--json` to `search` for structured output.
+`index` runs the sync pipeline and rebuilds the SQLite index. `sync` is an alias for the same pipeline. Add `--json` to `search` for structured output (active hits with queued supersede proposals include `pendingSupersede` notices).
 
 ## Commands
 
@@ -92,6 +92,6 @@ For Claude Code, run `claude --plugin-dir "$(vault-mem plugin path claude)"` or 
 vault-mem monitor --port 4173
 ```
 
-Open `http://127.0.0.1:4173`. The listener is restricted to loopback hosts.
+Open `http://127.0.0.1:4173` to use the React 19 + Astryx **Vault Mem Console** (with light/dark theming, responsive side-panel layouts, and direct `pendingSupersede` review jump links). The listener is restricted to loopback hosts.
 
 [Getting started](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/docs/getting-started.md) · [CLI and MCP reference](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/docs/cli-and-mcp.md) · [Configuration](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/docs/configuration.md)

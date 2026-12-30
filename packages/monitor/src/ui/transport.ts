@@ -52,7 +52,7 @@ export function createConsoleTransport(callbacks: TransportCallbacks): ConsoleTr
 
   async function connectApp(): Promise<App | undefined> {
     if (window.parent === window) return undefined;
-    const app = new App({ name: "Vault Mem Console", version: "0.9.0" }, {});
+    const app = new App({ name: "Vault Mem Console", version: "0.9.1" }, {});
     let active = true;
     app.onhostcontextchanged = () => {
       if (active) applyContext(app.getHostContext());

@@ -26,7 +26,7 @@ VAULT_MEM_VAULT="$PWD/demo-vault" vault-mem index
 VAULT_MEM_VAULT="$PWD/demo-vault" vault-mem search "SQLite" --k 5
 ```
 
-`index`는 동기화 파이프라인을 실행하고 SQLite 인덱스를 다시 만듭니다. `sync`는 같은 파이프라인의 별칭입니다. 구조화된 출력을 위해 `search`에 `--json`을 사용할 수 있습니다.
+`index`는 동기화 파이프라인을 실행하고 SQLite 인덱스를 다시 만듭니다. `sync`는 같은 파이프라인의 별칭입니다. 구조화된 출력을 위해 `search`에 `--json`을 사용할 수 있습니다(대기 중인 대체 제안이 있는 활성 결과에는 `pendingSupersede` 알림이 포함됩니다).
 
 ## 명령어
 
@@ -92,6 +92,6 @@ Claude Code는 `claude --plugin-dir "$(vault-mem plugin path claude)"`로 실행
 vault-mem monitor --port 4173
 ```
 
-`http://127.0.0.1:4173`을 여세요. 수신 주소는 루프백 호스트로 제한됩니다.
+`http://127.0.0.1:4173`을 열어 React 19 + Astryx 기반 **Vault Mem Console**(라이트/다크 테마, 반응형 사이드패널 레이아웃, `pendingSupersede` 검토 직행 링크 지원)을 사용하세요. 수신 주소는 루프백 호스트로 제한됩니다.
 
 [시작하기](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/docs/getting-started.ko.md) · [CLI 및 MCP 참조](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/docs/cli-and-mcp.ko.md) · [설정](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/docs/configuration.ko.md)

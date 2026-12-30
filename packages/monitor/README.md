@@ -5,7 +5,7 @@
 
 [한국어](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/packages/monitor/README.ko.md) · [View on GitHub](https://github.com/BlueHeartsWorkShop/vault-mem/tree/main/packages/monitor)
 
-A local status dashboard for vault-mem. It reports provider health, scheduler and job-lock state, vault and `search.db` statistics, Git state, and recent events. It also supports maintenance actions and search tests in the dashboard or MCP App.
+A local status dashboard (**Vault Mem Console**, built with React 19 and Meta Astryx) for vault-mem. It reports provider health, scheduler and job-lock state, vault and `search.db` statistics, Git state, and recent events. It also supports maintenance actions, search tests, and `pendingSupersede` review links in the dashboard or MCP App.
 
 The Monitor uses the same declarative configuration. It searches for `config.yaml`, `config.yml`, then `config.json` and applies allowlisted per-vault `vault-mem.yaml` overrides.
 

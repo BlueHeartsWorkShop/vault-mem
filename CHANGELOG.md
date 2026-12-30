@@ -6,6 +6,17 @@ This file records notable changes to vault-mem. It follows [Keep a Changelog](ht
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-30
+
+### Added
+
+- Added `PendingSupersedeNotice` (`reviewId`, `newRel`, `newTitle`, `confidence`) and `loadPendingSupersedeMap()` in `packages/core/src/search.ts`. Active search hits and `followedFrom` replacements now surface pending supersede proposals from `.vault-mem/pending-reviews.json` without demoting scores prior to approval (with `assertInsideVault`, a 2 MiB size cap, symlink and malformed-JSON guards, confidence sorting, and `newRel` deduplication).
+- Achieved full `pendingSupersede` parity across Node CLI (`vault-mem search`), Node MCP (`vault_search`), and native Rust `vault-mem-mcp` (`search` and `vault_search`), including `[POSSIBLY SUPERSEDED, PENDING REVIEW -> ...]` tags in text output, `pendingSupersede` arrays in JSON output, Rust `followedFrom` parity, and unit test coverage (`run_search_followed_from_receives_pending_supersede`).
+- Enhanced **Vault Mem Console** (Monitor UI) with end-to-end `pendingSupersede` review workflows:
+  - `SearchTab`: non-collapsible warning `Banner` with candidate links, confidence badge, and `Open review` jump button, plus `REPLACES` badge and `replacedBy` links.
+  - `ExplorerTab`: `Pending supersede` badge in the page list and warning `Banner` with candidate links, confidence, and `Open review` button in the detail pane.
+  - `App.tsx` / `i18n.ts`: automatic pending review loading, direct `handleOpenReview` tab switching, immediate clearing of `searchResponse` warnings after approve/dismiss (with search re-run on approve), and EN/KO labels.
+
 ## [0.9.0] - 2026-12-30
 
 ### Changed

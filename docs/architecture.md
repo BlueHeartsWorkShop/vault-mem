@@ -276,6 +276,10 @@ A chunk ranked 1st by keyword and 3rd by vector scores `1/61 + 1/63 ≈ 0.0323`.
 
 When a stale hit names a `superseded_by` target (a path, file name, or `[[wikilink]]`), search inserts the replacement's first chunk just ahead of it and marks it `followedFrom`. This follows one hop. With `includeSuperseded: false` the stale page is removed, but its replacement is still added.
 
+### Pending supersede notices
+
+Before returning the top `k` chunks, search reads `.vault-mem/pending-reviews.json` (guarded by `assertInsideVault`, a 2 MiB cap, symlink check, and malformed-JSON fallback). Any queued `supersede` proposal targeting an active hit—including a `followedFrom` replacement—is attached as `pendingSupersede` (`reviewId`, `newRel`, `newTitle`, `confidence`), sorted by confidence descending and deduplicated by `newRel`. Pending proposals do not demote search scores until approved.
+
 ### Reading the response
 
 | Field | Meaning |

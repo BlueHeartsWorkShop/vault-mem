@@ -428,8 +428,12 @@ async function main(): Promise<void> {
               ? ` [${st.toUpperCase()} -> ${r.supersededBy}]`
               : ` [${st.toUpperCase()}]`
             : "";
+        const pendingTag =
+          !staleTag && r.pendingSupersede && r.pendingSupersede.length > 0
+            ? ` [POSSIBLY SUPERSEDED, PENDING REVIEW -> ${r.pendingSupersede.map((p) => p.newRel).join(", ")}]`
+            : "";
         const replacesTag = r.followedFrom ? ` [REPLACES ${r.followedFrom}]` : "";
-        console.log(`\n### ${r.title}${r.heading ? ` > ${r.heading}` : ""} (${r.rel})${staleTag}${replacesTag} [score ${r.score}]`);
+        console.log(`\n### ${r.title}${r.heading ? ` > ${r.heading}` : ""} (${r.rel})${staleTag}${pendingTag}${replacesTag} [score ${r.score}]`);
         console.log(flags.full ? r.text : r.text.slice(0, 320));
       }
     }

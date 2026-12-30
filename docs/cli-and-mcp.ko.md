@@ -94,7 +94,7 @@ vault-mem config <path|show|migrate|init-vault|schema>
 | `context` | 없음 | `index.md` 앞 40줄과 `recent-mem.md` 앞 20줄을 `{"additionalContext": "..."}`로 출력 |
 | `supersede <wiki/path.md>` / `restore <wiki/path.md>` | `--by <target>`, `--json` | 페이지를 대체됨으로 표시하거나 복원. 경로는 상대 경로이며 `wiki/`로 시작하고 `.md`로 끝나야 함 |
 
-`search`의 `--json` 출력: `mode`(`hybrid`/`keyword`), `keywordHits`, `bestSimilarity`, `weak`, `results[]`(`rel`, `title`, `heading`, `text`, `score`, `status`, `supersededBy`), 해당하는 경우 `vectorError`, `modelMismatch`.
+`search`의 `--json` 출력: `mode`(`hybrid`/`keyword`), `keywordHits`, `bestSimilarity`, `weak`, `results[]`(`rel`, `title`, `heading`, `text`, `score`, `status`, `supersededBy`, 선택적 `followedFrom`, 선택적 `pendingSupersede[]`: `{ reviewId, newRel, newTitle?, confidence? }`), 해당하는 경우 `vectorError`, `modelMismatch`. 텍스트 출력은 대기 중인 대체 제안이 있는 활성 결과에 `[POSSIBLY SUPERSEDED, PENDING REVIEW -> ...]` 태그를 붙입니다.
 
 ### 파이프라인
 
@@ -142,7 +142,7 @@ vault-mem-mcp note <title> [--project <name>] [--content <text> | --file <path> 
 vault-mem-mcp context
 ```
 
-첫 번째 `--` 플래그 앞의 모든 인자가 질의입니다. `--json` 출력은 Node와 비슷하지만 다음이 다릅니다. 벡터 검색을 하지 않으면 `bestSimilarity`가 `null`이고, 벡터 적중 결과에는 `similarity`가 붙으며, `status`는 `active`가 아닐 때만, `supersededBy`는 값이 있을 때만 나타납니다.
+첫 번째 `--` 플래그 앞의 모든 인자가 질의입니다. `--json` 출력은 Node와 같은 형태(활성 결과 및 `followedFrom` 대체 결과의 `pendingSupersede` 알림 포함)이지만 다음이 다릅니다. 벡터 검색을 하지 않으면 `bestSimilarity`가 `null`이고, 벡터 적중 결과에는 `similarity`가 붙으며, `status`는 `active`가 아닐 때만, `supersededBy`는 값이 있을 때만 나타납니다.
 
 ## MCP 레퍼런스
 

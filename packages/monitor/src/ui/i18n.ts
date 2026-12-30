@@ -1,7 +1,7 @@
 import type { Locale } from "@blueheartsworkshop/vault-mem-core";
 
 export const en = {
-  title: "Vault Mem Console", sections: "Console sections", language: "Language",
+  title: "Vault Mem Console", sections: "Console sections", language: "Language", openReview: "Open review", explorerPendingBanner: "This page has a pending supersede review.", candidateLabel: "Candidate",
   overview: "Overview", reviews: "Reviews", explorer: "Explorer", search: "Search", activity: "Activity",
   refresh: "Refresh", clearToken: "Clear token", tokenHeading: "Monitor access token",
   tokenHelp: "Enter the token configured for this local monitor.", tokenRejected: "The token was rejected.",
@@ -34,7 +34,8 @@ export const en = {
   exclude: "Exclude superseded", resultLimit: "Result limit", weak: "Weak evidence — no strong match found in vault",
   noResults: "No results.", keyword: "Keyword", hybrid: "Hybrid", hits: "Keyword hits", similarity: "Best similarity",
   results: "Results", score: "Rank score", relativeScore: "Score relative to the top result", replacesBadge: "REPLACES",
-  supersededBadge: "SUPERSEDED", pipeline: "Pipeline activity", noEvents: "No pipeline events yet.",
+  supersededBadge: "SUPERSEDED", pendingSupersedeBadge: "Pending review",
+  possiblySupersededHint: "Possibly superseded (pending review):", pipeline: "Pipeline activity", noEvents: "No pipeline events yet.",
   ok: "OK", warn: "Warning", error: "Error", actionOutput: "Latest action output", noOutput: "No action run in this session.",
   failed: "Operation failed", done: "Complete", busy: "Busy",
   changeSummary: "What changed (Old → New)", oldLabel: "Old", newLabel: "New", sameSummary: "Same summary",
@@ -51,7 +52,7 @@ export const en = {
 export type Label = keyof typeof en;
 
 export const ko: Record<Label, string> = {
-  title: "Vault Mem Console", sections: "콘솔 탭", language: "언어",
+  title: "Vault Mem Console", sections: "콘솔 탭", language: "언어", openReview: "검토하기", explorerPendingBanner: "이 페이지에 대체(supersede) 검토가 대기 중입니다.", candidateLabel: "후보 문서",
   overview: "개요", reviews: "검토", explorer: "탐색기", search: "검색", activity: "활동",
   refresh: "새로고침", clearToken: "토큰 지우기", tokenHeading: "모니터 액세스 토큰",
   tokenHelp: "이 로컬 모니터에 설정한 토큰을 입력하세요.", tokenRejected: "토큰이 거부되었습니다.",
@@ -84,7 +85,8 @@ export const ko: Record<Label, string> = {
   exclude: "대체된 페이지 제외", resultLimit: "최대 결과 수", weak: "근거가 약함 — 볼트에서 뚜렷한 일치를 찾지 못했습니다",
   noResults: "검색 결과가 없습니다.", keyword: "키워드", hybrid: "하이브리드", hits: "키워드 일치", similarity: "최고 유사도",
   results: "결과", score: "순위 점수", relativeScore: "최고 결과 대비 점수", replacesBadge: "대체",
-  supersededBadge: "대체됨", pipeline: "파이프라인 활동", noEvents: "파이프라인 이벤트가 아직 없습니다.",
+  supersededBadge: "대체됨", pendingSupersedeBadge: "대체 검토 중",
+  possiblySupersededHint: "대체 후보 검토 중:", pipeline: "파이프라인 활동", noEvents: "파이프라인 이벤트가 아직 없습니다.",
   ok: "정상", warn: "경고", error: "오류", actionOutput: "최근 작업 출력", noOutput: "이 세션에서 실행한 작업이 없습니다.",
   failed: "작업 실패", done: "완료", busy: "실행 중",
   changeSummary: "과거 vs 새 문서 차이점", oldLabel: "이전", newLabel: "신규", sameSummary: "요약 동일",

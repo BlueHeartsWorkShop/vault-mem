@@ -6,6 +6,17 @@ vault-mem의 주요 변경 사항을 기록합니다. [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-30
+
+### 추가
+
+- `packages/core/src/search.ts`에 `PendingSupersedeNotice`(`reviewId`, `newRel`, `newTitle`, `confidence`)와 `loadPendingSupersedeMap()`을 추가했습니다. 승인 전까지는 검색 점수를 감점하지 않으면서도, `.vault-mem/pending-reviews.json`의 대기 중인 대체 제안을 활성 검색 결과와 `followedFrom` 대체 결과에 `pendingSupersede`로 부착합니다(`assertInsideVault`, 2 MiB 상한, 심볼릭 링크·손상 JSON 가드, 신뢰도 내림차순 정렬, `newRel` 중복 제거).
+- Node CLI(`vault-mem search`), Node MCP(`vault_search`), Rust 네이티브 `vault-mem-mcp`(`search`, `vault_search`) 전반에 `pendingSupersede` 패리티를 맞췄습니다. 텍스트 출력에 `[POSSIBLY SUPERSEDED, PENDING REVIEW -> ...]` 태그를 표시하고 JSON 출력에 `pendingSupersede` 배열을 포함하며, Rust `followedFrom` 경로 패리티 및 단위 테스트(`run_search_followed_from_receives_pending_supersede`)를 추가했습니다.
+- **Vault Mem Console**(Monitor UI)에 `pendingSupersede` 검토 연계 UX를 보강했습니다:
+  - `SearchTab`: 접히지 않는 경고 `Banner`, 대체 후보 링크, 신뢰도 배지, `검토하기`/`Open review` 직행 버튼, `REPLACES` 배지 및 `replacedBy` 링크.
+  - `ExplorerTab`: 좌측 목록 `대체 검토 중` 배지, 우측 상세 경고 `Banner` + 후보 링크 + 신뢰도 + `검토하기` 버튼.
+  - `App.tsx` / `i18n.ts`: 대기 검토 자동 로드, `handleOpenReview` 직행 전환, 승인/기각 후 `searchResponse` 경고 즉시 제거(승인 시 검색 재실행), 한·영 라벨 추가.
+
 ## [0.9.0] - 2026-12-30
 
 ### 변경

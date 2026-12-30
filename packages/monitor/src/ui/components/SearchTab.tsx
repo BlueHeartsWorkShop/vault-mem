@@ -27,6 +27,7 @@ type Props = {
   onExcludeChange: (next: boolean) => void;
   onSearch: () => void;
   onOpenPage: (rel: string) => void;
+  onOpenReview: (reviewId: string) => void;
 };
 
 function renderHighlighted(text: string, query: string): React.ReactNode {
@@ -60,6 +61,7 @@ export function SearchTab({
   onExcludeChange,
   onSearch,
   onOpenPage,
+  onOpenReview,
 }: Props): React.ReactElement {
   const tr = (k: Label) => translate(locale, k);
   const results = response?.results ?? [];
@@ -152,6 +154,7 @@ export function SearchTab({
             <VStack gap={2}>
               {results.map((item) => {
                 const stale = item.status ? isStaleStatus(item.status) : false;
+                const pendingNotices = !stale && item.pendingSupersede ? item.pendingSupersede : [];
                 const relScore = Math.min(100, Math.round(((item.score ?? 0) / topScore) * 100));
                 return (
                   <Card key={`${item.rel}-${item.heading}`} padding={3}>
@@ -163,10 +166,54 @@ export function SearchTab({
                         </VStack>
                         <HStack gap={2} wrap="wrap">
                           {item.heading ? <Badge variant="neutral" label={item.heading} /> : null}
+                          {item.followedFrom ? <Badge variant="info" label={tr("replacesBadge")} /> : null}
                           {stale ? <Badge variant="warning" label={tr("supersededBadge")} /> : null}
+                          {pendingNotices.length > 0 ? (
+                            <Badge variant="warning" label={tr("pendingSupersedeBadge")} />
+                          ) : null}
                           <Badge variant="info" label={`${relScore}%`} />
                         </HStack>
                       </HStack>
+                      {stale && item.supersededBy ? (
+                        <HStack gap={1} wrap="wrap" vAlign="center">
+                          <Text size="sm" color="secondary">{tr("replacedBy")}:</Text>
+                          <button
+                            type="button"
+                            className="vm-kpi-link vm-mono vm-wrap"
+                            onClick={() => onOpenPage(item.supersededBy)}
+                          >
+                            {item.supersededBy}
+                          </button>
+                        </HStack>
+                      ) : null}
+                      {pendingNotices.length > 0 ? (
+                        <Banner status="warning" title={tr("possiblySupersededHint")} collapsible={false}>
+                          <VStack gap={2}>
+                            {pendingNotices.map((notice) => (
+                              <HStack key={`${notice.reviewId}-${notice.newRel}`} gap={2} wrap="wrap" vAlign="center">
+                                <button
+                                  type="button"
+                                  className="vm-kpi-link vm-mono vm-wrap"
+                                  onClick={() => onOpenPage(notice.newRel)}
+                                >
+                                  {notice.newTitle ? `${notice.newTitle} (${notice.newRel})` : notice.newRel}
+                                </button>
+                                {notice.confidence !== undefined ? (
+                                  <Badge variant="warning" label={formatPercent(locale, notice.confidence)} />
+                                ) : null}
+                                {notice.reviewId ? (
+                                  <Button
+                                    label={tr("openReview")}
+                                    variant="secondary"
+                                    size="sm"
+                                    onClick={() => onOpenReview(notice.reviewId)}
+                                  />
+                                ) : null}
+                              </HStack>
+                            ))}
+                          </VStack>
+                        </Banner>
+                      ) : null}
                       {item.text ? (
                         <Text size="sm" color="secondary">{renderHighlighted(item.text, query)}</Text>
                       ) : null}

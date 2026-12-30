@@ -13,7 +13,7 @@ import { readVaultToc, saveVaultNote } from "./vault-ops.js";
 export function createVaultMcpServer(configOverrides?: ConfigOverrides): McpServer {
   const server = new McpServer({
     name: "vault-mem",
-    version: "0.8.0",
+    version: "0.9.1",
   });
 
   server.registerTool(
@@ -60,8 +60,12 @@ export function createVaultMcpServer(configOverrides?: ConfigOverrides): McpServ
                 ? ` [${st.toUpperCase()} -> ${x.supersededBy}]`
                 : ` [${st.toUpperCase()}]`
               : "";
+          const pendingTag =
+            !staleTag && x.pendingSupersede && x.pendingSupersede.length > 0
+              ? ` [POSSIBLY SUPERSEDED, PENDING REVIEW -> ${x.pendingSupersede.map((p) => p.newRel).join(", ")}]`
+              : "";
           const replacesTag = x.followedFrom ? ` [REPLACES ${x.followedFrom}]` : "";
-          return `### ${x.title}${x.heading ? ` > ${x.heading}` : ""} (${x.rel})${staleTag}${replacesTag}\n${x.text}`;
+          return `### ${x.title}${x.heading ? ` > ${x.heading}` : ""} (${x.rel})${staleTag}${pendingTag}${replacesTag}\n${x.text}`;
         })
         .join("\n\n");
       return { content: [{ type: "text", text: `${head}\n\n${body}`.trim() }] };

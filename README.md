@@ -78,7 +78,7 @@ The native companion searches the same `.vault-mem/search.db` that `vault-mem in
 
 - **Multilingual search.** Index Markdown with SQLite FTS5 and tokenization for Latin text, Korean, and CJK scripts. Optional OpenAI-compatible or Ollama embeddings add vector search with reciprocal rank fusion.
 - **Knowledge pipeline.** Collect Claude Code and Antigravity session data or configured Markdown directories. Use a configured LLM to turn source notes into wiki pages. Optional zero-dependency Bounded Tool-Loop compilation via `vault-mem compile --agent` uses `search_wiki` and `read_page`; configure `pipeline.compileMode: agent` and `compileMaxSteps: 1..6`. Schedule jobs with launchd on macOS, systemd user timers on Linux, or Task Scheduler on Windows.
-- **Vault visibility.** Inspect vault health, processing backlog, search results, and recent events in the local web Monitor or a compatible MCP App host.
+- **Vault visibility.** Inspect vault health, processing backlog, search results, pending supersede warnings (`pendingSupersede`), and recent events in the React 19 + Astryx **Vault Mem Console** (loopback web Monitor or MCP App host).
 - **Data safeguards.** Redact common credential patterns in generated notes, exclude files from indexing with `.vaultmemignore`, and keep the web Monitor on loopback. See the [security policy](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/SECURITY.md).
 
 ## Configuration

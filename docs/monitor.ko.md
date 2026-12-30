@@ -12,7 +12,7 @@ description: MCP App 및 루프백 웹 UI로 실행되는 로컬 상태 대시�
 
 ## Vault Mem Console
 
-v0.8.0부터 **Vault Mem Console**은 **`@blueheartsworkshop/vault-mem`** 단일 패키지에 CLI·통합 MCP 서버·에이전트 플러그인과 함께 내장됩니다. AI IDE 내부에서는 MCP App(`ui://vault-mem/dashboard.html`)으로, 로컬에서는 `127.0.0.1:4173`의 루프백 웹 UI로 동일하게 동작하며 내장 EN/KO 언어 전환을 지원합니다.
+v0.8.0부터 **Vault Mem Console**은 **`@blueheartsworkshop/vault-mem`** 단일 패키지에 CLI·통합 MCP 서버·에이전트 플러그인과 함께 내장됩니다. v0.9.0부터 React 19 + Meta Astryx(빌드 전용 — 런타임 의존성 추가 0건)로 구축되어 라이트/다크 호스트 테마, 반응형 사이드패널 레이아웃, 내장 EN/KO 언어 전환을 제공하며, AI IDE 내부에서는 MCP App(`ui://vault-mem/dashboard.html`)으로, 로컬에서는 `127.0.0.1:4173`의 루프백 웹 UI로 동일하게 동작합니다.
 
 ## 전달 모드
 
@@ -42,11 +42,11 @@ flowchart LR
 ![Vault Mem Console Review Queue](/images/monitor-reviews.png)
 
 ### 3. 볼트 탐색기
-볼트 페이지와 노트 상태를 탐색하고 관리합니다.
+볼트 페이지와 노트 상태를 탐색하고 관리합니다. 대기 중인 대체 제안이 있는 페이지는 목록에 `대체 검토 중` 배지를 표시하고, 상세 영역에 후보 링크·신뢰도·`검토하기` 직행 버튼이 포함된 경고 배너를 띄웁니다.
 ![Vault Mem Console Vault Explorer](/images/monitor-explorer.png)
 
 ### 4. 검색 검사기
-볼트 인덱스를 대상으로 의미적 및 키워드 검색을 테스트하고 검사합니다.
+볼트 인덱스를 대상으로 의미적 및 키워드 검색을 테스트하고 검사합니다. 대기 중인 대체 제안이 있는 활성 결과는 접히지 않는 경고 배너(`pendingSupersede`), 후보 링크, 신뢰도, `검토하기` 버튼을 표시하며, `REPLACES` 배지와 `replacedBy` 링크도 함께 제공합니다. 검토 승인·기각 후 검색 경고는 즉시 갱신됩니다.
 ![Vault Mem Console Search Inspector](/images/monitor-search.png)
 
 ### 5. 활동 및 작업 출력

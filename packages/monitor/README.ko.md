@@ -5,7 +5,7 @@
 
 [English](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/packages/monitor/README.md) · [GitHub에서 보기](https://github.com/BlueHeartsWorkShop/vault-mem/tree/main/packages/monitor)
 
-vault-mem용 로컬 상태 대시보드입니다. 프로바이더 상태, 스케줄러와 작업 잠금 상태, 저장소 및 `search.db` 통계, Git 상태, 최근 이벤트를 보여줍니다. 대시보드와 MCP App에서 유지보수 작업과 검색 테스트도 지원합니다.
+vault-mem용 로컬 상태 대시보드(**Vault Mem Console**, React 19 + Meta Astryx 기반)입니다. 프로바이더 상태, 스케줄러와 작업 잠금 상태, 저장소 및 `search.db` 통계, Git 상태, 최근 이벤트를 보여줍니다. 대시보드와 MCP App에서 유지보수 작업, 검색 테스트, `pendingSupersede` 검토 직행 링크도 지원합니다.
 
 Monitor는 동일한 선언형 설정을 사용합니다. 검색 순서는 `config.yaml` → `config.yml` → `config.json`이며, 볼트별 `vault-mem.yaml`에서 허용된 항목을 재정의할 수 있습니다.
 

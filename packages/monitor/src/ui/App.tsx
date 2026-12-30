@@ -245,6 +245,30 @@ export function VaultMemApp(): React.ReactElement {
     [runningAction, transport, tr, showToast, loadStatus],
   );
 
+  const runSearch = useCallback(async () => {
+    const q = searchQuery.trim();
+    if (!q) return;
+    const seq = ++latestRef.current.search;
+    setSearchLoading(true);
+    setSearchError("");
+    try {
+      const data = await transport.request<{ ok: boolean; response?: SearchResponse; error?: string }>(
+        "app_search",
+        "/api/search",
+        { query: q, k: searchLimit, includeSuperseded: !excludeSuperseded },
+        true,
+        true,
+      );
+      if (seq !== latestRef.current.search) return;
+      if (data.ok && data.response) setSearchResponse(data.response);
+      else setSearchError(data.error ?? tr("failed"));
+    } catch (err) {
+      if (seq === latestRef.current.search && canReportError(err)) setSearchError(describeError(err));
+    } finally {
+      if (seq === latestRef.current.search) setSearchLoading(false);
+    }
+  }, [searchQuery, searchLimit, excludeSuperseded, transport, tr]);
+
   const decideReview = useCallback(
     async (action: "approve" | "dismiss", id: string) => {
       if (mutating || !id) return;
@@ -253,7 +277,28 @@ export function VaultMemApp(): React.ReactElement {
         await transport.request("vault_review_decide", `/api/reviews/${action}`, { action, id }, true);
         showToast(tr(action === "approve" ? "approved" : "dismissed"));
         setReviews((prev) => (prev ? prev.filter((r) => r.id !== id) : prev));
-        if (action === "approve") void loadPages();
+        setSearchResponse((prev) => {
+          if (!prev?.results) return prev;
+          return {
+            ...prev,
+            results: prev.results.map((item) => {
+              if (!item.pendingSupersede) return item;
+              const nextNotices = item.pendingSupersede.filter((n) => n.reviewId !== id);
+              if (nextNotices.length === item.pendingSupersede.length) return item;
+              if (nextNotices.length === 0) {
+                const { pendingSupersede: _, ...rest } = item;
+                return rest;
+              }
+              return { ...item, pendingSupersede: nextNotices };
+            }),
+          };
+        });
+        if (action === "approve") {
+          void loadPages();
+          if (searchQuery.trim() && searchResponse) {
+            void runSearch();
+          }
+        }
         void loadReviews();
         void loadStatus();
       } catch (err) {
@@ -262,7 +307,7 @@ export function VaultMemApp(): React.ReactElement {
         setMutating(false);
       }
     },
-    [mutating, transport, tr, showToast, loadPages, loadReviews, loadStatus],
+    [mutating, transport, tr, showToast, searchQuery, searchResponse, runSearch, loadPages, loadReviews, loadStatus],
   );
 
   const changePageStatus = useCallback(
@@ -289,30 +334,6 @@ export function VaultMemApp(): React.ReactElement {
     },
     [mutating, transport, tr, showToast, loadPages, loadPageDetail, loadStatus],
   );
-
-  const runSearch = useCallback(async () => {
-    const q = searchQuery.trim();
-    if (!q) return;
-    const seq = ++latestRef.current.search;
-    setSearchLoading(true);
-    setSearchError("");
-    try {
-      const data = await transport.request<{ ok: boolean; response?: SearchResponse; error?: string }>(
-        "app_search",
-        "/api/search",
-        { query: q, k: searchLimit, includeSuperseded: !excludeSuperseded },
-        true,
-        true,
-      );
-      if (seq !== latestRef.current.search) return;
-      if (data.ok && data.response) setSearchResponse(data.response);
-      else setSearchError(data.error ?? tr("failed"));
-    } catch (err) {
-      if (seq === latestRef.current.search && canReportError(err)) setSearchError(describeError(err));
-    } finally {
-      if (seq === latestRef.current.search) setSearchLoading(false);
-    }
-  }, [searchQuery, searchLimit, excludeSuperseded, transport, tr]);
 
   const handleTabChange = useCallback(
     (next: string) => {
@@ -343,6 +364,12 @@ export function VaultMemApp(): React.ReactElement {
     [pages, loadPages, loadPageDetail],
   );
 
+  const handleOpenReview = useCallback((reviewId: string) => {
+    setSelectedReview(reviewId);
+    setTab("reviews");
+    if (!reviews) void loadReviews();
+  }, [reviews, loadReviews]);
+
   const handleCopy = useCallback(
     async (text: string) => {
       try {
@@ -363,6 +390,13 @@ export function VaultMemApp(): React.ReactElement {
   useEffect(() => {
     document.documentElement.lang = locale;
   }, [locale]);
+
+  // Auto-load reviews if status shows pending but none loaded (ensures explorer & search badges/banners update)
+  useEffect(() => {
+    if (status?.pendingReviews && status.pendingReviews > 0 && reviews === undefined && !reviewsLoading) {
+      void loadReviews();
+    }
+  }, [status, reviews, reviewsLoading, loadReviews]);
 
   useEffect(() => {
     void (async () => {
@@ -509,6 +543,8 @@ export function VaultMemApp(): React.ReactElement {
               onSelectPage={(rel) => void loadPageDetail(rel)}
               onCopy={(text) => void handleCopy(text)}
               onChangeStatus={(action, rel, by) => void changePageStatus(action, rel, by)}
+              pendingReviews={reviews ?? []}
+              onOpenReview={handleOpenReview}
             />
           ) : null}
 
@@ -526,6 +562,7 @@ export function VaultMemApp(): React.ReactElement {
               onExcludeChange={setExcludeSuperseded}
               onSearch={() => void runSearch()}
               onOpenPage={handleOpenPage}
+              onOpenReview={handleOpenReview}
             />
           ) : null}
 
