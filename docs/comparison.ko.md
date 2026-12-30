@@ -45,7 +45,7 @@ flowchart TD
 
 - **검색.** 키워드 전용 검색을 쓰려면 `embed.enabled: false`를 유지하세요. 하이브리드 검색을 쓰려면 임베딩을 켜고 접근 가능한 임베딩 모델을 설정한 다음 `vault-mem index`를 실행하세요. 임베딩 모델과 컴파일용 LLM은 따로 설정합니다.
 - **컴파일.** 일반적인 초안 작성은 기본값인 `single`로 시작하세요. 모델이 초안을 쓰기 전에 기존 위키를 검색하거나 읽어야 한다면 `compile --agent`를 사용해 보세요. 일반 검색에 하이브리드를 사용하더라도 에이전트의 검색 도구는 FTS5를 사용합니다.
-- **실행 도구.** 인덱스를 만들거나 갱신하고, 파이프라인을 실행하거나, `vault_note` 같은 MCP 도구를 제공하려면 Node CLI를 사용하세요. Node에서 인덱스를 만들고 나면 Rust의 검색 전용 MCP 도구를 쓸 수 있습니다. Rust는 항상 auto 모드로 토큰화하므로 두 도구를 함께 쓸 때는 `tokenizer: auto`를 사용하세요. [CLI · MCP 레퍼런스](./cli-and-mcp.ko.md)
+- **실행 도구.** 인덱스를 만들거나 갱신하고 파이프라인·검토·페이지 관리를 실행하려면 Node CLI를 사용하세요. Node에서 인덱스를 만들고 나면 네이티브 Rust 바이너리(`vault-mem-mcp`)로 빠른 로컬 `search`·`toc`·`note` CLI 명령과 코어 MCP 도구(`vault_search`, `vault_index`, `vault_note`)를 사용할 수 있습니다. Rust는 항상 auto 모드로 토큰화하므로 두 도구를 함께 쓸 때는 `tokenizer: auto`를 사용하세요. [CLI · MCP 레퍼런스](./cli-and-mcp.ko.md)
 
 ## 하드웨어 · 모델 용량 가이드
 

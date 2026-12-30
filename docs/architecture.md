@@ -58,23 +58,24 @@ flowchart LR
     NodeMCP -->|vault_note| MD
     CLI --> Pipeline
     CLI --> Search
-    Monitor --> Pipeline
-    Monitor --> Search
+    Monitor -->|"CLI bridge"| CLI
     Rust --> DB
+    Rust -->|vault_note| MD
 
     Pipeline --> MD
     Pipeline --> Chain
     Search --> DB
     MD -->|index| DB
     Search --> Embed
-    Monitor -.->|health probe| Chain
+    CLI -.->|health probe| Chain
 ```
 
-The Node CLI is bundled with esbuild and includes core and monitor. The Rust binary does not call into core: it is a separate implementation that reads the same `search.db` (its only write is the query embedding cache).
+The Node CLI is bundled with esbuild and includes core and monitor. The Rust binary does not call into core: it is a separate implementation that reads the same `search.db` (there it writes only the query embedding cache) and saves notes to `raw/remote/`.
 
 | Capability | Node (`vault-mem`) | Rust (`vault-mem-mcp`) |
 | :--- | :--- | :--- |
-| MCP tools | `vault_search`, `vault_index`, `vault_note` | `vault_search` |
+| MCP tools | `vault_search`, `vault_index`, `vault_note` | `vault_search`, `vault_index`, `vault_note` |
+| CLI commands | Full MCP parity plus pipeline commands | `search`, `toc`, `note`, `context` |
 | Indexing and pipeline | Yes | No |
 | Query tokenizer | Same code that built the index, honors `tokenizer` | Independent, simpler implementation |
 | Embedding model mismatch | Reported as `modelMismatch`, keyword mode | Vectors from other models are filtered out |
@@ -88,12 +89,16 @@ Because the two tokenizers are not identical, the same query can rank slightly d
 vault-mem/
 ├── packages/
 │   ├── core/       @blueheartsworkshop/vault-mem-core
-│   │   └── src/    config, db, search, tokenizer, vault, redact,
-│   │               pipeline/, scheduler/, ingestors/, providers/, i18n/
-│   ├── cli/        @blueheartsworkshop/vault-mem          (bin: vault-mem)
-│   │   └── src/    cli.ts, mcp-server.ts, setup.ts, install.ts
+│   │   └── src/    config, db, search, tokenizer, vault,
+│   │               redact, status, pipeline/, scheduler/,
+│   │               ingestors/, providers/, i18n/
+│   ├── cli/        @blueheartsworkshop/vault-mem
+│   │               (bin: vault-mem)
+│   │   └── src/    cli.ts, mcp-server.ts, setup.ts,
+│   │               install.ts, vault-ops.ts
 │   └── monitor/    @blueheartsworkshop/vault-mem-monitor
-│       └── src/    status.ts, mcp-server.ts, web-server.ts, knowledge.ts, ui/
+│       └── src/    status.ts, cli-bridge.ts, mcp-server.ts,
+│                   web-server.ts, knowledge.ts, ui/
 ├── crates/
 │   └── vault-mem-cli/   Rust crate (bin: vault-mem-mcp)
 ├── schemas/
@@ -520,7 +525,7 @@ Network traffic goes only to the LLM and embedding URLs you configure, plus `git
 
 ### Locking
 
-A job lock is a directory published by atomic rename, holding an `owner-<uuid>.json` with the PID. A lock whose process has died, or whose directory is corrupted or empty, is reclaimed. `index`, `sync`, `promote`, `compile`, `nightly`, `weekly`, `auto-promote`, review decisions on the CLI, and Monitor actions lock `.vault-mem/job.lock/`. Review queue mutations lock `.vault-mem/review.lock/`. A busy lock makes the second job exit instead of waiting.
+A job lock is a directory published by atomic rename, holding an `owner-<uuid>.json` with the PID. A lock whose process has died, or whose directory is corrupted or empty, is reclaimed. `index`, `sync`, `promote`, `compile`, `nightly`, `weekly`, `auto-promote`, `restore`, `lint --report`, `supersede`, review decisions on the CLI, and Monitor actions lock `.vault-mem/job.lock/`. Review queue mutations lock `.vault-mem/review.lock/`. `supersede` acquires both `review.lock` and `job.lock`, so its page edit and index rebuild cannot race with other jobs over the index or the SQLite database. A busy lock makes the second job exit instead of waiting.
 
 ### Events
 
@@ -532,12 +537,25 @@ With `gitAutoCommit`, and only if the vault has its own `.git`, changed files th
 
 ## Monitor
 
-One status module backs two front ends and one HTML dashboard:
+Two front ends share one HTML dashboard:
 
 - **MCP App:** `ui://vault-mem/dashboard.html`, calling app-only tools.
 - **Loopback web UI:** `vault-mem monitor` (default port 4173), calling `/api/*`.
 
 Both show health, backlog, index statistics, and recent events, run the allowlisted actions (`sync`, `index`, `lint`, `nightly`), test searches, and manage pages and supersede reviews.
+
+### CLI bridge
+
+Since v0.7.0, both front ends run vault operations (status, actions, search, reviews, and page changes) as `vault-mem` CLI subprocesses and read their `--json` or text output, so they share the CLI's locking and behavior.
+
+```mermaid
+flowchart LR
+    UI["Web UI and MCP App"] --> Bridge["cli-bridge.ts"] -->|subprocess| CLI["vault-mem CLI"] --> Engine["core engine"]
+```
+
+- **Which CLI:** `VAULT_MEM_BIN` if set. Otherwise the bridge looks for the workspace or installed package, then `vault-mem` on `PATH` and in common bin directories.
+- **In-process fallback:** set `VAULT_MEM_MONITOR_TRANSPORT=in-process` to call core directly. The switch is explicit: a missing CLI is reported as an error. Library calls that override settings other than `vault` and `configPath` also run in-process. In this mode, page restore takes only `review.lock`.
+- **Shared status:** `getVaultStatus` lives in `packages/core/src/status.ts`, which removes the circular dependency between the `cli` and `monitor` packages.
 
 `pnpm build` bundles a self-contained `dashboard.html` and these plugin folders:
 

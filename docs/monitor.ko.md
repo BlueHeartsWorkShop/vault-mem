@@ -3,7 +3,7 @@ title: 실시간 모니터 · 플러그인
 description: MCP App 및 루프백 웹 UI로 실행되는 로컬 상태 대시보드로, 전체 HTTP API, 검색, 검토 큐, 페이지 관리를 제공합니다.
 ---
 
-# @blueheartsworkshop/vault-mem-monitor
+# 실시간 모니터 · IDE 플러그인
 
 [![npm version](https://img.shields.io/npm/v/@blueheartsworkshop/vault-mem-monitor)](https://www.npmjs.com/package/@blueheartsworkshop/vault-mem-monitor)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)

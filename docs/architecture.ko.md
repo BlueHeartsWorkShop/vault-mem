@@ -58,23 +58,24 @@ flowchart LR
     NodeMCP -->|vault_note| MD
     CLI --> Pipeline
     CLI --> Search
-    Monitor --> Pipeline
-    Monitor --> Search
+    Monitor -->|"CLI bridge"| CLI
     Rust --> DB
+    Rust -->|vault_note| MD
 
     Pipeline --> MD
     Pipeline --> Chain
     Search --> DB
     MD -->|인덱싱| DB
     Search --> Embed
-    Monitor -.->|상태 확인| Chain
+    CLI -.->|상태 확인| Chain
 ```
 
-Node CLI는 esbuild로 번들되며 core와 monitor를 포함합니다. Rust 바이너리는 core를 호출하지 않습니다. 같은 `search.db`를 읽는 별도 구현이며, 쓰는 것은 질의 임베딩 캐시뿐입니다.
+Node CLI는 esbuild로 번들되며 core와 monitor를 포함합니다. Rust 바이너리는 core를 호출하지 않습니다. 같은 `search.db`를 읽는 별도 구현이며(`search.db`에 쓰는 것은 질의 임베딩 캐시뿐), 노트는 `raw/remote/`에 저장합니다.
 
 | 기능 | Node (`vault-mem`) | Rust (`vault-mem-mcp`) |
 | :--- | :--- | :--- |
-| MCP 도구 | `vault_search`, `vault_index`, `vault_note` | `vault_search` |
+| MCP 도구 | `vault_search`, `vault_index`, `vault_note` | `vault_search`, `vault_index`, `vault_note` |
+| CLI 명령 | 모든 MCP 기능과 파이프라인 명령 | `search`, `toc`, `note`, `context` |
 | 인덱싱과 파이프라인 | 지원 | 미지원 |
 | 질의 토크나이저 | 인덱스를 만든 코드와 동일하며 `tokenizer` 설정을 따름 | 더 단순한 독립 구현 |
 | 임베딩 모델 불일치 | `modelMismatch`로 알리고 키워드 모드로 전환 | 다른 모델의 벡터를 걸러냄 |
@@ -88,12 +89,16 @@ Node CLI는 esbuild로 번들되며 core와 monitor를 포함합니다. Rust 바
 vault-mem/
 ├── packages/
 │   ├── core/       @blueheartsworkshop/vault-mem-core
-│   │   └── src/    config, db, search, tokenizer, vault, redact,
-│   │               pipeline/, scheduler/, ingestors/, providers/, i18n/
-│   ├── cli/        @blueheartsworkshop/vault-mem          (bin: vault-mem)
-│   │   └── src/    cli.ts, mcp-server.ts, setup.ts, install.ts
+│   │   └── src/    config, db, search, tokenizer, vault,
+│   │               redact, status, pipeline/, scheduler/,
+│   │               ingestors/, providers/, i18n/
+│   ├── cli/        @blueheartsworkshop/vault-mem
+│   │               (bin: vault-mem)
+│   │   └── src/    cli.ts, mcp-server.ts, setup.ts,
+│   │               install.ts, vault-ops.ts
 │   └── monitor/    @blueheartsworkshop/vault-mem-monitor
-│       └── src/    status.ts, mcp-server.ts, web-server.ts, knowledge.ts, ui/
+│       └── src/    status.ts, cli-bridge.ts, mcp-server.ts,
+│                   web-server.ts, knowledge.ts, ui/
 ├── crates/
 │   └── vault-mem-cli/   Rust crate (bin: vault-mem-mcp)
 ├── schemas/
@@ -520,7 +525,7 @@ flowchart TD
 
 ### 잠금(locking)
 
-작업 lock은 원자적 rename으로 게시하는 디렉터리이며, PID가 담긴 `owner-<uuid>.json`을 가집니다. 프로세스가 종료되었거나 디렉터리가 손상되었거나 비어 있는 lock은 회수합니다. `index`, `sync`, `promote`, `compile`, `nightly`, `weekly`, `auto-promote`, CLI의 검토 결정, Monitor 작업은 `.vault-mem/job.lock/`을 잡습니다. 검토 큐 변경은 `.vault-mem/review.lock/`을 잡습니다. lock이 사용 중이면 두 번째 작업은 기다리지 않고 종료합니다.
+작업 lock은 원자적 rename으로 게시하는 디렉터리이며, PID가 담긴 `owner-<uuid>.json`을 가집니다. 프로세스가 종료되었거나 디렉터리가 손상되었거나 비어 있는 lock은 회수합니다. `index`, `sync`, `promote`, `compile`, `nightly`, `weekly`, `auto-promote`, `restore`, `lint --report`, `supersede`, CLI의 검토 결정, Monitor 작업은 `.vault-mem/job.lock/`을 잡습니다. 검토 큐 변경은 `.vault-mem/review.lock/`을 잡습니다. `supersede`는 `review.lock`과 `job.lock`을 모두 잡으므로, 페이지 수정과 인덱스 재생성이 다른 작업과 인덱스·SQLite 데이터베이스를 두고 경합하지 않습니다. lock이 사용 중이면 두 번째 작업은 기다리지 않고 종료합니다.
 
 ### 이벤트
 
@@ -532,12 +537,25 @@ flowchart TD
 
 ## Monitor
 
-하나의 상태 모듈과 HTML 대시보드를 두 가지 프런트엔드가 공유합니다.
+두 가지 프런트엔드가 하나의 HTML 대시보드를 공유합니다.
 
 - **MCP App:** `ui://vault-mem/dashboard.html`. 앱 전용 도구를 호출합니다.
 - **Loopback 웹 UI:** `vault-mem monitor`(기본 포트 4173). `/api/*`를 호출합니다.
 
 두 프런트엔드 모두 상태, 대기열, 인덱스 통계, 최근 이벤트를 보여 주고, 허용된 작업(`sync`, `index`, `lint`, `nightly`)을 실행하며, 검색을 시험하고, 페이지와 대체 검토를 관리합니다.
+
+### CLI 브리지
+
+v0.7.0부터 두 프런트엔드는 볼트 작업(상태, 작업 실행, 검색, 검토, 페이지 변경)을 `vault-mem` CLI 서브프로세스로 실행하고 `--json` 또는 텍스트 출력을 읽습니다. 따라서 CLI와 같은 잠금과 동작을 따릅니다.
+
+```mermaid
+flowchart LR
+    UI["웹 UI와 MCP App"] --> Bridge["cli-bridge.ts"] -->|서브프로세스| CLI["vault-mem CLI"] --> Engine["core 엔진"]
+```
+
+- **사용할 CLI:** `VAULT_MEM_BIN`이 설정되어 있으면 그 값을 씁니다. 없으면 워크스페이스 또는 설치된 패키지를 찾고, 이어서 `PATH`와 일반적인 bin 디렉터리의 `vault-mem`을 찾습니다.
+- **In-process 폴백:** `VAULT_MEM_MONITOR_TRANSPORT=in-process`를 설정하면 core를 직접 호출합니다. 명시적으로 켜는 옵션이며, CLI가 없으면 오류로 알립니다. `vault`, `configPath` 외의 설정을 재정의하는 라이브러리 호출도 in-process로 실행합니다. 이 모드에서 페이지 복원은 `review.lock`만 잡습니다.
+- **공유 상태 모듈:** `getVaultStatus`는 `packages/core/src/status.ts`에 있어 `cli`와 `monitor` 패키지 사이의 순환 의존성이 없습니다.
 
 `pnpm build`는 단일 파일 `dashboard.html`과 다음 플러그인 폴더를 생성합니다.
 

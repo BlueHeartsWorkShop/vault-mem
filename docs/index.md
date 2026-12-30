@@ -4,102 +4,65 @@ layout: home
 hero:
   name: vault-mem
   text: "Local-First LLM Wiki & Hybrid Memory"
-  tagline: "Plain Markdown vault + SQLite FTS5 & vector hybrid search + MCP server + live monitor. Your notes stay on your machine by default, and your AI can find yesterday's decisions again."
+  tagline: "Your AI coding agents forget why you made yesterday's decisions. Give Claude Code, Cursor, Codex, Antigravity, and Orca one local Markdown memory they all share — zero cloud lock-in, MIT open source."
   actions:
     - theme: brand
-      text: "Getting Started"
+      text: "Start in 30 Seconds"
       link: /getting-started
     - theme: alt
-      text: "Architecture"
-      link: /architecture
+      text: "View on GitHub"
+      link: https://github.com/BlueHeartsWorkShop/vault-mem
     - theme: alt
-      text: "Engineering Note"
-      link: https://blueheartsworkshop.github.io/notes/vault-mem-local-first.html
+      text: "v0.7.0 Releases"
+      link: https://github.com/BlueHeartsWorkShop/vault-mem/releases/tag/v0.7.0
 
 features:
   - title: "Plain Markdown Source of Truth"
     details: "Every note is an Obsidian-compatible Markdown file with YAML frontmatter, and the search index can be rebuilt from it."
     link: /architecture
   - title: "SQLite FTS5 + Vector Hybrid Search"
-    details: "BM25 keyword search and embeddings fused with RRF, with superseded decisions ranked down."
+    details: "BM25 keyword search works offline. Add embeddings to fuse both with Reciprocal Rank Fusion (RRF), automatically demoting outdated decisions."
     link: /architecture
-  - title: "MCP Server and CLI"
-    details: "Use vault_search, vault_note, and vault_index from Claude Code, Antigravity, Cursor, Codex, and Orca."
+  - title: "CLI and MCP for Node and Rust"
+    details: "The Node CLI matches every MCP capability. The Rust binary covers the core three: vault_search, vault_index, and vault_note."
     link: /cli-and-mcp
-  - title: "Bounded Agent Compile"
-    details: "Opt-in agent mode (1 to 6 steps) checks the existing wiki with read-only tools while compiling."
-    link: /architecture
-  - title: "Multi-Endpoint LLM Fallback"
-    details: "Prioritize OpenAI-compatible and Ollama endpoints across devices, managed in declarative YAML."
+  - title: "Agent Compile and LLM Fallback"
+    details: "Optional agent mode checks existing wiki notes before compiling, using a prioritized fallback chain of Ollama and OpenAI-compatible endpoints."
     link: /configuration
-  - title: "Live Monitor"
-    details: "Inspect index freshness, chunk distribution, test searches, and supersede reviews in a dashboard. Ships as MCP App plugins for Antigravity, Claude, Codex, and Orca, plus a loopback web UI."
+  - title: "Live Monitor and IDE Plugins"
+    details: "Check index health, test searches, and review proposed replacements in a loopback web UI or MCP App plugins for Antigravity, Claude, Codex, and Orca."
     link: /monitor
-  - title: "Why Local-First"
-    details: "See how it differs from cloud memory APIs and standalone vector databases."
+  - title: "Local-First Privacy"
+    details: "Content stays local unless you configure a remote endpoint. See how this differs from cloud memory APIs and vector databases."
     link: /comparison
 ---
-
-## 30-Second Quickstart
-
-::: code-group
-
-```bash [npm]
-npm install -g @blueheartsworkshop/vault-mem
-vault-mem install --dry-run   # preview every change
-vault-mem install             # vault, MCP clients, first sync, scheduler
-```
-
-```bash [npx]
-npx @blueheartsworkshop/vault-mem install --dry-run
-npx @blueheartsworkshop/vault-mem install
-```
-
-```bash [Rust Binary]
-# Search-only companion: download vault-mem-mcp from GitHub Releases.
-# It needs an index already built by the Node CLI.
-vault-mem-mcp search "how is the index built" --k 5
-```
-
-:::
-
-`install` also registers MCP clients and a scheduler, and its first sync reads local AI session transcripts. To opt out of any of these, see [Getting Started](/getting-started) first.
 
 ## Architecture at a Glance
 
 ```mermaid
 flowchart LR
     A["AI Agents (Claude Code, Antigravity, Cursor, Codex, Orca)"] <-->|MCP| E["vault-mem Engine"]
+    V["Live Monitor"] --> B["CLI Bridge (vault-mem CLI)"] --> E
     E <--> M["Markdown Vault (source of truth)"]
     E <--> S[("SQLite FTS5 + Vector")]
     E <--> L["LLM Chain (local and remote endpoints)"]
-    V["Live Monitor"] <--> E
 ```
-
-## Live Monitor & IDE Plugins
-
-Vault Mem Console runs as both loopback web UI via vault-mem monitor and MCP App plugins for Antigravity, Claude Code / Desktop, Codex App, and Orca.
-
-![Vault Mem Console Overview](/images/monitor-overview.png)
-
-```bash
-vault-mem monitor --port 4173
-```
-
-[Full walkthrough & IDE plugin setup: Monitor & Plugins](/monitor)
 
 ## Why Local-First Markdown?
 
 | Aspect | vault-mem | Cloud Memory APIs | Standalone Vector DBs |
 | :--- | :--- | :--- | :--- |
-| Source of truth | Markdown files you own | Provider-hosted store | Database records |
-| Human review and editing | Any editor, Git, Obsidian | Through the provider API or UI | Usually needs custom tooling |
-| Offline keyword search | Yes | Usually no | Depends on the deployment |
-| Where content goes | Stays local unless you configure a remote LLM or embedding endpoint | Sent to the provider | Depends on hosting |
+| Source of truth | Local Markdown (rebuildable SQLite index) | Provider-hosted store | Database records |
+| Pricing & Account | $0 · No account | Paid plans · Account required | Self-host or paid cloud · Account for cloud |
+| Human review & Git | Any editor, Git diff & PRs, Obsidian | Provider API or web UI | Custom tooling required |
+| Offline keyword search | Built-in FTS5 (BM25) | Requires network | Depends on deployment |
+| Data residency | Local disk by default | Provider servers | Depends on hosting |
 
-Full trade-offs: [Comparison](/comparison)
+Full trade-offs: [Comparison](/comparison) · Design background: [Engineering Note](https://blueheartsworkshop.github.io/notes/vault-mem-local-first.html)
 
 ## Daily Lifecycle in One Loop
+
+Raw session notes in `raw/sessions/` are compiled into curated knowledge pages in `wiki/`.
 
 ```mermaid
 flowchart LR
@@ -111,8 +74,8 @@ flowchart LR
 | :--- | :--- |
 | `vault-mem promote` | Turns session transcripts into `raw/sessions/` notes |
 | `vault-mem compile --agent` | Compiles `raw/` into `wiki/` pages |
-| `vault-mem review` | Lists proposed supersedes for you to approve or dismiss |
+| `vault-mem review` | Lists proposed replacements for you to approve or dismiss |
 | `vault-mem sync` | Updates the search index |
 | `vault_search` | Your AI client recalls the result over MCP |
 
-Next: [Getting Started](/getting-started) · [Architecture](/architecture)
+<HomeCta />

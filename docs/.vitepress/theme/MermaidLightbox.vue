@@ -1,9 +1,35 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from "vue";
+import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { useData } from "vitepress";
 
 const MIN_SCALE = 0.5;
 const MAX_SCALE = 4;
 const STEP = 0.25;
+const DIAGRAM = ".mermaid, .vp-mermaid";
+const IMAGE = 'img[src*="/images/monitor-"], img.vp-zoomable';
+const TRIGGERS = `${DIAGRAM}, ${IMAGE}`;
+const { lang } = useData();
+const labels = computed(() => lang.value.startsWith("ko") ? {
+  dialog: "확대 보기",
+  hint: "스크롤로 확대·축소 · 드래그로 이동 · 더블 클릭으로 전환",
+  out: "축소",
+  in: "확대",
+  reset: "확대 초기화",
+  resetShort: "초기화",
+  close: "닫기",
+  diagram: "다이어그램 확대",
+  image: "이미지 확대",
+} : {
+  dialog: "Zoom viewer",
+  hint: "Scroll to zoom · Drag to pan · Double-click to toggle",
+  out: "Zoom out",
+  in: "Zoom in",
+  reset: "Reset zoom",
+  resetShort: "Reset",
+  close: "Close",
+  diagram: "Enlarge diagram",
+  image: "Enlarge image",
+});
 
 const dialogRef = ref<HTMLDialogElement | null>(null);
 const canvasRef = ref<HTMLDivElement | null>(null);
@@ -18,6 +44,9 @@ let dragStartY = 0;
 let originX = 0;
 let originY = 0;
 let activePointerId: number | null = null;
+let opener: HTMLElement | null = null;
+let observer: MutationObserver | undefined;
+let setupFrame: number | undefined;
 
 function clampScale(next: number): number {
   return Math.min(MAX_SCALE, Math.max(MIN_SCALE, Math.round(next * 100) / 100));
@@ -42,18 +71,43 @@ function closeModal(): void {
 }
 
 function handleDialogClose(): void {
+  if (dialogRef.value?.open) return;
   resetView();
   isDragging.value = false;
   activePointerId = null;
   stageRef.value?.replaceChildren();
+  if (opener?.isConnected) opener.focus({ preventScroll: true });
+  opener = null;
 }
 
-function openWithSvg(sourceSvg: SVGSVGElement): void {
+function showMedia(media: Element, width: number, height: number, trigger: HTMLElement): void {
   const dialog = dialogRef.value;
   const stage = stageRef.value;
-  if (!dialog || !stage) return;
+  if (!dialog || !stage || dialog.open) return;
 
+  opener = trigger;
+  isDragging.value = false;
+  activePointerId = null;
+  stage.replaceChildren(media);
+  resetView();
+  dialog.showModal();
+
+  const canvas = canvasRef.value;
+  if (canvas && width > 0 && height > 0) {
+    const fit = Math.min((canvas.clientWidth - 48) / width, (canvas.clientHeight - 48) / height, 2.2);
+    if (fit > 0 && (media instanceof SVGElement || media instanceof HTMLElement)) {
+      media.style.width = `${Math.round(width * fit)}px`;
+      media.style.height = `${Math.round(height * fit)}px`;
+    }
+  }
+}
+
+function openWithSvg(sourceSvg: SVGSVGElement, trigger: HTMLElement): void {
   const clone = sourceSvg.cloneNode(true) as SVGSVGElement;
+  clone.removeAttribute("aria-hidden");
+  if (!clone.hasAttribute("aria-label") && !clone.hasAttribute("aria-labelledby") && !clone.querySelector("title")) {
+    clone.setAttribute("aria-label", trigger.getAttribute("aria-label") ?? labels.value.diagram);
+  }
   const rect = sourceSvg.getBoundingClientRect();
   let vbW = rect.width;
   let vbH = rect.height;
@@ -71,44 +125,77 @@ function openWithSvg(sourceSvg: SVGSVGElement): void {
   clone.removeAttribute("height");
   clone.style.maxWidth = "none";
   clone.style.maxHeight = "none";
+  clone.style.width = "100%";
+  clone.style.height = "auto";
+  showMedia(clone, vbW, vbH, trigger);
+}
 
-  stage.replaceChildren(clone);
-  resetView();
+function setUpTriggers(refreshLabels = false): void {
+  document.querySelectorAll<HTMLElement>(`#VPContent :is(${TRIGGERS})`).forEach((trigger) => {
+    if ((!refreshLabels && trigger.dataset.lbReady === "1") || trigger.closest("a, button")) return;
+    const image = trigger instanceof HTMLImageElement;
+    const diagram = image ? null : trigger.querySelector("svg, img");
+    if (!image && !diagram) return;
+    const action = image ? labels.value.image : labels.value.diagram;
+    let description = image ? trigger.alt : "";
+    if (diagram instanceof SVGSVGElement) {
+      const labelledBy = diagram.getAttribute("aria-labelledby")?.trim().split(/\s+/)
+        .map((id) => document.getElementById(id)?.textContent?.trim())
+        .filter(Boolean).join(" ");
+      description = labelledBy || diagram.getAttribute("aria-label")?.trim() || diagram.querySelector("title")?.textContent?.trim() || "";
+      if (!description) {
+        const labelsFound = Array.from(diagram.querySelectorAll(".nodeLabel, .edgeLabel, text"))
+          .map((label) => label.textContent?.trim())
+          .filter(Boolean);
+        description = [...new Set(labelsFound)].join(" · ");
+      }
+      diagram.setAttribute("aria-hidden", "true");
+    }
+    trigger.tabIndex = 0;
+    trigger.setAttribute("role", "button");
+    trigger.setAttribute("aria-haspopup", "dialog");
+    trigger.setAttribute("aria-label", description ? `${action}: ${description}` : action);
+    trigger.dataset.lbReady = "1";
+  });
+}
 
-  if (!dialog.open) {
-    dialog.showModal();
-  }
-
-  const canvas = canvasRef.value;
-  if (canvas && vbW > 0 && vbH > 0) {
-    const availW = Math.max(320, canvas.clientWidth - 48);
-    const availH = Math.max(240, canvas.clientHeight - 48);
-    const fit = Math.min(availW / vbW, availH / vbH, 2.2);
-    clone.style.width = `${Math.round(vbW * fit)}px`;
-    clone.style.height = `${Math.round(vbH * fit)}px`;
-  } else {
-    clone.style.width = "100%";
-    clone.style.height = "auto";
-  }
+function openImage(source: HTMLImageElement, trigger: HTMLElement): void {
+  const image = new Image();
+  image.alt = source.alt;
+  image.src = source.currentSrc || source.src;
+  showMedia(image, source.naturalWidth || source.width, source.naturalHeight || source.height, trigger);
 }
 
 function handleDocumentClick(event: MouseEvent): void {
-  const target = event.target as HTMLElement | null;
-  if (!target || target.closest("dialog.mermaid-lightbox")) return;
+  const target = event.target;
+  if (!(target instanceof Element) || target.closest("dialog.mermaid-lightbox")) return;
+  const monitor = target.closest<HTMLButtonElement>("button.vault-monitor-frame");
+  const image = monitor?.querySelector("img") ?? target.closest<HTMLImageElement>(IMAGE);
+  if (image && (monitor || !target.closest("a, button"))) {
+    event.preventDefault();
+    openImage(image, monitor ?? image);
+    return;
+  }
   if (target.closest("a, button")) return;
 
-  const container = target.closest(".mermaid, .vp-mermaid");
-  if (!container) return;
-
-  const svg = container.querySelector("svg");
-  if (!svg) return;
-
+  const container = target.closest<HTMLElement>(DIAGRAM);
+  const media = container?.querySelector("svg, img");
+  if (!container || !media) return;
   event.preventDefault();
-  openWithSvg(svg);
+  if (media instanceof HTMLImageElement) openImage(media, container);
+  else if (media instanceof SVGSVGElement) openWithSvg(media, container);
 }
 
 function handleKeyDown(event: KeyboardEvent): void {
-  if (!dialogRef.value?.open) return;
+  if (!dialogRef.value?.open) {
+    const trigger = event.target;
+    if (trigger instanceof HTMLElement && trigger.matches(TRIGGERS) && trigger.getAttribute("role") === "button"
+      && (event.key === "Enter" || event.key === " ")) {
+      event.preventDefault();
+      trigger.click();
+    }
+    return;
+  }
   if (event.key === "+" || event.key === "=") {
     event.preventDefault();
     zoomIn();
@@ -179,11 +266,24 @@ function handleDialogClick(event: MouseEvent): void {
 onMounted(() => {
   document.addEventListener("click", handleDocumentClick);
   window.addEventListener("keydown", handleKeyDown);
+  setUpTriggers();
+  observer = new MutationObserver(() => {
+    if (setupFrame !== undefined) return;
+    setupFrame = requestAnimationFrame(() => {
+      setupFrame = undefined;
+      setUpTriggers();
+    });
+  });
+  observer.observe(document.querySelector("#VPContent") ?? document.body, { childList: true, subtree: true });
 });
+
+watch(lang, () => setUpTriggers(true), { flush: "post" });
 
 onUnmounted(() => {
   document.removeEventListener("click", handleDocumentClick);
   window.removeEventListener("keydown", handleKeyDown);
+  observer?.disconnect();
+  if (setupFrame !== undefined) cancelAnimationFrame(setupFrame);
 });
 </script>
 
@@ -192,28 +292,28 @@ onUnmounted(() => {
     ref="dialogRef"
     class="mermaid-lightbox"
     closedby="any"
-    aria-label="Diagram zoom view"
+    :aria-label="labels.dialog"
     @close="handleDialogClose"
     @click="handleDialogClick"
   >
     <header class="mermaid-lightbox__toolbar">
-      <span class="mermaid-lightbox__hint">Scroll to zoom · Drag to pan · Double-click to toggle</span>
+      <span class="mermaid-lightbox__hint">{{ labels.hint }}</span>
       <div class="mermaid-lightbox__controls">
         <button
           type="button"
           class="mermaid-lightbox__btn"
-          aria-label="Zoom out"
-          title="Zoom out (-)"
+          :aria-label="labels.out"
+          :title="`${labels.out} (-)`"
           @click="zoomOut"
         >
           −
         </button>
-        <span class="mermaid-lightbox__zoom">{{ Math.round(scale * 100) }}%</span>
+        <span class="mermaid-lightbox__zoom" role="status" aria-live="polite">{{ Math.round(scale * 100) }}%</span>
         <button
           type="button"
           class="mermaid-lightbox__btn"
-          aria-label="Zoom in"
-          title="Zoom in (+)"
+          :aria-label="labels.in"
+          :title="`${labels.in} (+)`"
           @click="zoomIn"
         >
           +
@@ -221,17 +321,18 @@ onUnmounted(() => {
         <button
           type="button"
           class="mermaid-lightbox__btn mermaid-lightbox__btn--text"
-          aria-label="Reset zoom"
-          title="Reset (0)"
+          :aria-label="labels.reset"
+          :title="`${labels.reset} (0)`"
           @click="resetView"
         >
-          Reset
+          {{ labels.resetShort }}
         </button>
         <button
           type="button"
           class="mermaid-lightbox__btn mermaid-lightbox__btn--close"
-          aria-label="Close diagram viewer"
-          title="Close (Esc)"
+          :aria-label="labels.close"
+          :title="`${labels.close} (Esc)`"
+          autofocus
           @click="closeModal"
         >
           ✕

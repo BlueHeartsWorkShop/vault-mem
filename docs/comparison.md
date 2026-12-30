@@ -45,7 +45,7 @@ flowchart TD
 
 - **Search.** Leave `embed.enabled: false` for keyword-only search. For hybrid, enable embeddings, configure a reachable embedding model, and run `vault-mem index`. The embedding model and the compile LLM are configured separately.
 - **Compile.** Start with the default `single` for routine drafts. Try `compile --agent` when the model should search or read existing wiki pages before drafting. The agent's search tool uses FTS5 even when hybrid search is enabled for normal queries.
-- **Runtime.** Use the Node CLI to build and refresh the index, run the pipeline, or expose MCP tools such as `vault_note`. Use Rust for the search-only MCP tool once Node has built the index. With both runtimes, use `tokenizer: auto` because Rust always tokenizes in auto mode. [CLI & MCP reference](./cli-and-mcp.md)
+- **Runtime.** Use the Node CLI to build and refresh the index, run the pipeline, or manage reviews and pages. Once Node has built the index, you can use the native Rust binary (`vault-mem-mcp`) for fast local `search`/`toc`/`note` CLI commands and the core MCP tools (`vault_search`, `vault_index`, `vault_note`). With both runtimes, use `tokenizer: auto` because Rust always tokenizes in auto mode. [CLI & MCP reference](./cli-and-mcp.md)
 
 ## Hardware & model sizing guide
 

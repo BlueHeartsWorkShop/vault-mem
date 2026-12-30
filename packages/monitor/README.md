@@ -26,6 +26,21 @@ vault-mem monitor --port 4173
 
 Open `http://127.0.0.1:4173`. The web server accepts loopback hosts only and validates loopback `Host` and `Origin` headers.
 
+## CLI bridge transport
+
+Since v0.7.0, the web UI and MCP App run vault operations through `vault-mem` CLI subprocesses by default. This package does not include the CLI, so install it too:
+
+```sh
+npm install --global @blueheartsworkshop/vault-mem
+```
+
+| Variable | Effect |
+| :--- | :--- |
+| `VAULT_MEM_BIN` | Path to the Node `vault-mem` CLI executable to run. Do not point it at the Rust `vault-mem-mcp` binary. |
+| `VAULT_MEM_MONITOR_TRANSPORT=in-process` | Skip the subprocess and call `@blueheartsworkshop/vault-mem-core` directly. |
+
+Without `VAULT_MEM_BIN`, the Monitor looks for the workspace or installed CLI package, then `vault-mem` on `PATH` and in common bin directories. If none is found, the request fails with an error instead of switching transports. MCP clients may not inherit your shell environment, so set these variables in the client's server entry.
+
 ## MCP App server
 
 Run the bundled stdio server from the package directory:
@@ -39,7 +54,7 @@ Configure the absolute package path in an MCP client. The public tools are:
 - `open_vault_monitor` — open the dashboard UI and return a Markdown status summary.
 - `vault_status_snapshot` — return an inline status card and Markdown summary.
 
-The dashboard uses app-only tools: `app_get_status`, `app_run_action`, and `app_search`. `app_run_action` accepts `sync`, `index`, `lint`, or `nightly`. MCP Apps support is required for the interactive UI.
+The dashboard uses app-only tools: `app_get_status`, `app_run_action`, `app_search`, `vault_reviews`, `vault_review_decide`, `vault_pages`, and `vault_page_status`. `app_run_action` accepts `sync`, `index`, `lint`, or `nightly`. MCP Apps support is required for the interactive UI.
 
 The server package also includes plugin bundles under:
 

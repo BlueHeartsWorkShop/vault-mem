@@ -71,7 +71,8 @@ Rust stable을 사용한다면 저장소를 체크아웃한 뒤 `cargo build --r
 
 - **터미널.** 명령 목록은 `vault-mem help`로 확인할 수 있습니다. `vault-mem monitor --port 4173`을 실행하면 [로컬 대시보드](http://127.0.0.1:4173)를 열 수 있습니다.
 - **npm MCP 서버.** 클라이언트 실행 명령을 `vault-mem`, 인수를 `mcp`로 설정하세요. `vault_search`는 검색, `vault_index`는 볼트의 인덱스와 최근 맥락 조회, `vault_note`는 수신함에 노트 저장을 담당합니다. Claude, Antigravity, Cursor에 연결하려면 `vault-mem setup claude --dry-run`으로 설정을 미리 확인하세요. 다른 클라이언트의 경우 `antigravity` 또는 `cursor`를 지정하고, 파일에 설정을 쓰려면 `--dry-run`을 빼고 실행합니다.
-- **네이티브 MCP 서버.** 클라이언트 실행 명령을 `vault-mem-mcp`, 인수를 `mcp`로 설정하면 stdio를 통해 `vault_search`를 사용할 수 있습니다.
+- **네이티브 MCP 서버.** 클라이언트 실행 명령을 `vault-mem-mcp`, 인수를 `mcp`로 설정하면 stdio를 통해 `vault_search`, `vault_index`, `vault_note`를 사용할 수 있습니다.
+- **네이티브 CLI.** `vault-mem-mcp`는 `search`, `toc`, `note`, `context` 명령도 제공합니다. 인덱싱과 지식 처리 파이프라인은 계속 npm CLI를 사용합니다.
 - **Monitor MCP App.** 별도의 Monitor 서버는 MCP Apps를 지원하는 클라이언트에서 `open_vault_monitor`와 `vault_status_snapshot`을 제공합니다.
 
 ## 주요 기능
@@ -96,7 +97,7 @@ CLI는 `--config`, `VAULT_MEM_CONFIG` 순서로 설정 경로를 확인합니다
 | [`@blueheartsworkshop/vault-mem`](https://www.npmjs.com/package/@blueheartsworkshop/vault-mem) | [`packages/cli`](https://github.com/BlueHeartsWorkShop/vault-mem/tree/main/packages/cli) | CLI, stdio MCP 서버, 에이전트 설정 |
 | [`@blueheartsworkshop/vault-mem-core`](https://www.npmjs.com/package/@blueheartsworkshop/vault-mem-core) | [`packages/core`](https://github.com/BlueHeartsWorkShop/vault-mem/tree/main/packages/core) | 검색, 수집, 파이프라인을 위한 TypeScript SDK |
 | [`@blueheartsworkshop/vault-mem-monitor`](https://www.npmjs.com/package/@blueheartsworkshop/vault-mem-monitor) | [`packages/monitor`](https://github.com/BlueHeartsWorkShop/vault-mem/tree/main/packages/monitor) | MCP App 및 로컬 웹 대시보드 |
-| `vault-mem-cli` | [`crates/vault-mem-cli`](https://github.com/BlueHeartsWorkShop/vault-mem/tree/main/crates/vault-mem-cli) | Rust 네이티브 검색 CLI 및 stdio MCP 서버(`vault-mem-mcp`) |
+| `vault-mem-cli` | [`crates/vault-mem-cli`](https://github.com/BlueHeartsWorkShop/vault-mem/tree/main/crates/vault-mem-cli) | Rust 네이티브 `vault-mem-mcp`: CLI(`search`, `toc`, `note`, `context`) 및 stdio MCP 서버(`vault_search`, `vault_index`, `vault_note`) |
 
 ## 문서
 

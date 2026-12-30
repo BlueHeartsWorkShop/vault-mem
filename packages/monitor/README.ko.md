@@ -26,6 +26,21 @@ vault-mem monitor --port 4173
 
 `http://127.0.0.1:4173`을 여세요. 웹 서버는 루프백 호스트만 허용하며 루프백 `Host`와 `Origin` 헤더를 검증합니다.
 
+## CLI 브리지 전송 방식
+
+v0.7.0부터 웹 UI와 MCP App은 기본적으로 `vault-mem` CLI 서브프로세스로 볼트 작업을 실행합니다. 이 패키지에는 CLI가 포함되지 않으므로 함께 설치하세요.
+
+```sh
+npm install --global @blueheartsworkshop/vault-mem
+```
+
+| 변수 | 효과 |
+| :--- | :--- |
+| `VAULT_MEM_BIN` | 실행할 Node `vault-mem` CLI 실행 파일 경로입니다. Rust `vault-mem-mcp` 바이너리를 지정하지 마세요. |
+| `VAULT_MEM_MONITOR_TRANSPORT=in-process` | 서브프로세스 없이 `@blueheartsworkshop/vault-mem-core`를 직접 호출합니다. |
+
+`VAULT_MEM_BIN`이 없으면 Monitor는 워크스페이스 또는 설치된 CLI 패키지를 찾고, 이어서 `PATH`와 일반적인 bin 디렉터리의 `vault-mem`을 찾습니다. 찾지 못하면 전송 방식을 바꾸지 않고 요청이 오류로 끝납니다. MCP 클라이언트는 셸 환경 변수를 물려받지 않을 수 있으므로 클라이언트의 서버 항목에 설정하세요.
+
 ## MCP App 서버
 
 패키지 디렉터리에서 번들 stdio 서버를 실행할 수 있습니다.
@@ -39,7 +54,7 @@ MCP 클라이언트에는 절대 패키지 경로를 설정하세요. 공개 도
 - `open_vault_monitor` — 대시보드 UI를 열고 Markdown 상태 요약을 반환합니다.
 - `vault_status_snapshot` — 인라인 상태 카드와 Markdown 요약을 반환합니다.
 
-대시보드는 앱 전용 도구 `app_get_status`, `app_run_action`, `app_search`를 사용합니다. `app_run_action`에는 `sync`, `index`, `lint`, `nightly`를 사용할 수 있습니다. 대화형 UI에는 MCP Apps 지원이 필요합니다.
+대시보드는 앱 전용 도구 `app_get_status`, `app_run_action`, `app_search`, `vault_reviews`, `vault_review_decide`, `vault_pages`, `vault_page_status`를 사용합니다. `app_run_action`에는 `sync`, `index`, `lint`, `nightly`를 사용할 수 있습니다. 대화형 UI에는 MCP Apps 지원이 필요합니다.
 
 패키지에는 다음 위치의 플러그인 번들도 포함됩니다.
 

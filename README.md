@@ -71,7 +71,8 @@ The native companion searches the same `.vault-mem/search.db` that `vault-mem in
 
 - **Terminal.** Run `vault-mem help` for commands or `vault-mem monitor --port 4173` and open [the local dashboard](http://127.0.0.1:4173).
 - **npm MCP server.** Set your client's command to `vault-mem` with the argument `mcp`. It exposes `vault_search` to search, `vault_index` to read the vault's index and recent context, and `vault_note` to save a note to the inbox. For Claude, Antigravity, or Cursor, preview the setup with `vault-mem setup claude --dry-run`. Use `antigravity` or `cursor` for the other clients, and omit `--dry-run` to write the configuration.
-- **Native MCP server.** Set your client's command to `vault-mem-mcp` with the argument `mcp` to expose `vault_search` over stdio.
+- **Native MCP server.** Set your client's command to `vault-mem-mcp` with the argument `mcp` to expose `vault_search`, `vault_index`, and `vault_note` over stdio.
+- **Native CLI.** `vault-mem-mcp` also provides `search`, `toc`, `note`, and `context`. Indexing and the knowledge pipeline still use the npm CLI.
 - **Monitor MCP App.** The separate Monitor server exposes `open_vault_monitor` and `vault_status_snapshot` for clients that support MCP Apps.
 
 ## Key Features
@@ -96,7 +97,7 @@ Markdown is the source of truth. The TypeScript core builds the SQLite search in
 | [`@blueheartsworkshop/vault-mem`](https://www.npmjs.com/package/@blueheartsworkshop/vault-mem) | [`packages/cli`](https://github.com/BlueHeartsWorkShop/vault-mem/tree/main/packages/cli) | CLI, stdio MCP server, and agent setup |
 | [`@blueheartsworkshop/vault-mem-core`](https://www.npmjs.com/package/@blueheartsworkshop/vault-mem-core) | [`packages/core`](https://github.com/BlueHeartsWorkShop/vault-mem/tree/main/packages/core) | TypeScript SDK for search, ingestion, and pipelines |
 | [`@blueheartsworkshop/vault-mem-monitor`](https://www.npmjs.com/package/@blueheartsworkshop/vault-mem-monitor) | [`packages/monitor`](https://github.com/BlueHeartsWorkShop/vault-mem/tree/main/packages/monitor) | MCP App and local web dashboard |
-| `vault-mem-cli` | [`crates/vault-mem-cli`](https://github.com/BlueHeartsWorkShop/vault-mem/tree/main/crates/vault-mem-cli) | Native Rust search CLI and stdio MCP server (`vault-mem-mcp`) |
+| `vault-mem-cli` | [`crates/vault-mem-cli`](https://github.com/BlueHeartsWorkShop/vault-mem/tree/main/crates/vault-mem-cli) | Native Rust `vault-mem-mcp`: CLI (`search`, `toc`, `note`, `context`) and stdio MCP server (`vault_search`, `vault_index`, `vault_note`) |
 
 ## Documentation
 

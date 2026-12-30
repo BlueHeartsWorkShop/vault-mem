@@ -75,8 +75,8 @@ vault-mem config <path|show|migrate|init-vault|schema>
 ### 플래그 규칙
 
 - `--config <path>`와 `--vault <dir>`는 `help`, `setup`을 제외한 모든 명령에서 동작합니다.
-- 알려진 불리언 플래그(`--dry-run`, `--json`, `--no-schedule`, `--no-global`, `--no-sync`, `--no-git`, `--keep-config`, `--remove-vault`, `--remove-global`, `--pull-ollama`, `--exclude-superseded`, `--all`, `--report`, `--keep-json`, `--force`)는 뒤따르는 위치 인자를 소비하지 않습니다.
-- `--flag=value`가 아니라 `--flag value` 형식을 사용합니다.
+- 알려진 불리언 플래그(`--dry-run`, `--json`, `--no-schedule`, `--no-global`, `--no-sync`, `--no-git`, `--keep-config`, `--remove-vault`, `--remove-global`, `--pull-ollama`, `--exclude-superseded`, `--all`, `--report`, `--keep-json`, `--force`, `--agent`, `--single`, `--full`)는 뒤따르는 위치 인자를 소비하지 않습니다.
+- 불리언이 아닌 플래그는 `--flag value` 또는 `--flag=value` 형식을 모두 허용합니다.
 - 알 수 없는 플래그는 무시됩니다. 따라서 `vault-mem init --help`는 `init`을 실행합니다.
 - 명령별 도움말은 없습니다.
 
@@ -246,7 +246,7 @@ vault를 명시:
 }
 ```
 
-네이티브 바이너리 (검색 전용):
+네이티브 바이너리 (`vault_search`, `vault_index`, `vault_note`):
 
 ```json
 {

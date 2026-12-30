@@ -3,7 +3,7 @@ title: Live Monitor & Plugins
 description: Local status dashboard running as MCP App and loopback Web UI with full HTTP API, search, review queue, and page management.
 ---
 
-# @blueheartsworkshop/vault-mem-monitor
+# Live Monitor & IDE Plugins
 
 [![npm version](https://img.shields.io/npm/v/@blueheartsworkshop/vault-mem-monitor)](https://www.npmjs.com/package/@blueheartsworkshop/vault-mem-monitor)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)

@@ -75,8 +75,8 @@ vault-mem config <path|show|migrate|init-vault|schema>
 ### Flag rules
 
 - `--config <path>` and `--vault <dir>` work with every command except `help` and `setup`.
-- Known boolean flags (`--dry-run`, `--json`, `--no-schedule`, `--no-global`, `--no-sync`, `--no-git`, `--keep-config`, `--remove-vault`, `--remove-global`, `--pull-ollama`, `--exclude-superseded`, `--all`, `--report`, `--keep-json`, `--force`) never consume the following positional argument.
-- Use `--flag value`, not `--flag=value`.
+- Known boolean flags (`--dry-run`, `--json`, `--no-schedule`, `--no-global`, `--no-sync`, `--no-git`, `--keep-config`, `--remove-vault`, `--remove-global`, `--pull-ollama`, `--exclude-superseded`, `--all`, `--report`, `--keep-json`, `--force`, `--agent`, `--single`, `--full`) never consume the following positional argument.
+- Non-boolean flags accept `--flag value` or `--flag=value`.
 - Unknown flags are ignored. `vault-mem init --help` therefore runs `init`.
 - There is no per-command help.
 
@@ -246,7 +246,7 @@ With an explicit vault:
 }
 ```
 
-Native binary (search only):
+Native binary (`vault_search`, `vault_index`, `vault_note`):
 
 ```json
 {
