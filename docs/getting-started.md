@@ -18,39 +18,26 @@ See also: [CLI & MCP reference](./cli-and-mcp.md) · [Configuration](./configura
 
 ## 2. Install
 
-Pick one option.
+Pick one tab.
 
-### Option A: npm
+::: code-group
 
-```bash
+```bash [npm]
 npm install -g @blueheartsworkshop/vault-mem
 vault-mem help
 ```
 
-This installs the full CLI, `vault-mem`.
+```bash [npx]
+npx @blueheartsworkshop/vault-mem install --dry-run   # preview
+npx @blueheartsworkshop/vault-mem install
+```
 
-### Option B: prebuilt native binary (`vault-mem-mcp`)
-
-Download the archive for your platform from [GitHub Releases](https://github.com/BlueHeartsWorkShop/vault-mem/releases):
-
-| Platform | Asset |
-| :--- | :--- |
-| macOS, Apple Silicon | `vault-mem-mcp-aarch64-apple-darwin.tar.gz` |
-| Linux, x86_64 | `vault-mem-mcp-x86_64-unknown-linux-gnu.tar.gz` |
-| Windows, x86_64 | `vault-mem-mcp-x86_64-pc-windows-msvc.zip` |
-
-```bash
+```bash [Prebuilt binary]
 tar -xzf vault-mem-mcp-<target>.tar.gz
 mv vault-mem-mcp ~/.local/bin/      # any directory on your PATH
 ```
 
-The release workflow does not sign or notarize binaries, so your OS may warn on first launch.
-
-`vault-mem-mcp` is a **companion, not a replacement**. It only searches an existing index (`search`, `context`, and an MCP server with `vault_search`). Creating the vault and building the index require the Node CLI. See the [comparison table](./cli-and-mcp.md#node-vs-rust).
-
-### Option C: build from source
-
-```bash
+```bash [From source]
 git clone https://github.com/BlueHeartsWorkShop/vault-mem.git
 cd vault-mem
 corepack enable          # or install pnpm another way
@@ -62,6 +49,26 @@ node packages/cli/dist/cli.mjs help
 cargo build --release --manifest-path crates/vault-mem-cli/Cargo.toml
 # -> crates/vault-mem-cli/target/release/vault-mem-mcp
 ```
+
+:::
+
+The npm package installs the full CLI, `vault-mem`. The `npx` tab runs the one-line `install` command, which also initializes the vault, registers MCP clients, syncs, and installs the scheduler.
+
+### Prebuilt native binary (`vault-mem-mcp`)
+
+Download the archive for your platform from [GitHub Releases](https://github.com/BlueHeartsWorkShop/vault-mem/releases):
+
+| Platform | Asset |
+| :--- | :--- |
+| macOS, Apple Silicon | `vault-mem-mcp-aarch64-apple-darwin.tar.gz` |
+| Linux, x86_64 | `vault-mem-mcp-x86_64-unknown-linux-gnu.tar.gz` |
+| Windows, x86_64 | `vault-mem-mcp-x86_64-pc-windows-msvc.zip` |
+
+The release workflow does not sign or notarize binaries, so your OS may warn on first launch.
+
+`vault-mem-mcp` is a **companion, not a replacement**. It only searches an existing index (`search`, `context`, and an MCP server with `vault_search`). Creating the vault and building the index require the Node CLI. See the [comparison table](./cli-and-mcp.md#node-vs-rust).
+
+### Source build note
 
 With a source build, replace `vault-mem` below with `node /path/to/vault-mem/packages/cli/dist/cli.mjs`.
 
@@ -166,14 +173,36 @@ The scheduled process does not inherit your shell's environment variables. Put s
 
 ### Automatic setup
 
-```bash
-vault-mem setup claude --dry-run     # preview
-vault-mem setup claude               # ~/.claude.json
-vault-mem setup antigravity          # ~/.gemini/antigravity/mcp_config.json
-vault-mem setup cursor               # ~/.cursor/mcp.json
+::: code-group
+
+```bash [Claude Code]
+vault-mem setup claude --dry-run        # preview
+vault-mem setup claude                  # ~/.claude.json
 ```
 
-`setup` adds `mcpServers["vault-mem"]`, keeps other entries, saves a `.bak` copy of an existing file, and refuses to overwrite invalid JSON. Restart the client afterwards.
+```bash [Antigravity]
+vault-mem setup antigravity --dry-run   # preview
+vault-mem setup antigravity             # ~/.gemini/antigravity/mcp_config.json
+```
+
+```bash [Cursor]
+vault-mem setup cursor --dry-run        # preview
+vault-mem setup cursor                  # ~/.cursor/mcp.json
+```
+
+```bash [Codex]
+vault-mem setup codex --dry-run         # preview
+vault-mem setup codex                   # ~/.codex/config.toml
+```
+
+```bash [Orca]
+vault-mem setup orca --dry-run          # preview
+vault-mem setup orca                    # ~/.orca/mcp.json
+```
+
+:::
+
+`setup` adds `mcpServers["vault-mem"]` (for Codex, the `[mcp_servers.vault-mem]` TOML table), keeps other entries, saves a `.bak` copy of an existing file, and refuses to overwrite invalid JSON. Restart the client afterwards.
 
 ### Claude Code (manual)
 
@@ -195,7 +224,48 @@ If a GUI client cannot find `vault-mem` on its PATH, use the absolute path from 
 
 Tools and more snippets: [CLI & MCP reference](./cli-and-mcp.md#mcp-reference).
 
-## 5. Use with Obsidian
+## 5. Daily workflow
+
+```mermaid
+sequenceDiagram
+    actor U as You
+    participant A as AI session
+    participant V as vault-mem CLI
+    participant F as Vault
+    participant M as MCP server
+    U->>A: Work and make decisions
+    U->>V: vault-mem promote
+    V->>A: Read session transcripts
+    V->>F: Write raw/sessions/
+    U->>V: vault-mem compile --agent
+    V->>F: Compile raw/ into wiki/
+    U->>V: vault-mem review list
+    U->>V: vault-mem review approve ID
+    V->>F: Mark old page superseded
+    U->>V: vault-mem sync
+    V->>F: Update search index
+    A->>M: vault_search
+    M->>F: Query the index
+    M-->>A: Matching decisions
+```
+
+The scheduler runs `promote` → `compile` → `sync` for you as `nightly`. Approving reviews stays manual while `pipeline.supersedeMode` is `review` (the default).
+
+::: tip Enable agent compile mode
+The default is `single`. Pass `--agent` for one run, or make it permanent (this also applies to `nightly`):
+
+```yaml
+pipeline:
+  compileMode: agent
+  compileMaxSteps: 3   # 1..6
+```
+:::
+
+::: tip Verify your setup
+Run `vault-mem status` to check the index and the LLM and embedding endpoints, then run `vault-mem monitor` and open `http://127.0.0.1:4173`.
+:::
+
+## 6. Use with Obsidian
 
 The vault is a plain Markdown folder. In Obsidian choose **Open folder as vault** and select `~/vault-mem`. No plugin is required.
 

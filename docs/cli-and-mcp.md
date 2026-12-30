@@ -173,6 +173,31 @@ Resource: `ui://vault-mem/dashboard.html` (`text/html;profile=mcp-app`). "App on
 { "name": "app_search", "arguments": { "query": "scheduler", "k": 3 } }
 ```
 
+## MCP call flow
+
+```mermaid
+sequenceDiagram
+    actor U as You
+    participant C as AI client
+    participant S as vault-mem mcp
+    participant F as Vault
+    participant W as vault-mem monitor
+    C->>S: vault_index
+    S->>F: Read index.md and recent-mem.md
+    S-->>C: Overview of the vault
+    C->>S: vault_search
+    S->>F: Query the search index
+    S-->>C: Matching chunks
+    C->>S: vault_note
+    S->>F: Write raw/remote/ note
+    S-->>C: Saved
+    U->>W: Open 127.0.0.1:4173
+    W->>F: Read status, pages and reviews
+    W-->>U: Dashboard
+```
+
+A note saved with `vault_note` is not searchable until it is compiled into `wiki/` and indexed. `vault-mem monitor` is a separate process from the MCP server and reads the same vault.
+
 ## MCP client snippets
 
 Memory MCP, npm install:

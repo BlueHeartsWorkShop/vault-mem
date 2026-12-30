@@ -173,6 +173,31 @@ vault-mem-mcp context
 { "name": "app_search", "arguments": { "query": "scheduler", "k": 3 } }
 ```
 
+## MCP 호출 흐름
+
+```mermaid
+sequenceDiagram
+    actor U as 사용자
+    participant C as AI 클라이언트
+    participant S as vault-mem mcp
+    participant F as Vault
+    participant W as vault-mem monitor
+    C->>S: vault_index
+    S->>F: index.md와 recent-mem.md 읽기
+    S-->>C: vault 개요
+    C->>S: vault_search
+    S->>F: 검색 인덱스 조회
+    S-->>C: 일치하는 청크
+    C->>S: vault_note
+    S->>F: raw/remote/ 노트 작성
+    S-->>C: 저장 완료
+    U->>W: 127.0.0.1:4173 열기
+    W->>F: 상태, 페이지, 검토 항목 읽기
+    W-->>U: 대시보드
+```
+
+`vault_note`로 저장한 노트는 `wiki/`로 컴파일하고 인덱싱하기 전까지 검색되지 않습니다. `vault-mem monitor`는 MCP 서버와 별개의 프로세스이며 같은 vault를 읽습니다.
+
 ## MCP 클라이언트 설정 예시
 
 Memory MCP, npm 설치:

@@ -18,39 +18,26 @@
 
 ## 2. 설치
 
-세 가지 방법 중 하나를 선택합니다.
+탭에서 한 가지 방법을 선택합니다.
 
-### 방법 A: npm
+::: code-group
 
-```bash
+```bash [npm]
 npm install -g @blueheartsworkshop/vault-mem
 vault-mem help
 ```
 
-전체 기능 CLI인 `vault-mem`이 설치됩니다.
+```bash [npx]
+npx @blueheartsworkshop/vault-mem install --dry-run   # 미리보기
+npx @blueheartsworkshop/vault-mem install
+```
 
-### 방법 B: 사전 빌드 네이티브 바이너리 (`vault-mem-mcp`)
-
-[GitHub Releases](https://github.com/BlueHeartsWorkShop/vault-mem/releases)에서 플랫폼에 맞는 압축 파일을 받습니다.
-
-| 플랫폼 | 파일 |
-| :--- | :--- |
-| macOS, Apple Silicon | `vault-mem-mcp-aarch64-apple-darwin.tar.gz` |
-| Linux, x86_64 | `vault-mem-mcp-x86_64-unknown-linux-gnu.tar.gz` |
-| Windows, x86_64 | `vault-mem-mcp-x86_64-pc-windows-msvc.zip` |
-
-```bash
+```bash [사전 빌드 바이너리]
 tar -xzf vault-mem-mcp-<target>.tar.gz
 mv vault-mem-mcp ~/.local/bin/      # PATH에 포함된 아무 디렉터리
 ```
 
-릴리스 워크플로는 바이너리에 서명·공증을 하지 않으므로, 첫 실행 시 OS 경고가 나타날 수 있습니다.
-
-`vault-mem-mcp`는 **대체재가 아닌 보조 도구**입니다. 이미 만들어진 인덱스를 검색할 뿐입니다(`search`, `context`, `vault_search` 도구를 제공하는 MCP 서버). vault 생성과 인덱스 빌드에는 Node CLI가 필요합니다. [비교표](./cli-and-mcp.ko.md#node-vs-rust)를 참고하세요.
-
-### 방법 C: 소스 빌드
-
-```bash
+```bash [소스 빌드]
 git clone https://github.com/BlueHeartsWorkShop/vault-mem.git
 cd vault-mem
 corepack enable          # 또는 다른 방법으로 pnpm 설치
@@ -62,6 +49,26 @@ node packages/cli/dist/cli.mjs help
 cargo build --release --manifest-path crates/vault-mem-cli/Cargo.toml
 # -> crates/vault-mem-cli/target/release/vault-mem-mcp
 ```
+
+:::
+
+npm 패키지는 전체 기능 CLI인 `vault-mem`을 설치합니다. `npx` 탭은 원라인 `install` 명령을 실행하며, vault 초기화, MCP 클라이언트 등록, 동기화, 스케줄러 등록까지 수행합니다.
+
+### 사전 빌드 네이티브 바이너리 (`vault-mem-mcp`)
+
+[GitHub Releases](https://github.com/BlueHeartsWorkShop/vault-mem/releases)에서 플랫폼에 맞는 압축 파일을 받습니다.
+
+| 플랫폼 | 파일 |
+| :--- | :--- |
+| macOS, Apple Silicon | `vault-mem-mcp-aarch64-apple-darwin.tar.gz` |
+| Linux, x86_64 | `vault-mem-mcp-x86_64-unknown-linux-gnu.tar.gz` |
+| Windows, x86_64 | `vault-mem-mcp-x86_64-pc-windows-msvc.zip` |
+
+릴리스 워크플로는 바이너리에 서명·공증을 하지 않으므로, 첫 실행 시 OS 경고가 나타날 수 있습니다.
+
+`vault-mem-mcp`는 **대체재가 아닌 보조 도구**입니다. 이미 만들어진 인덱스를 검색할 뿐입니다(`search`, `context`, `vault_search` 도구를 제공하는 MCP 서버). vault 생성과 인덱스 빌드에는 Node CLI가 필요합니다. [비교표](./cli-and-mcp.ko.md#node-vs-rust)를 참고하세요.
+
+### 소스 빌드 참고
 
 소스 빌드를 사용한다면 아래의 `vault-mem`을 `node /path/to/vault-mem/packages/cli/dist/cli.mjs`로 바꿔 실행합니다.
 
@@ -166,14 +173,36 @@ vault-mem schedule remove
 
 ### 자동 설정
 
-```bash
-vault-mem setup claude --dry-run     # 미리보기
-vault-mem setup claude               # ~/.claude.json
-vault-mem setup antigravity          # ~/.gemini/antigravity/mcp_config.json
-vault-mem setup cursor               # ~/.cursor/mcp.json
+::: code-group
+
+```bash [Claude Code]
+vault-mem setup claude --dry-run        # 미리보기
+vault-mem setup claude                  # ~/.claude.json
 ```
 
-`setup`은 `mcpServers["vault-mem"]`을 추가하고 다른 항목은 유지합니다. 기존 파일은 `.bak`으로 백업하며, JSON이 잘못된 파일은 덮어쓰지 않습니다. 완료 후 클라이언트를 재시작하세요.
+```bash [Antigravity]
+vault-mem setup antigravity --dry-run   # 미리보기
+vault-mem setup antigravity             # ~/.gemini/antigravity/mcp_config.json
+```
+
+```bash [Cursor]
+vault-mem setup cursor --dry-run        # 미리보기
+vault-mem setup cursor                  # ~/.cursor/mcp.json
+```
+
+```bash [Codex]
+vault-mem setup codex --dry-run         # 미리보기
+vault-mem setup codex                   # ~/.codex/config.toml
+```
+
+```bash [Orca]
+vault-mem setup orca --dry-run          # 미리보기
+vault-mem setup orca                    # ~/.orca/mcp.json
+```
+
+:::
+
+`setup`은 `mcpServers["vault-mem"]`(Codex는 `[mcp_servers.vault-mem]` TOML 테이블)을 추가하고 다른 항목은 유지합니다. 기존 파일은 `.bak`으로 백업하며, JSON이 잘못된 파일은 덮어쓰지 않습니다. 완료 후 클라이언트를 재시작하세요.
 
 ### Claude Code (수동)
 
@@ -195,7 +224,48 @@ GUI 클라이언트가 PATH에서 `vault-mem`을 찾지 못하면 `which vault-m
 
 도구 목록과 추가 예시: [CLI·MCP 레퍼런스](./cli-and-mcp.ko.md#mcp-레퍼런스).
 
-## 5. Obsidian과 함께 사용
+## 5. 하루 작업 흐름
+
+```mermaid
+sequenceDiagram
+    actor U as 사용자
+    participant A as AI 세션
+    participant V as vault-mem CLI
+    participant F as Vault
+    participant M as MCP server
+    U->>A: 작업하고 결정 내리기
+    U->>V: vault-mem promote
+    V->>A: 세션 기록 읽기
+    V->>F: raw/sessions/ 작성
+    U->>V: vault-mem compile --agent
+    V->>F: raw/를 wiki/로 컴파일
+    U->>V: vault-mem review list
+    U->>V: vault-mem review approve ID
+    V->>F: 이전 페이지를 대체 처리
+    U->>V: vault-mem sync
+    V->>F: 검색 인덱스 갱신
+    A->>M: vault_search
+    M->>F: 인덱스 조회
+    M-->>A: 일치하는 결정
+```
+
+스케줄러는 `promote` → `compile` → `sync`를 `nightly`로 대신 실행합니다. `pipeline.supersedeMode`가 `review`(기본값)이면 검토 승인은 직접 해야 합니다.
+
+::: tip 에이전트 컴파일 모드 켜기
+기본값은 `single`입니다. 한 번만 쓰려면 `--agent`를 붙이고, 계속 쓰려면 설정에 넣으세요(`nightly`에도 적용됩니다).
+
+```yaml
+pipeline:
+  compileMode: agent
+  compileMaxSteps: 3   # 1..6
+```
+:::
+
+::: tip 설치 상태 확인
+`vault-mem status`로 인덱스와 LLM·임베딩 엔드포인트를 점검한 뒤, `vault-mem monitor`를 실행하고 `http://127.0.0.1:4173`을 여세요.
+:::
+
+## 6. Obsidian과 함께 사용
 
 vault는 일반 Markdown 폴더입니다. Obsidian에서 **Open folder as vault**를 선택하고 `~/vault-mem`을 지정하세요. 플러그인은 필요 없습니다.
 

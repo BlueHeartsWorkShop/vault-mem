@@ -1,4 +1,5 @@
 import { defineConfig, type DefaultTheme, type HeadConfig } from "vitepress";
+import { withMermaid } from "vitepress-plugin-mermaid";
 
 const base = "/vault-mem/";
 const site = `https://blueheartsworkshop.github.io${base}`;
@@ -31,17 +32,35 @@ function bilingualLinks(md: MarkdownIt): void {
   });
 }
 
-function sidebar(prefix: string, labels: string[]): DefaultTheme.SidebarItem[] {
-  const [group, gettingStarted, architecture, configuration, cliMcp, releasing] = labels;
+function sidebar(
+  prefix: string,
+  groups: {
+    intro: [string, string, string];
+    core: [string, string, string];
+    ops: [string, string, string, string];
+  },
+): DefaultTheme.SidebarItem[] {
   return [
     {
-      text: group,
+      text: groups.intro[0],
       items: [
-        { text: gettingStarted, link: `${prefix}/getting-started` },
-        { text: architecture, link: `${prefix}/architecture` },
-        { text: configuration, link: `${prefix}/configuration` },
-        { text: cliMcp, link: `${prefix}/cli-and-mcp` },
-        { text: releasing, link: `${prefix}/releasing` },
+        { text: groups.intro[1], link: `${prefix}/getting-started` },
+        { text: groups.intro[2], link: `${prefix}/comparison` },
+      ],
+    },
+    {
+      text: groups.core[0],
+      items: [
+        { text: groups.core[1], link: `${prefix}/architecture` },
+        { text: groups.core[2], link: `${prefix}/configuration` },
+      ],
+    },
+    {
+      text: groups.ops[0],
+      items: [
+        { text: groups.ops[1], link: `${prefix}/cli-and-mcp` },
+        { text: groups.ops[2], link: `${prefix}/troubleshooting` },
+        { text: groups.ops[3], link: `${prefix}/releasing` },
       ],
     },
   ];
@@ -51,7 +70,7 @@ function toRoute(relativePath: string): string {
   return relativePath.replace(/(^|\/)index\.md$/, "$1").replace(/\.md$/, "");
 }
 
-export default defineConfig({
+export default withMermaid(defineConfig({
   base,
   cleanUrls: true,
   lastUpdated: true,
@@ -59,6 +78,8 @@ export default defineConfig({
   sitemap: { hostname: site },
   rewrites: { ":page.ko.md": "ko/:page.md" },
   markdown: { config: bilingualLinks },
+  mermaid: {},
+  mermaidPlugin: { class: "vp-mermaid" },
   head: [
     [
       "link",
@@ -95,6 +116,7 @@ export default defineConfig({
   },
 
   themeConfig: {
+    outline: { level: [2, 3] },
     socialLinks: [{ icon: "github", link: repo }],
     search: { provider: "local" },
   },
@@ -110,16 +132,14 @@ export default defineConfig({
           { text: "Architecture", link: "/architecture" },
           { text: "Configuration", link: "/configuration" },
           { text: "CLI & MCP", link: "/cli-and-mcp" },
+          { text: "Troubleshooting", link: "/troubleshooting" },
           { text: "Engineering Note", link: "https://blueheartsworkshop.github.io/notes/vault-mem-local-first.html" },
         ],
-        sidebar: sidebar("", [
-          "Documentation",
-          "Getting Started",
-          "Architecture",
-          "Configuration",
-          "CLI & MCP",
-          "Releasing",
-        ]),
+        sidebar: sidebar("", {
+          intro: ["Introduction", "Getting Started", "Why Local-First & Comparison"],
+          core: ["Core Concepts", "Architecture", "Configuration"],
+          ops: ["Reference & Operations", "CLI & MCP", "Troubleshooting & Operations", "Releasing"],
+        }),
       },
     },
     ko: {
@@ -127,22 +147,21 @@ export default defineConfig({
       lang: "ko",
       description: descriptionKo,
       themeConfig: {
+        outline: { level: [2, 3], label: "이 페이지 목차" },
         nav: [
           { text: "시작하기", link: "/ko/getting-started" },
           { text: "아키텍처", link: "/ko/architecture" },
           { text: "설정", link: "/ko/configuration" },
           { text: "CLI · MCP", link: "/ko/cli-and-mcp" },
+          { text: "트러블슈팅", link: "/ko/troubleshooting" },
           { text: "엔지니어링 노트", link: "https://blueheartsworkshop.github.io/notes/vault-mem-local-first.html" },
         ],
-        sidebar: sidebar("/ko", [
-          "문서",
-          "시작하기",
-          "아키텍처",
-          "설정",
-          "CLI · MCP",
-          "릴리스",
-        ]),
+        sidebar: sidebar("/ko", {
+          intro: ["소개", "시작하기", "로컬 우선 비교 · 선택 가이드"],
+          core: ["핵심 아키텍처", "아키텍처", "설정 가이드"],
+          ops: ["레퍼런스 · 운영", "CLI · MCP", "트러블슈팅 · 운영", "릴리스"],
+        }),
       },
     },
   },
-});
+}));
