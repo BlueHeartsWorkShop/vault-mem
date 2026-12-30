@@ -25,10 +25,10 @@ afterEach(() => {
 
 function run(args: string[], input = "") {
   const result = spawnSync(process.execPath, [
-    cli, "--vault", vault, "--config", path.join(root, "config.yaml"), ...args,
+    "--no-warnings", cli, "--vault", vault, "--config", path.join(root, "config.yaml"), ...args,
   ], {
     encoding: "utf8",
-    env: { ...process.env, VAULT_MEM_EMBED_ENABLED: "false" },
+    env: { ...process.env, VAULT_MEM_EMBED_ENABLED: "false", NODE_NO_WARNINGS: "1" },
     input,
     timeout: 10_000,
   });
@@ -103,13 +103,13 @@ describe("CLI vault parity", () => {
       data: { title: first.title, project: first.project, date: first.date, source: "vault_note" },
       body: "\nBody [REDACTED]\n",
     });
-    expect(fs.statSync(first.path).mode & 0o777).toBe(0o644);
+    if (process.platform !== "win32") expect(fs.statSync(first.path).mode & 0o777).toBe(0o644);
 
     const second = JSON.parse(runOk("note", `First: ${secret}`, "--project", "Other",
       "--content", `  Follow-up ${secret}  `, "--json"));
     expect(second).toEqual({ ...first, project: "Other", appended: true });
     expect(fs.readFileSync(first.path, "utf8")).toBe(`${raw}\nFollow-up [REDACTED]\n`);
-    expect(fs.statSync(first.path).mode & 0o777).toBe(0o644);
+    if (process.platform !== "win32") expect(fs.statSync(first.path).mode & 0o777).toBe(0o644);
   });
 
   it("reads notes from files and stdin and rejects ambiguous or missing input", () => {

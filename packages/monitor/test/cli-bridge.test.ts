@@ -52,14 +52,27 @@ async function startWeb(configOverrides?: { vault?: string; configPath?: string 
 }
 
 it("invokes VAULT_MEM_BIN from web routes and MCP tools", async () => {
-  const bin = path.join(root, "vault-mem-spy");
   const log = path.join(root, "argv.jsonl");
-  fs.writeFileSync(bin, `#!/usr/bin/env node
-const fs = require("node:fs");
+  const spyBody = `const fs = require("node:fs");
 const args = process.argv.slice(2);
 fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(args) + "\\n");
 console.log(JSON.stringify(args[0] === "pages" ? [{ rel: "spy.md" }] : { source: "cli-spy" }));
-`, { mode: 0o755 });
+`;
+  let bin: string;
+  if (process.platform === "win32") {
+    // Windows cannot execute a shebang script; use a .cmd wrapper around node.
+    const spyScript = path.join(root, "vault-mem-spy.mjs");
+    fs.writeFileSync(spyScript, `import fs from "node:fs";
+const args = process.argv.slice(2);
+fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(args) + "\\n");
+console.log(JSON.stringify(args[0] === "pages" ? [{ rel: "spy.md" }] : { source: "cli-spy" }));
+`);
+    bin = path.join(root, "vault-mem-spy.cmd");
+    fs.writeFileSync(bin, `@echo off\r\n"${process.execPath}" "${spyScript}" %*\r\n`);
+  } else {
+    bin = path.join(root, "vault-mem-spy");
+    fs.writeFileSync(bin, `#!/usr/bin/env node\n${spyBody}`, { mode: 0o755 });
+  }
   vi.stubEnv("VAULT_MEM_BIN", bin);
 
   const vault = path.join(root, "vault with spaces");
