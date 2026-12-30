@@ -6,6 +6,15 @@ vault-mem의 주요 변경 사항을 기록합니다. [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-30
+
+### 변경
+
+- **Vault Mem Console**을 React 19 + Meta Astryx(`@astryxdesign/core`, `@astryxdesign/theme-neutral`, `@stylexjs/stylex` 빌드 전용 `devDependencies` — 공개 `@blueheartsworkshop/vault-mem` 패키지 런타임 의존성 추가 0건)로 전면 리디자인했습니다.
+- 기존 단일 `app.ts`를 제거하고 `packages/monitor/src/ui/`를 `App.tsx`, `main.tsx`, `i18n.ts`, `transport.ts`, `host-bridge.css`, `components/{OverviewTab,ReviewsTab,ExplorerTab,SearchTab,ActivityTab,MarkdownView}.tsx`로 모듈화했습니다.
+- 라이트/다크 호스트 테마 브릿지와 컨테이너 쿼리 기반 반응형 레이아웃(`420px`/`560px` 사이드패널 검증: 균형 잡힌 2×2 KPI 그리드, 1열 분할 스택, KPI 링크 좌측 정렬, 검색줄 줄바꿈 정리, 말줄임·배지 고정, 활동 타임스탬프 스택)을 적용했습니다.
+- 외부 CSS `url()` 및 XSS 없이 단일 인라인 `dist/dashboard.html` 번들(MCP App 10 MiB 한도 이내) 구조를 그대로 유지했습니다.
+
 ## [0.8.0] - 2026-12-30
 
 ### 추가

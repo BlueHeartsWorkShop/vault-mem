@@ -8,7 +8,7 @@ import * as esbuild from "esbuild";
 const PKG_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const DIST = path.join(PKG_ROOT, "dist");
 const TEMPLATE = path.join(PKG_ROOT, "src", "ui", "template.html");
-const APP_ENTRY = path.join(PKG_ROOT, "src", "ui", "app.ts");
+const APP_ENTRY = path.join(PKG_ROOT, "src", "ui", "main.tsx");
 const MCP_ENTRY = path.join(PKG_ROOT, "src", "mcp-bin.ts");
 const WEB_ENTRY = path.join(PKG_ROOT, "src", "web-bin.ts");
 
@@ -20,23 +20,39 @@ const DISPLAY_NAME = "Vault Mem Console";
 const DESCRIPTION = `${DISPLAY_NAME}: unified vault-mem MCP App dashboard.`;
 const writeJson = (file, value) => fs.writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`, "utf8");
 
-// 1. Self-contained dashboard HTML
+// 1. Self-contained dashboard HTML (React 19 + Astryx prebuilt CSS inlined)
 const uiBuild = await esbuild.build({
   entryPoints: [APP_ENTRY],
   bundle: true,
   write: false,
+  outdir: path.join(DIST, "__ui_tmp"),
+  entryNames: "app",
   format: "iife",
   platform: "browser",
   target: ["es2020"],
+  jsx: "automatic",
   minify: true,
+  define: { "process.env.NODE_ENV": '"production"' },
 });
-const uiJs = uiBuild.outputFiles[0].text.replace(/<\/script>/gi, "<\\/script>");
-const template = fs.readFileSync(TEMPLATE, "utf8");
-const marker = "<!-- APP_SCRIPT -->";
-if (!template.includes(marker)) {
-  throw new Error(`Missing ${marker} in ${TEMPLATE}`);
+const jsFile = uiBuild.outputFiles.find((f) => f.path.endsWith(".js"));
+const cssFile = uiBuild.outputFiles.find((f) => f.path.endsWith(".css"));
+if (!jsFile) {
+  throw new Error("esbuild did not produce a JS bundle for dashboard UI");
 }
-const html = template.replace(marker, () => `<script>${uiJs}</script>`);
+const uiJs = jsFile.text.replace(/<\/script>/gi, "<\\/script>");
+const uiCss = (cssFile ? cssFile.text : "").replace(/<\/style>/gi, "<\\/style>");
+const template = fs.readFileSync(TEMPLATE, "utf8");
+const styleMarker = "<!-- APP_STYLE -->";
+const scriptMarker = "<!-- APP_SCRIPT -->";
+if (!template.includes(styleMarker)) {
+  throw new Error(`Missing ${styleMarker} in ${TEMPLATE}`);
+}
+if (!template.includes(scriptMarker)) {
+  throw new Error(`Missing ${scriptMarker} in ${TEMPLATE}`);
+}
+const html = template
+  .replace(styleMarker, () => `<style>${uiCss}</style>`)
+  .replace(scriptMarker, () => `<script>${uiJs}</script>`);
 fs.writeFileSync(path.join(DIST, "dashboard.html"), html, "utf8");
 
 // 2. MCP server bundle with shebang banner

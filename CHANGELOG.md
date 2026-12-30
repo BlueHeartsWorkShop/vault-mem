@@ -6,6 +6,15 @@ This file records notable changes to vault-mem. It follows [Keep a Changelog](ht
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-30
+
+### Changed
+
+- Redesigned **Vault Mem Console** with React 19 and Meta Astryx (`@astryxdesign/core`, `@astryxdesign/theme-neutral`, and `@stylexjs/stylex` as build-time `devDependencies` only — zero new runtime dependencies on the published `@blueheartsworkshop/vault-mem` package).
+- Modularized `packages/monitor/src/ui/` into `App.tsx`, `main.tsx`, `i18n.ts`, `transport.ts`, `host-bridge.css`, and `components/{OverviewTab,ReviewsTab,ExplorerTab,SearchTab,ActivityTab,MarkdownView}.tsx`, replacing the monolithic `app.ts`.
+- Added light/dark theme host bridging and container-query responsive layouts verified across desktop and narrow side-panel viewports (`420px` / `560px`): balanced 2×2 KPI grids, single-column split stacks, flush-left KPI links, clean search row wrapping, ellipsis truncation with pinned badges, and stacked activity timestamps.
+- Preserved the single self-contained inline `dist/dashboard.html` bundle (within the MCP App 10 MiB limit) with zero external CSS `url()` references and verified XSS safety.
+
 ## [0.8.0] - 2026-12-30
 
 ### Added
