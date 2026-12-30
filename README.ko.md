@@ -4,6 +4,7 @@
 [![CI](https://github.com/BlueHeartsWorkShop/vault-mem/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/BlueHeartsWorkShop/vault-mem/actions/workflows/ci.yml)
 [![Release](https://github.com/BlueHeartsWorkShop/vault-mem/actions/workflows/release.yml/badge.svg)](https://github.com/BlueHeartsWorkShop/vault-mem/actions/workflows/release.yml)
 [![Docs](https://img.shields.io/badge/docs-GitHub%20Pages-0284c7?logo=githubpages)](https://blueheartsworkshop.github.io/vault-mem/ko/)
+[![Glama MCP](https://glama.ai/mcp/servers/BlueHeartsWorkShop/vault-mem/badges/score.svg)](https://glama.ai/mcp/servers/BlueHeartsWorkShop/vault-mem)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/LICENSE)
 
 [English](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/README.md) · [문서 사이트](https://blueheartsworkshop.github.io/vault-mem/ko/) · [시작하기](#시작하기) · [CLI 및 MCP](#cli-및-mcp) · [설정](#설정) · [아키텍처](#아키텍처) · [변경 이력](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/CHANGELOG.ko.md)
