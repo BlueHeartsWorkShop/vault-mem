@@ -74,6 +74,15 @@ Rust stable을 사용한다면 저장소를 체크아웃한 뒤 `cargo build --r
 - **네이티브 MCP 서버.** 클라이언트 실행 명령을 `vault-mem-mcp`, 인수를 `mcp`로 설정하면 stdio를 통해 `vault_search`, `vault_index`, `vault_note`를 사용할 수 있습니다.
 - **네이티브 CLI.** `vault-mem-mcp`는 `search`, `toc`, `note`, `context` 명령도 제공합니다. 인덱싱과 지식 처리 파이프라인은 계속 npm CLI를 사용합니다.
 
+## v0.10.0의 새 기능
+
+- **검색 범위 지정.** `--project`, `--category`, `--tag`, `--since YYYY-MM-DD`로 결과를 필터링합니다. `search.projectBoost`로 현재 프로젝트의 검색 결과에 가중치를 줄 수 있습니다.
+- **위키링크 그래프.** SQLite에 나가는 링크와 백링크를 인덱싱합니다. `vault-mem page <wiki/path.md> --links`로 두 종류의 링크를 확인할 수 있습니다. 에이전트 모드의 `compile`은 `get_backlinks`로 백링크를 따라갑니다.
+- **시간 기반 유효성.** 프런트매터에 `valid_until`, `review_after`, `verified_at`을 기록합니다. `vault-mem lint`는 유효기간이 지났거나 재검토가 필요한 페이지를 검토 큐에 추가합니다. `search.recencyDecay`를 켜면 최근 지식에 더 높은 가중치를 줍니다.
+- **점진적 정보 공개.** Node와 Rust CLI에서는 `search --compact`를, 각 MCP 서버의 `vault_search`에서는 `compact: true`를 사용하세요. `vault-mem timeline <wiki/path.md>` 또는 Node MCP 도구 `vault_timeline`으로 페이지 이력을 확인합니다.
+- **Core ↔ Archival 연동.** `vault-mem offload <file>`로 `MEMORY.md`나 `CLAUDE.md`의 섹션을 볼트로 옮길 때의 diff를 미리 봅니다. `--apply`는 `0600` 권한으로 백업한 뒤 변경을 적용합니다. 원본 파일은 `--restore <backup-file> --apply`로 복원합니다.
+- **지식 공백과 재정렬.** `vault-mem gaps`와 Monitor Overview의 Knowledge Gaps 카드에서 결과가 없거나 신뢰도가 낮은 검색어를 확인합니다. `search.rerank.enabled`를 켜고 `llm` 또는 `http` 프로바이더를 선택해 검색 결과를 재정렬할 수 있습니다.
+
 ## 주요 기능
 
 - **다국어 검색.** SQLite FTS5와 라틴 문자, 한국어, CJK 문자용 토크나이저로 Markdown을 인덱싱합니다. OpenAI 호환 또는 Ollama 임베딩을 연결하면 키워드 검색과 벡터 검색 결과를 Reciprocal Rank Fusion으로 결합합니다.
@@ -94,8 +103,8 @@ CLI는 `--config`, `VAULT_MEM_CONFIG` 순서로 설정 경로를 확인합니다
 | 패키지 | 소스 | 역할 |
 | --- | --- | --- |
 | [`@blueheartsworkshop/vault-mem`](https://www.npmjs.com/package/@blueheartsworkshop/vault-mem) | [`packages/cli`](https://github.com/BlueHeartsWorkShop/vault-mem/tree/main/packages/cli) | CLI, stdio MCP 서버, 에이전트 설정 |
-| [`@blueheartsworkshop/vault-mem-core`](https://www.npmjs.com/package/@blueheartsworkshop/vault-mem-core) *(내부 전용 · v0.8.0부터 `@blueheartsworkshop/vault-mem/core`로 통합)* | [`packages/core`](https://github.com/BlueHeartsWorkShop/vault-mem/tree/main/packages/core) | 검색, 수집, 파이프라인을 위한 TypeScript SDK |
-| [`@blueheartsworkshop/vault-mem-monitor`](https://www.npmjs.com/package/@blueheartsworkshop/vault-mem-monitor) *(내부 전용 · v0.8.0부터 `@blueheartsworkshop/vault-mem`으로 통합)* | [`packages/monitor`](https://github.com/BlueHeartsWorkShop/vault-mem/tree/main/packages/monitor) | 통합 MCP App 및 로컬 웹 대시보드 |
+| `@blueheartsworkshop/vault-mem-core` *(내부 전용 · v0.8.0부터 `@blueheartsworkshop/vault-mem/core`로 통합)* | [`packages/core`](https://github.com/BlueHeartsWorkShop/vault-mem/tree/main/packages/core) | 검색, 수집, 파이프라인을 위한 TypeScript SDK |
+| `@blueheartsworkshop/vault-mem-monitor` *(내부 전용 · v0.8.0부터 `@blueheartsworkshop/vault-mem`으로 통합)* | [`packages/monitor`](https://github.com/BlueHeartsWorkShop/vault-mem/tree/main/packages/monitor) | 통합 MCP App 및 로컬 웹 대시보드 |
 | `vault-mem-cli` | [`crates/vault-mem-cli`](https://github.com/BlueHeartsWorkShop/vault-mem/tree/main/crates/vault-mem-cli) | Rust 네이티브 `vault-mem-mcp`: CLI(`search`, `toc`, `note`, `context`) 및 stdio MCP 서버(`vault_search`, `vault_index`, `vault_note`) |
 
 ## 문서

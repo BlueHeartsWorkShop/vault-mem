@@ -74,6 +74,15 @@ The native companion searches the same `.vault-mem/search.db` that `vault-mem in
 - **Native MCP server.** Set your client's command to `vault-mem-mcp` with the argument `mcp` to expose `vault_search`, `vault_index`, and `vault_note` over stdio.
 - **Native CLI.** `vault-mem-mcp` also provides `search`, `toc`, `note`, and `context`. Indexing and the knowledge pipeline still use the npm CLI.
 
+## What's new in v0.10.0
+
+- **Scoped search.** Filter by `--project`, `--category`, `--tag`, or `--since YYYY-MM-DD`. Search can boost matches from the current project via `search.projectBoost`.
+- **Wikilink graph.** SQLite indexes outgoing links and backlinks. Inspect both with `vault-mem page <wiki/path.md> --links`. Agent-mode compile can follow backlinks with `get_backlinks`.
+- **Temporal validity.** Track `valid_until`, `review_after`, and `verified_at` in frontmatter. `vault-mem lint` queues stale pages for review. Enable `search.recencyDecay` to favor recent knowledge.
+- **Progressive disclosure.** Use `search --compact` in the Node and Rust CLIs or `compact: true` with `vault_search` on either MCP server. View a page's history with `vault-mem timeline <wiki/path.md>` or the Node MCP tool `vault_timeline`.
+- **Core ↔ Archival bridge.** `vault-mem offload <file>` previews a diff for moving sections from `MEMORY.md` or `CLAUDE.md` into the vault. `--apply` saves a `0600` backup and writes the changes. Use `--restore <backup-file> --apply` to restore the source file.
+- **Knowledge gaps and reranking.** See missed or low-confidence queries in `vault-mem gaps` and the Knowledge Gaps card in Monitor Overview. Opt in via `search.rerank.enabled` with the `llm` or `http` provider.
+
 ## Key Features
 
 - **Multilingual search.** Index Markdown with SQLite FTS5 and tokenization for Latin text, Korean, and CJK scripts. Optional OpenAI-compatible or Ollama embeddings add vector search with reciprocal rank fusion.
@@ -94,8 +103,8 @@ Markdown is the source of truth. The TypeScript core builds the SQLite search in
 | Package | Source | Role |
 | --- | --- | --- |
 | [`@blueheartsworkshop/vault-mem`](https://www.npmjs.com/package/@blueheartsworkshop/vault-mem) | [`packages/cli`](https://github.com/BlueHeartsWorkShop/vault-mem/tree/main/packages/cli) | CLI, stdio MCP server, and agent setup |
-| [`@blueheartsworkshop/vault-mem-core`](https://www.npmjs.com/package/@blueheartsworkshop/vault-mem-core) *(internal; bundled in `@blueheartsworkshop/vault-mem/core` since v0.8.0)* | [`packages/core`](https://github.com/BlueHeartsWorkShop/vault-mem/tree/main/packages/core) | TypeScript SDK for search, ingestion, and pipelines |
-| [`@blueheartsworkshop/vault-mem-monitor`](https://www.npmjs.com/package/@blueheartsworkshop/vault-mem-monitor) *(internal; bundled in `@blueheartsworkshop/vault-mem` since v0.8.0)* | [`packages/monitor`](https://github.com/BlueHeartsWorkShop/vault-mem/tree/main/packages/monitor) | Unified MCP App and local web dashboard |
+| `@blueheartsworkshop/vault-mem-core` *(internal; bundled in `@blueheartsworkshop/vault-mem/core` since v0.8.0)* | [`packages/core`](https://github.com/BlueHeartsWorkShop/vault-mem/tree/main/packages/core) | TypeScript SDK for search, ingestion, and pipelines |
+| `@blueheartsworkshop/vault-mem-monitor` *(internal; bundled in `@blueheartsworkshop/vault-mem` since v0.8.0)* | [`packages/monitor`](https://github.com/BlueHeartsWorkShop/vault-mem/tree/main/packages/monitor) | Unified MCP App and local web dashboard |
 | `vault-mem-cli` | [`crates/vault-mem-cli`](https://github.com/BlueHeartsWorkShop/vault-mem/tree/main/crates/vault-mem-cli) | Native Rust `vault-mem-mcp`: CLI (`search`, `toc`, `note`, `context`) and stdio MCP server (`vault_search`, `vault_index`, `vault_note`) |
 
 ## Documentation

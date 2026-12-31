@@ -18,7 +18,7 @@ import { readVaultToc, saveVaultNote } from "./vault-ops.js";
 export function createVaultMcpServer(configOverrides?: ConfigOverrides): McpServer {
   const server = new McpServer({
     name: "vault-mem",
-    version: "0.9.1",
+    version: "0.10.0",
   });
 
   server.registerTool(

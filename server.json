@@ -8,12 +8,12 @@
     "url": "https://github.com/BlueHeartsWorkShop/vault-mem",
     "source": "github"
   },
-  "version": "0.9.1",
+  "version": "0.10.0",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "@blueheartsworkshop/vault-mem",
-      "version": "0.9.1",
+      "version": "0.10.0",
       "transport": {
         "type": "stdio"
       },

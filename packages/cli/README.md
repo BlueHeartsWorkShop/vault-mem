@@ -28,6 +28,15 @@ VAULT_MEM_VAULT="$PWD/demo-vault" vault-mem search "SQLite" --k 5
 
 `index` runs the sync pipeline and rebuilds the SQLite index. `sync` is an alias for the same pipeline. Add `--json` to `search` for structured output (active hits with queued supersede proposals include `pendingSupersede` notices).
 
+## What's new in v0.10.0
+
+- **Scoped search.** Filter by `--project`, `--category`, `--tag`, or `--since YYYY-MM-DD`. Search can boost matches from the current project via `search.projectBoost`.
+- **Wikilink graph.** SQLite indexes outgoing links and backlinks. Inspect both with `vault-mem page <wiki/path.md> --links`. Agent-mode compile can follow backlinks with `get_backlinks`.
+- **Temporal validity.** Track `valid_until`, `review_after`, and `verified_at` in frontmatter. `vault-mem lint` queues stale pages for review. Enable `search.recencyDecay` to favor recent knowledge.
+- **Progressive disclosure.** Use `search --compact` in the Node and Rust CLIs or `compact: true` with `vault_search` on either MCP server. View a page's history with `vault-mem timeline <wiki/path.md>` or the Node MCP tool `vault_timeline`.
+- **Core ↔ Archival bridge.** `vault-mem offload <file>` previews a diff for moving sections from `MEMORY.md` or `CLAUDE.md` into the vault. `--apply` saves a `0600` backup and writes the changes. Use `--restore <backup-file> --apply` to restore the source file.
+- **Knowledge gaps and reranking.** See missed or low-confidence queries in `vault-mem gaps` and the Knowledge Gaps card in Monitor Overview. Opt in via `search.rerank.enabled` with the `llm` or `http` provider.
+
 ## Commands
 
 ```text
@@ -35,11 +44,16 @@ vault-mem install [<dir> | --vault <dir>] [--locale en|ko] [--no-plugin]
 vault-mem uninstall [--keep-config] [--remove-vault] [--remove-global] [--dry-run] [--json]
 vault-mem init [<dir> | --vault <dir>] [--locale en|ko]
 vault-mem config <path|show|migrate|init-vault|schema>
-vault-mem search <query> [--k 5] [--exclude-superseded] [--full] [--json]
+vault-mem search <query> [--k 5] [--project <name>] [--category <cat>] [--tag <tag>]
+                 [--since <YYYY-MM-DD>] [--compact] [--exclude-superseded] [--full] [--json]
 vault-mem toc [--filter <keyword>] [--json]
 vault-mem note <title> [--project <name>] [--content <text> | --file <path> | stdin] [--json]
 vault-mem pages [--status <active|superseded|deprecated|all>] [--category <cat>] [--json]
-vault-mem page <wiki/path.md> [--json]
+vault-mem page <wiki/path.md> [--links | --raw] [--json]
+vault-mem timeline <wiki/path.md> [--limit <1..100>] [--json]
+vault-mem offload <file> [--apply | --dry-run]
+vault-mem offload <file> --restore <backup-file> [--apply | --dry-run]
+vault-mem gaps [--limit <1..100>] [--dismiss <query> | --clear] [--json]
 vault-mem index | sync
 vault-mem promote [--dry-run]
 vault-mem compile [--dry-run] [--agent | --single] [--max-steps <1..6>]

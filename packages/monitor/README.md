@@ -1,11 +1,10 @@
 # @blueheartsworkshop/vault-mem-monitor
 
-[![npm version](https://img.shields.io/npm/v/@blueheartsworkshop/vault-mem-monitor)](https://www.npmjs.com/package/@blueheartsworkshop/vault-mem-monitor)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 
 [한국어](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/packages/monitor/README.ko.md) · [View on GitHub](https://github.com/BlueHeartsWorkShop/vault-mem/tree/main/packages/monitor)
 
-A local status dashboard (**Vault Mem Console**, built with React 19 and Meta Astryx) for vault-mem. It reports provider health, scheduler and job-lock state, vault and `search.db` statistics, Git state, and recent events. It also supports maintenance actions, search tests, and `pendingSupersede` review links in the dashboard or MCP App.
+A local status dashboard (**Vault Mem Console**, built with React 19 and Meta Astryx) for vault-mem. It reports provider health, scheduler and job-lock state, vault and `search.db` statistics, knowledge gaps, Git state, and recent events. It also supports maintenance actions, search tests (including reranked badges), and `pendingSupersede` / stale review links in the dashboard or MCP App.
 
 The Monitor uses the same declarative configuration. It searches for `config.yaml`, `config.yml`, then `config.json` and applies allowlisted per-vault `vault-mem.yaml` overrides.
 
@@ -13,11 +12,7 @@ The Monitor uses the same declarative configuration. It searches for `config.yam
 
 Requires Node.js 22.13.0 or newer.
 
-```sh
-npm install @blueheartsworkshop/vault-mem-monitor
-```
-
-To start the web dashboard, use the CLI package:
+`@blueheartsworkshop/vault-mem-monitor` is bundled inside the unified `@blueheartsworkshop/vault-mem` package — there is no need to install it separately:
 
 ```sh
 npm install --global @blueheartsworkshop/vault-mem
@@ -28,7 +23,7 @@ Open `http://127.0.0.1:4173`. The web server accepts loopback hosts only and val
 
 ## CLI bridge transport
 
-Since v0.7.0, the web UI and MCP App run vault operations through `vault-mem` CLI subprocesses by default. This package does not include the CLI, so install it too:
+Since v0.7.0, the web UI and MCP App run vault operations through `vault-mem` CLI subprocesses by default. Install the unified package (which includes both the CLI and Monitor):
 
 ```sh
 npm install --global @blueheartsworkshop/vault-mem
@@ -43,10 +38,10 @@ Without `VAULT_MEM_BIN`, the Monitor looks for the workspace or installed CLI pa
 
 ## MCP App server
 
-Run the bundled stdio server from the package directory:
+Use the unified MCP server (`vault-mem mcp`), which includes both knowledge tools and Monitor UI tools:
 
 ```sh
-node --no-warnings ./node_modules/@blueheartsworkshop/vault-mem-monitor/dist/mcp-server.mjs
+vault-mem mcp
 ```
 
 Configure the absolute package path in an MCP client. The public tools are:

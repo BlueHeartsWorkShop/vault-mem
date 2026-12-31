@@ -6,6 +6,22 @@ This file records notable changes to vault-mem. It follows [Keep a Changelog](ht
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-31
+
+### Added
+
+- **Scoped Search Filters & Project Boost**: Filter searches by `--project`, `--category`, `--tag`, and `--since <YYYY-MM-DD>`, with automatic git-root project boost (`search.projectBoost`, `--no-project-boost`) across SQLite schema v2+, TS CLI/MCP, Rust CLI/MCP, and Monitor Search Inspector.
+- **SQLite Wikilink Graph & Backlinks**: Added schema v3 `links` table tracking wikilinks and `superseded_by` references, `page --links` / `raw` / JSON link metadata, Monitor Explorer connections panel, and bounded `compile` agent `get_backlinks` tool.
+- **Temporal Validity & Recency Decay**: Added schema v4 `valid_until`, `review_after`, and `verified_at` tracking, `lint` stale review queueing (verifiable in Monitor Reviews), and opt-in category-aware `search.recencyDecay` (`--no-recency-decay`).
+- **Progressive Disclosure & Page Timeline**: Added `search --compact` / `vault_search(compact: true)` across TS CLI, TS MCP, and Rust CLI/MCP (~50 tokens/result index snippets), plus `vault-mem timeline <wiki/path.md>` / `vault_timeline` combining git `--follow` history, multi-hop `replaces`/`superseded_by` lineage, date metadata, and connected links.
+- **Core ↔ Archival Offload Bridge**: Added `vault-mem offload <file>` with code-fence-aware lossless Markdown parsing, secret/optional-PII (`ingestors.redactPii`) redaction, dry-run unified diff preview, `0o600` backup protection (`.vault-mem/backups/` excluded from git staging), atomic pointer replacement, search indexing, and `--restore <backup-file>`.
+- **Knowledge Gap Tracking & Optional Search Reranker**: Added schema v5 `search_gaps` table (`vault-mem gaps`, Monitor Overview Knowledge Gaps card, `status` summary) and opt-in `search.rerank` (`llm`/`http` providers, fail-open fallback, vault-override secret isolation, `--rerank`/`--no-rerank`, Search Inspector `reranked` badge).
+
+### Changed
+
+- Updated `packages/core/README{,.ko}.md` and `packages/monitor/README{,.ko}.md` to remove outdated standalone install instructions and reflect the unified `@blueheartsworkshop/vault-mem` package, and refreshed root/CLI READMEs for v0.10.0.
+- Aligned `.github/workflows/{ci,pages,release}.yml` to `actions/checkout@v5`, `actions/setup-node@v5`, Node 24, and pnpm 10 while preserving npm OIDC Trusted Publishing.
+
 ## [0.9.1] - 2026-12-30
 
 ### Added

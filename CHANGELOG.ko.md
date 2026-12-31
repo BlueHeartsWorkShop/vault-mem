@@ -6,6 +6,22 @@ vault-mem의 주요 변경 사항을 기록합니다. [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-31
+
+### 추가
+
+- **스코프 검색 필터 & 프로젝트 부스트**: `--project`, `--category`, `--tag`, `--since <YYYY-MM-DD>` 필터와 Git 루트 기반 자동 프로젝트 부스트(`search.projectBoost`, `--no-project-boost`)를 SQLite 스키마 v2+, TS CLI/MCP, Rust CLI/MCP, Monitor 검색 검사기에 추가했습니다.
+- **SQLite 위키링크 그래프 & 백링크**: 위키링크와 `superseded_by` 참조를 추적하는 스키마 v3 `links` 테이블, `page --links` / `raw` / JSON 링크 메타데이터, Monitor 탐색기 연결 문서 패널, 제한적 `compile` 에이전트 `get_backlinks` 도구를 추가했습니다.
+- **시간축 유효성 & 최신성 감쇠**: 스키마 v4 `valid_until`, `review_after`, `verified_at` 필드, `lint` 만료·재검토 큐 연결(Monitor 검토 탭 승인 지원), 선택형 카테고리별 `search.recencyDecay`(`--no-recency-decay`)를 추가했습니다.
+- **프로그래시브 디스클로저 & 문서 타임라인**: TS CLI, TS MCP, Rust CLI/MCP 패리티로 `search --compact` / `vault_search(compact: true)`(항목당 ~50토큰 스니펫)를 추가하고, `git --follow` 이력·다중 홉 `replaces`/`superseded_by` 계보·날짜 메타·연결 링크를 통합하는 `vault-mem timeline <wiki/path.md>` / `vault_timeline`을 구현했습니다.
+- **Core ↔ Archival 오프로드 브릿지**: 코드 펜스를 인식하는 무손실 마크다운 파서, 시크릿·선택형 PII(`ingestors.redactPii`) 마스킹, dry-run 통합 diff 미리보기, `0o600` 원본 백업(`.vault-mem/backups/` Git 스테이징 차단), 원자적 포인터 교체, 검색 색인 갱신, `--restore <backup-file>` 복원을 갖춘 `vault-mem offload <file>`을 추가했습니다.
+- **지식 공백 추적 & 선택형 검색 리랭커**: 스키마 v5 `search_gaps` 테이블(`vault-mem gaps`, Monitor 개요 Knowledge Gaps 카드, `status` 요약)과 opt-in `search.rerank`(`llm`/`http` 프로바이더, fail-open 폴백, 볼트 재정의 시크릿 격리, `--rerank`/`--no-rerank`, 검색 검사기 `reranked` 배지)를 추가했습니다.
+
+### 변경
+
+- `packages/core/README{,.ko}.md` 및 `packages/monitor/README{,.ko}.md`의 구 개별 설치 안내를 제거하고 통합 `@blueheartsworkshop/vault-mem` 패키지 기준으로 정리했으며, 루트/CLI README를 v0.10.0 기능에 맞게 갱신했습니다.
+- `.github/workflows/{ci,pages,release}.yml`을 `actions/checkout@v5`, `actions/setup-node@v5`, Node 24, pnpm 10으로 정렬했습니다(npm OIDC Trusted Publishing 유지).
+
 ## [0.9.1] - 2026-12-30
 
 ### 추가

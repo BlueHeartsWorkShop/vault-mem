@@ -1,11 +1,10 @@
 # @blueheartsworkshop/vault-mem-monitor
 
-[![npm version](https://img.shields.io/npm/v/@blueheartsworkshop/vault-mem-monitor)](https://www.npmjs.com/package/@blueheartsworkshop/vault-mem-monitor)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 
 [English](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/packages/monitor/README.md) · [GitHub에서 보기](https://github.com/BlueHeartsWorkShop/vault-mem/tree/main/packages/monitor)
 
-vault-mem용 로컬 상태 대시보드(**Vault Mem Console**, React 19 + Meta Astryx 기반)입니다. 프로바이더 상태, 스케줄러와 작업 잠금 상태, 저장소 및 `search.db` 통계, Git 상태, 최근 이벤트를 보여줍니다. 대시보드와 MCP App에서 유지보수 작업, 검색 테스트, `pendingSupersede` 검토 직행 링크도 지원합니다.
+vault-mem용 로컬 상태 대시보드(**Vault Mem Console**, React 19 + Meta Astryx 기반)입니다. 프로바이더 상태, 스케줄러와 작업 잠금 상태, 저장소 및 `search.db` 통계, 지식 공백(Knowledge Gaps), Git 상태, 최근 이벤트를 보여줍니다. 대시보드와 MCP App에서 유지보수 작업, 검색 테스트(리랭킹 배지 포함), `pendingSupersede` 및 만료·재검토 직행 링크도 지원합니다.
 
 Monitor는 동일한 선언형 설정을 사용합니다. 검색 순서는 `config.yaml` → `config.yml` → `config.json`이며, 볼트별 `vault-mem.yaml`에서 허용된 항목을 재정의할 수 있습니다.
 
@@ -13,11 +12,7 @@ Monitor는 동일한 선언형 설정을 사용합니다. 검색 순서는 `conf
 
 Node.js 22.13.0 이상이 필요합니다.
 
-```sh
-npm install @blueheartsworkshop/vault-mem-monitor
-```
-
-웹 대시보드를 시작하려면 CLI 패키지를 사용하세요.
+`@blueheartsworkshop/vault-mem-monitor`는 통합 `@blueheartsworkshop/vault-mem` 패키지에 포함되어 있으므로 별도로 설치할 필요가 없습니다.
 
 ```sh
 npm install --global @blueheartsworkshop/vault-mem
@@ -28,7 +23,7 @@ vault-mem monitor --port 4173
 
 ## CLI 브리지 전송 방식
 
-v0.7.0부터 웹 UI와 MCP App은 기본적으로 `vault-mem` CLI 서브프로세스로 볼트 작업을 실행합니다. 이 패키지에는 CLI가 포함되지 않으므로 함께 설치하세요.
+v0.7.0부터 웹 UI와 MCP App은 기본적으로 `vault-mem` CLI 서브프로세스로 볼트 작업을 실행합니다. CLI와 Monitor가 모두 포함된 통합 패키지를 설치하세요.
 
 ```sh
 npm install --global @blueheartsworkshop/vault-mem
@@ -43,10 +38,10 @@ npm install --global @blueheartsworkshop/vault-mem
 
 ## MCP App 서버
 
-패키지 디렉터리에서 번들 stdio 서버를 실행할 수 있습니다.
+지식 도구와 Monitor UI 도구가 통합된 MCP 서버(`vault-mem mcp`)를 실행하세요.
 
 ```sh
-node --no-warnings ./node_modules/@blueheartsworkshop/vault-mem-monitor/dist/mcp-server.mjs
+vault-mem mcp
 ```
 
 MCP 클라이언트에는 절대 패키지 경로를 설정하세요. 공개 도구는 다음과 같습니다.

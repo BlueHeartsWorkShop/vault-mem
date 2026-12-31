@@ -28,6 +28,15 @@ VAULT_MEM_VAULT="$PWD/demo-vault" vault-mem search "SQLite" --k 5
 
 `index`는 동기화 파이프라인을 실행하고 SQLite 인덱스를 다시 만듭니다. `sync`는 같은 파이프라인의 별칭입니다. 구조화된 출력을 위해 `search`에 `--json`을 사용할 수 있습니다(대기 중인 대체 제안이 있는 활성 결과에는 `pendingSupersede` 알림이 포함됩니다).
 
+## v0.10.0의 새 기능
+
+- **검색 범위 지정.** `--project`, `--category`, `--tag`, `--since YYYY-MM-DD`로 결과를 필터링합니다. `search.projectBoost`로 현재 프로젝트의 검색 결과에 가중치를 줄 수 있습니다.
+- **위키링크 그래프.** SQLite에 나가는 링크와 백링크를 인덱싱합니다. `vault-mem page <wiki/path.md> --links`로 두 종류의 링크를 확인할 수 있습니다. 에이전트 모드의 `compile`은 `get_backlinks`로 백링크를 따라갑니다.
+- **시간 기반 유효성.** 프런트매터에 `valid_until`, `review_after`, `verified_at`을 기록합니다. `vault-mem lint`는 유효기간이 지났거나 재검토가 필요한 페이지를 검토 큐에 추가합니다. `search.recencyDecay`를 켜면 최근 지식에 더 높은 가중치를 줍니다.
+- **점진적 정보 공개.** Node와 Rust CLI에서는 `search --compact`를, 각 MCP 서버의 `vault_search`에서는 `compact: true`를 사용하세요. `vault-mem timeline <wiki/path.md>` 또는 Node MCP 도구 `vault_timeline`으로 페이지 이력을 확인합니다.
+- **Core ↔ Archival 연동.** `vault-mem offload <file>`로 `MEMORY.md`나 `CLAUDE.md`의 섹션을 볼트로 옮길 때의 diff를 미리 봅니다. `--apply`는 `0600` 권한으로 백업한 뒤 변경을 적용합니다. 원본 파일은 `--restore <backup-file> --apply`로 복원합니다.
+- **지식 공백과 재정렬.** `vault-mem gaps`와 Monitor Overview의 Knowledge Gaps 카드에서 결과가 없거나 신뢰도가 낮은 검색어를 확인합니다. `search.rerank.enabled`를 켜고 `llm` 또는 `http` 프로바이더를 선택해 검색 결과를 재정렬할 수 있습니다.
+
 ## 명령어
 
 ```text
@@ -35,11 +44,16 @@ vault-mem install [<dir> | --vault <dir>] [--locale en|ko] [--no-plugin]
 vault-mem uninstall [--keep-config] [--remove-vault] [--remove-global] [--dry-run] [--json]
 vault-mem init [<dir> | --vault <dir>] [--locale en|ko]
 vault-mem config <path|show|migrate|init-vault|schema>
-vault-mem search <query> [--k 5] [--exclude-superseded] [--full] [--json]
+vault-mem search <query> [--k 5] [--project <name>] [--category <cat>] [--tag <tag>]
+                 [--since <YYYY-MM-DD>] [--compact] [--exclude-superseded] [--full] [--json]
 vault-mem toc [--filter <keyword>] [--json]
 vault-mem note <title> [--project <name>] [--content <text> | --file <path> | stdin] [--json]
 vault-mem pages [--status <active|superseded|deprecated|all>] [--category <cat>] [--json]
-vault-mem page <wiki/path.md> [--json]
+vault-mem page <wiki/path.md> [--links | --raw] [--json]
+vault-mem timeline <wiki/path.md> [--limit <1..100>] [--json]
+vault-mem offload <file> [--apply | --dry-run]
+vault-mem offload <file> --restore <backup-file> [--apply | --dry-run]
+vault-mem gaps [--limit <1..100>] [--dismiss <query> | --clear] [--json]
 vault-mem index | sync
 vault-mem promote [--dry-run]
 vault-mem compile [--dry-run] [--agent | --single] [--max-steps <1..6>]

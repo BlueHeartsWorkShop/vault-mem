@@ -46,4 +46,4 @@ The server implements `initialize`, `ping`, `tools/list`, and `tools/call`.
 
 The config file is `VAULT_MEM_CONFIG` if set. Otherwise the binary looks in `$XDG_CONFIG_HOME/vault-mem` (default `~/.config/vault-mem`) for `config.yaml` → `config.yml` → `config.json`. `VAULT_MEM_VAULT` overrides the vault path, and a per-vault `vault-mem.yaml` can override allowlisted settings. Configuration and vault data must be readable by the local process.
 
-[Getting started](../../docs/getting-started.md) · [CLI and MCP reference](../../docs/cli-and-mcp.md) · [Configuration](../../docs/configuration.md)
+[Getting started](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/docs/getting-started.md) · [CLI and MCP reference](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/docs/cli-and-mcp.md) · [Configuration](https://github.com/BlueHeartsWorkShop/vault-mem/blob/main/docs/configuration.md)
