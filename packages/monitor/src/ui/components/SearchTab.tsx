@@ -12,7 +12,7 @@ import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { VStack } from "@astryxdesign/core/VStack";
 import type { Locale, SearchResponse } from "@blueheartsworkshop/vault-mem-core";
-import { formatPercent, isStaleStatus, translate, type Label } from "../i18n.js";
+import { formatPercent, isStaleStatus, labelCategory, translate, type Label } from "../i18n.js";
 
 type Props = {
   locale: Locale;
@@ -28,6 +28,16 @@ type Props = {
   onSearch: () => void;
   onOpenPage: (rel: string) => void;
   onOpenReview: (reviewId: string) => void;
+  // scoped search filters
+  project: string;
+  category: string;
+  tag: string;
+  since: string;
+  onProjectChange: (next: string) => void;
+  onCategoryChange: (next: string) => void;
+  onTagChange: (next: string) => void;
+  onSinceChange: (next: string) => void;
+  onClearFilters: () => void;
 };
 
 function renderHighlighted(text: string, query: string): React.ReactNode {
@@ -62,6 +72,15 @@ export function SearchTab({
   onSearch,
   onOpenPage,
   onOpenReview,
+  project,
+  category,
+  tag,
+  since,
+  onProjectChange,
+  onCategoryChange,
+  onTagChange,
+  onSinceChange,
+  onClearFilters,
 }: Props): React.ReactElement {
   const tr = (k: Label) => translate(locale, k);
   const results = response?.results ?? [];
@@ -119,6 +138,60 @@ export function SearchTab({
               value={excludeSuperseded}
               onChange={onExcludeChange}
             />
+
+            <HStack wrap="wrap" gap={2} vAlign="end">
+              <Selector
+                label={tr("category")}
+                isLabelHidden
+                size="sm"
+                value={category}
+                onChange={(v) => onCategoryChange(v ?? "")}
+                options={[
+                  { value: "", label: tr("allCategories") },
+                  { value: "howto", label: labelCategory(locale, "howto") },
+                  { value: "concepts", label: labelCategory(locale, "concepts") },
+                  { value: "projects", label: labelCategory(locale, "projects") },
+                  { value: "decisions", label: labelCategory(locale, "decisions") },
+                  { value: "queries", label: labelCategory(locale, "queries") },
+                  { value: "other", label: labelCategory(locale, "other") },
+                ]}
+              />
+              <TextInput
+                label={tr("project")}
+                isLabelHidden
+                size="sm"
+                value={project}
+                onChange={onProjectChange}
+                placeholder={tr("projectPlaceholder")}
+                hasClear
+              />
+              <TextInput
+                label={tr("tag")}
+                isLabelHidden
+                size="sm"
+                value={tag}
+                onChange={onTagChange}
+                placeholder={tr("tagPlaceholder")}
+                hasClear
+              />
+              <TextInput
+                label={tr("since")}
+                isLabelHidden
+                size="sm"
+                value={since}
+                onChange={onSinceChange}
+                placeholder={tr("sincePlaceholder")}
+                hasClear
+              />
+              {(project || category || tag || since) ? (
+                <Button
+                  label={tr("clearFilters")}
+                  variant="ghost"
+                  size="sm"
+                  onClick={onClearFilters}
+                />
+              ) : null}
+            </HStack>
           </VStack>
         </form>
       </Card>
@@ -165,6 +238,11 @@ export function SearchTab({
                           <Text type="code" size="sm" color="secondary">{item.rel}</Text>
                         </VStack>
                         <HStack gap={2} wrap="wrap">
+                          {item.category ? <Badge variant="neutral" label={labelCategory(locale, item.category)} /> : null}
+                          {item.project ? <Badge variant="neutral" label={item.project} /> : null}
+                          {item.updatedAt ? (
+                            <Text type="supporting" color="secondary">{item.updatedAt}</Text>
+                          ) : null}
                           {item.heading ? <Badge variant="neutral" label={item.heading} /> : null}
                           {item.followedFrom ? <Badge variant="info" label={tr("replacesBadge")} /> : null}
                           {stale ? <Badge variant="warning" label={tr("supersededBadge")} /> : null}

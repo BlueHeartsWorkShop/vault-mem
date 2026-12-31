@@ -95,6 +95,10 @@ const SchedulerSchema = z.object({
   intervalSeconds: z.number().int().positive().default(900),
 });
 
+const SafeSearchSchema = z.object({
+  projectBoost: z.number().min(1).max(3).default(1.2),
+});
+
 export const VaultMemConfigSchema = z.object({
   vault: z.string().default("~/vault-mem"),
   locale: z.enum(["en", "ko"]).default("en"),
@@ -104,6 +108,7 @@ export const VaultMemConfigSchema = z.object({
   ingestors: IngestorsSchema.prefault({}),
   pipeline: PipelineSchema.prefault({}),
   scheduler: SchedulerSchema.prefault({}),
+  search: SafeSearchSchema.prefault({}),
 });
 
 export type VaultMemConfig = z.infer<typeof VaultMemConfigSchema>;
@@ -436,9 +441,10 @@ const VaultOverrideSchema = VaultMemConfigSchema
     embed: SafeEmbedSchema.partial().strict().optional(),
     ingestors: SafeIngestorsSchema.partial().strict().optional(),
     pipeline: SafePipelineSchema.partial().strict().optional(),
+    search: SafeSearchSchema.partial().strict().optional(),
   }).strict();
 
-const OVERRIDE_SECTIONS = ["llm", "embed", "ingestors", "pipeline"] as const;
+const OVERRIDE_SECTIONS = ["llm", "embed", "ingestors", "pipeline", "search"] as const;
 type NestedSection = typeof OVERRIDE_SECTIONS[number] | "scheduler";
 type ConfigValues = Partial<Omit<VaultMemConfig, NestedSection>> & {
   [K in NestedSection]?: Partial<VaultMemConfig[K]>;
@@ -469,6 +475,7 @@ function mergeConfig(base: VaultMemConfig, values: ConfigValues) {
     ingestors: { ...base.ingestors, ...values.ingestors },
     pipeline: { ...base.pipeline, ...values.pipeline },
     scheduler: { ...base.scheduler, ...values.scheduler },
+    search: { ...base.search, ...values.search },
   };
 }
 
@@ -524,11 +531,12 @@ const CONFIG_SECTION_HEADINGS = {
   ingestors: "Ingestors",
   pipeline: "Pipeline",
   scheduler: "Scheduler",
+  search: "Search",
 };
 
 export function formatConfigYaml(cfg: VaultMemConfig, { redactApiKeys = false } = {}): string {
-  const { llm, embed, ingestors, pipeline, scheduler, ...vaultSettings } = redactApiKeys ? redactConfigSecrets(cfg) : cfg;
-  const sections = { llm, embed, ingestors, pipeline, scheduler };
+  const { llm, embed, ingestors, pipeline, scheduler, search, ...vaultSettings } = redactApiKeys ? redactConfigSecrets(cfg) : cfg;
+  const sections = { llm, embed, ingestors, pipeline, scheduler, search };
   return [
     YAML_SCHEMA_HEADER,
     `# Vault & Language

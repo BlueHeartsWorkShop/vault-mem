@@ -313,6 +313,18 @@
           "maximum": 9007199254740991
         }
       }
+    },
+    "search": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "projectBoost": {
+          "default": 1.2,
+          "type": "number",
+          "minimum": 1,
+          "maximum": 3
+        }
+      }
     }
   },
   "$id": "https://raw.githubusercontent.com/BlueHeartsWorkShop/vault-mem/main/schemas/config.schema.json",

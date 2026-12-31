@@ -4,7 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { expandTilde, getMetaDir } from "./config.js";
 import { assertInsideVault } from "./vault.js";
 
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 function getUserVersion(db: DatabaseSync): number {
   const row = db.prepare("PRAGMA user_version").get() as unknown as
@@ -51,6 +51,40 @@ function migrate(db: DatabaseSync): void {
         );
         CREATE INDEX IF NOT EXISTS idx_chunks_rel ON chunks(rel);
         PRAGMA user_version = 1;
+      `);
+      db.exec("COMMIT");
+    } catch (err) {
+      try {
+        db.exec("ROLLBACK");
+      } catch {
+        // Ignore rollback failure.
+      }
+      throw err;
+    }
+  }
+  if (version < 2) {
+    db.exec("BEGIN");
+    try {
+      // Inspect existing columns in pages
+      const cols = db.prepare("PRAGMA table_info(pages)").all() as unknown as Array<{ name: string }>;
+      const colNames = new Set(cols.map((c) => c.name));
+
+      function addColumnIfMissing(col: string, def: string): void {
+        if (!colNames.has(col)) {
+          db.exec(`ALTER TABLE pages ADD COLUMN ${col} ${def}`);
+        }
+      }
+
+      addColumnIfMissing("project", "TEXT DEFAULT ''");
+      addColumnIfMissing("category", "TEXT DEFAULT ''");
+      addColumnIfMissing("tags", "TEXT DEFAULT '[]'");
+      addColumnIfMissing("updated_at", "TEXT DEFAULT ''");
+
+      db.exec(`
+        CREATE INDEX IF NOT EXISTS idx_pages_project ON pages(project);
+        CREATE INDEX IF NOT EXISTS idx_pages_category ON pages(category);
+        CREATE INDEX IF NOT EXISTS idx_pages_updated_at ON pages(updated_at);
+        PRAGMA user_version = 2;
       `);
       db.exec("COMMIT");
     } catch (err) {

@@ -35,13 +35,81 @@ export type EmbedFn = (inputs: string[]) => Promise<number[][]>;
 
 function parseTags(raw: string | undefined): string[] {
   if (!raw) return [];
-  return raw
-    .trim()
-    .replace(/^\[/, "")
-    .replace(/\]$/, "")
-    .split(/[,\s]+/)
+  const trimmed = raw.trim().replace(/^\[/, "").replace(/\]$/, "").trim();
+  if (!trimmed) return [];
+  const parts = trimmed.includes(",") ? trimmed.split(",") : trimmed.split(/\s+/);
+  return parts
     .map((part) => part.trim().replace(/^["']|["']$/g, ""))
     .filter((part) => part.length > 0);
+}
+
+export interface PageMeta {
+  project: string;
+  category: string;
+  tags: string[];
+  updatedAt: string;
+}
+
+export function extractPageMeta(
+  rel: string,
+  content: string,
+  absPath?: string,
+): PageMeta {
+  const { data } = parseFrontmatter(content);
+  const project = (data.project ?? "").trim();
+  const rawCategory = (data.category ?? "").trim().toLowerCase();
+  let category = rawCategory;
+  if (!category) {
+    const wikiMatch = /^wiki\/([^/]+)\//i.exec(rel);
+    if (wikiMatch) {
+      category = wikiMatch[1].toLowerCase();
+    } else {
+      category = "other";
+    }
+  }
+
+  const tags = [...new Set(parseTags(data.tags).map((t) => t.toLowerCase()))];
+
+  const rawDate = (
+    data.updated ??
+    data.updated_at ??
+    data.date ??
+    data.created ??
+    ""
+  ).trim();
+  const dateMatch = /^(\d{4}-\d{2}-\d{2})/.exec(rawDate);
+  let updatedAt = dateMatch ? dateMatch[1] : "";
+
+  if (!updatedAt && absPath) {
+    try {
+      const stat = fs.statSync(absPath);
+      updatedAt = stat.mtime.toISOString().slice(0, 10);
+    } catch {
+      // Ignore stat error.
+    }
+  }
+
+  return { project, category, tags, updatedAt };
+}
+
+export function detectCurrentProject(cwd = process.cwd()): string | undefined {
+  let dir = path.resolve(cwd);
+  const root = path.parse(dir).root;
+  while (true) {
+    try {
+      if (fs.existsSync(path.join(dir, ".git"))) {
+        const base = path.basename(dir);
+        if (base) return base;
+      }
+    } catch {
+      // Ignore access error.
+    }
+    if (dir === root) break;
+    const parent = path.dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+  return undefined;
 }
 
 export function chunkPage(rel: string, text: string): PageChunk[] {
@@ -229,11 +297,16 @@ export async function buildIndex(
     ? walkMarkdown(wikiDir, vaultDir, ignorePatterns)
     : [];
 
-  const current = new Map<string, { hash: string; content: string }>();
+  const current = new Map<string, { hash: string; content: string; meta: PageMeta }>();
   for (const rel of files) {
     try {
-      const content = fs.readFileSync(path.join(vaultDir, rel), "utf8");
-      current.set(rel, { hash: sha1(content), content });
+      const absPath = path.join(vaultDir, rel);
+      const content = fs.readFileSync(absPath, "utf8");
+      current.set(rel, {
+        hash: sha1(content),
+        content,
+        meta: extractPageMeta(rel, content, absPath),
+      });
     } catch {
       // Skip unreadable files.
     }
@@ -269,7 +342,14 @@ export async function buildIndex(
     );
     const insertFts = db.prepare("INSERT INTO fts (rowid, terms) VALUES (?, ?)");
     const upsertPage = db.prepare(
-      "INSERT INTO pages (rel, hash) VALUES (?, ?) ON CONFLICT(rel) DO UPDATE SET hash = excluded.hash",
+      `INSERT INTO pages (rel, hash, project, category, tags, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(rel) DO UPDATE SET
+         hash = excluded.hash,
+         project = excluded.project,
+         category = excluded.category,
+         tags = excluded.tags,
+         updated_at = excluded.updated_at`,
     );
 
     const removePage = (rel: string): void => {
@@ -308,7 +388,30 @@ export async function buildIndex(
           chunksIndexed++;
         }
 
-        upsertPage.run(rel, entry.hash);
+        upsertPage.run(
+          rel,
+          entry.hash,
+          entry.meta.project,
+          entry.meta.category,
+          JSON.stringify(entry.meta.tags),
+          entry.meta.updatedAt,
+        );
+      }
+
+      if (getMeta(db, "page_meta_version") !== "2") {
+        const updatePageMeta = db.prepare(
+          "UPDATE pages SET project = ?, category = ?, tags = ?, updated_at = ? WHERE rel = ?",
+        );
+        for (const [rel, entry] of current) {
+          updatePageMeta.run(
+            entry.meta.project,
+            entry.meta.category,
+            JSON.stringify(entry.meta.tags),
+            entry.meta.updatedAt,
+            rel,
+          );
+        }
+        setMeta(db, "page_meta_version", "2");
       }
 
       if (retokenize) {
@@ -470,6 +573,12 @@ export interface SearchOptions {
   embed?: EmbedOptions;
   includeSuperseded?: boolean;
   followSuperseded?: boolean;
+  project?: string;
+  category?: string;
+  tag?: string;
+  since?: string;
+  boostProject?: string;
+  projectBoost?: number;
 }
 
 export interface PendingSupersedeNotice {
@@ -489,6 +598,10 @@ export interface SearchResult {
   supersededBy: string;
   followedFrom?: string;
   pendingSupersede?: PendingSupersedeNotice[];
+  project?: string;
+  category?: string;
+  tags?: string[];
+  updatedAt?: string;
 }
 
 const MAX_PENDING_REVIEWS_BYTES = 2 * 1024 * 1024;
@@ -543,6 +656,66 @@ function loadPendingSupersedeMap(vaultDir: string): Map<string, PendingSupersede
   return result;
 }
 
+function loadPageMetaMap(db: DatabaseSync): Map<string, PageMeta> {
+  const metaMap = new Map<string, PageMeta>();
+  let hasProject = false;
+  let hasCategory = false;
+  let hasTags = false;
+  let hasUpdated = false;
+  try {
+    const info = db.prepare("PRAGMA table_info(pages)").all() as unknown as Array<{ name: string }>;
+    for (const row of info) {
+      if (row.name === "project") hasProject = true;
+      if (row.name === "category") hasCategory = true;
+      if (row.name === "tags") hasTags = true;
+      if (row.name === "updated_at") hasUpdated = true;
+    }
+  } catch {
+    return metaMap;
+  }
+  if (!hasProject || !hasCategory || !hasTags || !hasUpdated) return metaMap;
+  try {
+    const rows = db.prepare("SELECT rel, project, category, tags, updated_at FROM pages").all() as unknown as Array<{
+      rel: string | null;
+      project: string | null;
+      category: string | null;
+      tags: string | null;
+      updated_at: string | null;
+    }>;
+    for (const row of rows) {
+      if (!row.rel) continue;
+      let tags: string[] = [];
+      try {
+        const parsed: unknown = typeof row.tags === "string" ? JSON.parse(row.tags) : [];
+        if (Array.isArray(parsed)) {
+          tags = parsed.filter((t): t is string => typeof t === "string" && t.length > 0);
+        }
+      } catch {
+        tags = [];
+      }
+      metaMap.set(row.rel, {
+        project: String(row.project ?? "").trim(),
+        category: String(row.category ?? "").trim(),
+        tags: [...new Set(tags.map((t) => t.toLowerCase()))],
+        updatedAt: String(row.updated_at ?? "").slice(0, 10),
+      });
+    }
+  } catch {
+    // Ignore unreadable page metadata on legacy DBs.
+  }
+  return metaMap;
+}
+
+function matchesProject(rel: string, meta: PageMeta | undefined, targetLower: string): boolean {
+  if (!targetLower) return false;
+  if (meta?.project.toLowerCase() === targetLower) return true;
+  if (Array.isArray(meta?.tags) && meta.tags.includes(targetLower)) return true;
+  const base = path.posix.basename(rel, '.md').toLowerCase();
+  const escaped = targetLower.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  if (new RegExp('(?:^|[-_])' + escaped + '(?:[-_]|$)').test(base)) return true;
+  return false;
+}
+
 export interface SearchResponse {
   mode: "hybrid" | "keyword";
   keywordHits: number;
@@ -551,6 +724,7 @@ export interface SearchResponse {
   bestSimilarity: number;
   weak: boolean;
   results: SearchResult[];
+  boostedProject?: string;
 }
 
 function loadCachedVector(
@@ -610,6 +784,22 @@ export async function search(
   const k = Math.max(1, options.k ?? 8);
   const minSimilarity = options.minSimilarity ?? 0.42;
 
+  const projectFilter = (options.project ?? "").trim().toLowerCase();
+  const categoryFilter = (options.category ?? "").trim().toLowerCase();
+  const tagFilter = (options.tag ?? "").trim().toLowerCase();
+  const sinceFilter = (options.since ?? "").trim();
+  if (sinceFilter && !/^\d{4}-\d{2}-\d{2}$/.test(sinceFilter)) {
+    throw new Error("since must be in YYYY-MM-DD format.");
+  }
+  const hasHardFilter = Boolean(projectFilter || categoryFilter || tagFilter || sinceFilter);
+  const boostProjectRaw = (options.boostProject ?? "").trim();
+  const boostFactor =
+    typeof options.projectBoost === "number" && Number.isFinite(options.projectBoost)
+      ? options.projectBoost
+      : 1;
+  const applyBoost = !projectFilter && Boolean(boostProjectRaw) && boostFactor > 1;
+  const boostLower = boostProjectRaw.toLowerCase();
+
   if (!nq) {
     return {
       mode: "keyword",
@@ -617,31 +807,64 @@ export async function search(
       bestSimilarity: 0,
       weak: true,
       results: [],
+      ...(applyBoost ? { boostedProject: boostProjectRaw } : {}),
     };
   }
 
   const db = openSearchDb(vaultDir);
   try {
+    const pageMetaMap = loadPageMetaMap(db);
+    let allowedRels: Set<string> | undefined;
+    if (hasHardFilter) {
+      allowedRels = new Set<string>();
+      for (const [rel, meta] of pageMetaMap) {
+        if (projectFilter && !matchesProject(rel, meta, projectFilter)) continue;
+        if (categoryFilter && meta.category.toLowerCase() !== categoryFilter) continue;
+        if (tagFilter && !meta.tags.includes(tagFilter)) continue;
+        if (sinceFilter && (!meta.updatedAt || meta.updatedAt < sinceFilter)) continue;
+        allowedRels.add(rel);
+      }
+    }
+
     const rawTokens = tokenize(nq, tokenizerMode).split(" ").filter(Boolean);
     const stops = queryStopTokens(tokenizerMode);
     const filtered = rawTokens.filter((token) => !stops.has(token));
     const tokens = [...new Set(filtered.length > 0 ? filtered : [])];
 
     const keywordRows: ChunkRow[] = [];
-    if (tokens.length > 0) {
+    if (tokens.length > 0 && (!allowedRels || allowedRels.size > 0)) {
       const match = tokens.map((token) => `"${token.replace(/"/g, "")}"`).join(" OR ");
       try {
-        const hits = db
-          .prepare(
-            `SELECT rowid AS id, bm25(fts) AS rank FROM fts WHERE fts MATCH ? ORDER BY rank LIMIT ${MAX_KEYWORD_HITS}`,
-          )
-          .all(match) as unknown as Array<{ id: number | bigint }>;
         const getChunk = db.prepare(
           "SELECT id, rel, title, heading, text, status, superseded_by FROM chunks WHERE id = ?",
         );
-        for (const hit of hits) {
-          const row = getChunk.get(Number(hit.id)) as unknown as ChunkRow | undefined;
-          if (row) keywordRows.push(row);
+        if (allowedRels) {
+          const hits = db
+            .prepare(
+              `SELECT f.rowid AS id, c.rel AS rel, bm25(fts) AS rank
+               FROM fts f
+               JOIN chunks c ON c.id = f.rowid
+               WHERE fts MATCH ?
+               ORDER BY rank
+               LIMIT 500`,
+            )
+            .all(match) as unknown as Array<{ id: number | bigint; rel: string | null }>;
+          for (const hit of hits) {
+            if (!hit.rel || !allowedRels.has(hit.rel)) continue;
+            const row = getChunk.get(Number(hit.id)) as unknown as ChunkRow | undefined;
+            if (row) keywordRows.push(row);
+            if (keywordRows.length >= MAX_KEYWORD_HITS) break;
+          }
+        } else {
+          const hits = db
+            .prepare(
+              `SELECT rowid AS id, bm25(fts) AS rank FROM fts WHERE fts MATCH ? ORDER BY rank LIMIT ${MAX_KEYWORD_HITS}`,
+            )
+            .all(match) as unknown as Array<{ id: number | bigint }>;
+          for (const hit of hits) {
+            const row = getChunk.get(Number(hit.id)) as unknown as ChunkRow | undefined;
+            if (row) keywordRows.push(row);
+          }
         }
       } catch {
         // Malformed FTS queries fall back to no keyword hits.
@@ -656,7 +879,7 @@ export async function search(
     let modelMismatch: boolean | undefined;
 
     const embedCfg = options.embed;
-    if (embedCfg?.enabled && embedCfg.embedFn) {
+    if (embedCfg?.enabled && embedCfg.embedFn && (!allowedRels || allowedRels.size > 0)) {
       const metaModel = getMeta(db, "embed_model");
       if (metaModel && metaModel !== embedCfg.model) {
         modelMismatch = true;
@@ -683,6 +906,7 @@ export async function search(
             )
             .all(embedCfg.model) as unknown as ChunkVecRow[];
           for (const row of rows) {
+            if (allowedRels && (!row.rel || !allowedRels.has(row.rel))) continue;
             if (!row.vec) continue;
             const vec = fromBlob(row.vec);
             if (vec.length !== qvec.length) continue;
@@ -714,20 +938,33 @@ export async function search(
       fused.set(id, current);
     });
 
+    const attachPageMeta = (item: SearchResult): SearchResult => {
+      const meta = pageMetaMap.get(item.rel);
+      if (!meta) return item;
+      if (meta.project) item.project = meta.project;
+      if (meta.category) item.category = meta.category;
+      if (meta.tags.length > 0) item.tags = meta.tags;
+      if (meta.updatedAt) item.updatedAt = meta.updatedAt;
+      return item;
+    };
+
     const scored = [...fused.entries()].map(([id, { row, score }]) => {
+      const rel = row.rel ?? "";
       const status = String(row.status ?? "active").trim() || "active";
       const normalizedStatus = status.toLowerCase();
       const penalty =
         normalizedStatus === "superseded" || normalizedStatus === "deprecated" ? 0.35 : 1;
-      const result: SearchResult = {
-        rel: row.rel ?? "",
+      const boost =
+        applyBoost && matchesProject(rel, pageMetaMap.get(rel), boostLower) ? boostFactor : 1;
+      const result: SearchResult = attachPageMeta({
+        rel,
         title: row.title ?? "",
         heading: row.heading ?? "",
         text: row.text ?? "",
-        score: score * penalty,
+        score: score * penalty * boost,
         status,
         supersededBy: row.superseded_by ?? "",
-      };
+      });
       return { id, result };
     });
     scored.sort((a, b) => b.result.score - a.result.score || a.id - b.id);
@@ -783,16 +1020,18 @@ export async function search(
         const rep = resolveReplacement(item.supersededBy);
         if (rep && rep.rel && !seenRels.has(rep.rel)) {
           seenRels.add(rep.rel);
-          finalResults.push({
-            rel: rep.rel,
-            title: rep.title ?? "",
-            heading: rep.heading ?? "",
-            text: rep.text ?? "",
-            score: item.score + 0.0001,
-            status: String(rep.status ?? "active").trim() || "active",
-            supersededBy: rep.superseded_by ?? "",
-            followedFrom: item.rel,
-          });
+          finalResults.push(
+            attachPageMeta({
+              rel: rep.rel,
+              title: rep.title ?? "",
+              heading: rep.heading ?? "",
+              text: rep.text ?? "",
+              score: item.score + 0.0001,
+              status: String(rep.status ?? "active").trim() || "active",
+              supersededBy: rep.superseded_by ?? "",
+              followedFrom: item.rel,
+            }),
+          );
         }
       }
       if (!stale || includeSuperseded) {
@@ -822,6 +1061,7 @@ export async function search(
       weak,
       results: sliced,
     };
+    if (applyBoost) response.boostedProject = boostProjectRaw;
     if (vectorError !== undefined) response.vectorError = vectorError;
     if (modelMismatch) response.modelMismatch = true;
     return response;

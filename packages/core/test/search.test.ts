@@ -27,7 +27,7 @@ describe("search & db migrations", () => {
 
       const stats = getDbStats(vault);
       expect(stats.exists).toBe(true);
-      expect(stats.schemaVersion).toBe(1);
+      expect(stats.schemaVersion).toBe(2);
       expect(stats.pages).toBe(1);
 
       const res = await search(vault, "postgres WAL pooling");
@@ -194,6 +194,116 @@ describe("search & db migrations", () => {
       expect(rFiltered.results).toHaveLength(1);
       expect(rFiltered.results[0].rel).toBe("wiki/decisions/new-decision.md");
       expect(rFiltered.results[0].followedFrom).toBe("wiki/decisions/old-decision.md");
+    } finally {
+      fs.rmSync(vault, { recursive: true, force: true });
+    }
+  });
+
+  it("filters by project, category, tag, since and applies soft project boost", async () => {
+    const vault = makeVault();
+    try {
+      fs.writeFileSync(
+        path.join(vault, "wiki/decisions/alpha-deploy.md"),
+        `---\ntitle: Alpha Deploy\nproject: alpha-app\ntags: [deploy, "ci cd"]\nupdated: 2026-12-28\nstatus: active\n---\n\n## Guide\nShared deployment runbook token for servers.\n`,
+        "utf8",
+      );
+      fs.writeFileSync(
+        path.join(vault, "wiki/howto/beta-deploy.md"),
+        `---\ntitle: Beta Deploy\ntags: [beta-app, deploy]\nupdated: 2026-12-10\nstatus: active\n---\n\n## Guide\nShared deployment runbook token for servers.\n`,
+        "utf8",
+      );
+      fs.writeFileSync(
+        path.join(vault, "wiki/projects/gamma-deploy-guide.md"),
+        `---\ntitle: Gamma Deploy\nupdated: 2026-12-30\nstatus: active\n---\n\n## Guide\nShared deployment runbook token for servers.\n`,
+        "utf8",
+      );
+
+      await buildIndex(vault);
+
+      const byProj = await search(vault, "Shared deployment runbook", { project: "alpha-app" });
+      expect(byProj.results.map((r) => r.rel)).toEqual(["wiki/decisions/alpha-deploy.md"]);
+      expect(byProj.results[0].project).toBe("alpha-app");
+      expect(byProj.results[0].category).toBe("decisions");
+      expect(byProj.results[0].updatedAt).toBe("2026-12-28");
+
+      const byTagProj = await search(vault, "Shared deployment runbook", { project: "beta-app" });
+      expect(byTagProj.results.map((r) => r.rel)).toEqual(["wiki/howto/beta-deploy.md"]);
+
+      const byNameProj = await search(vault, "Shared deployment runbook", { project: "gamma" });
+      expect(byNameProj.results.map((r) => r.rel)).toEqual(["wiki/projects/gamma-deploy-guide.md"]);
+
+      const bySpacedTag = await search(vault, "Shared deployment runbook", { tag: "ci cd" });
+      expect(bySpacedTag.results.map((r) => r.rel)).toEqual(["wiki/decisions/alpha-deploy.md"]);
+
+      const byCat = await search(vault, "Shared deployment runbook", { category: "howto" });
+      expect(byCat.results.map((r) => r.rel)).toEqual(["wiki/howto/beta-deploy.md"]);
+
+      const bySince = await search(vault, "Shared deployment runbook", { since: "2026-12-28" });
+      expect(bySince.results.map((r) => r.rel).sort()).toEqual([
+        "wiki/decisions/alpha-deploy.md",
+        "wiki/projects/gamma-deploy-guide.md",
+      ]);
+      await expect(search(vault, "deploy", { since: "2026/12/28" })).rejects.toThrow("YYYY-MM-DD");
+
+      const boosted = await search(vault, "Shared deployment runbook", {
+        boostProject: "gamma",
+        projectBoost: 1.5,
+      });
+      expect(boosted.boostedProject).toBe("gamma");
+      expect(boosted.results.length).toBe(3);
+      expect(boosted.results[0].rel).toBe("wiki/projects/gamma-deploy-guide.md");
+
+      const hardAndBoost = await search(vault, "Shared deployment runbook", {
+        project: "alpha-app",
+        boostProject: "gamma",
+        projectBoost: 1.5,
+      });
+      expect(hardAndBoost.boostedProject).toBeUndefined();
+      expect(hardAndBoost.results.map((r) => r.rel)).toEqual(["wiki/decisions/alpha-deploy.md"]);
+    } finally {
+      fs.rmSync(vault, { recursive: true, force: true });
+    }
+  });
+
+  it("backfills v1 pages metadata losslessly without clearing embeddings", async () => {
+    const vault = makeVault();
+    try {
+      const pagePath = path.join(vault, "wiki/decisions/legacy-meta.md");
+      fs.writeFileSync(
+        pagePath,
+        `---\ntitle: Legacy Meta\nproject: core-lib\ntags: [migration, v2]\nupdated: 2026-12-29\n---\n\n## Note\nMetadata backfill check.\n`,
+        "utf8",
+      );
+      const mockEmbed = async (inputs: string[]) => inputs.map(() => [0.5, 0.5, 0.0]);
+      const first = await buildIndex(vault, {
+        embed: { enabled: true, model: "mock-v1", embedFn: mockEmbed },
+      });
+      expect(first.embedded).toBe(1);
+
+      const { DatabaseSync } = await import("node:sqlite");
+      const db = new DatabaseSync(path.join(vault, ".vault-mem", "search.db"));
+      db.exec("DELETE FROM meta WHERE key = 'page_meta_version'");
+      db.exec("UPDATE pages SET project = '', category = '', tags = '[]', updated_at = ''");
+      db.close();
+
+      let embedCalls = 0;
+      const second = await buildIndex(vault, {
+        embed: {
+          enabled: true,
+          model: "mock-v1",
+          embedFn: async (inputs) => {
+            embedCalls += inputs.length;
+            return mockEmbed(inputs);
+          },
+        },
+      });
+      expect(second.indexed).toBe(0);
+      expect(second.embedded).toBe(0);
+      expect(embedCalls).toBe(0);
+      expect(getDbStats(vault).embeddedChunks).toBe(1);
+
+      const res = await search(vault, "Metadata backfill", { project: "core-lib" });
+      expect(res.results.map((r) => r.rel)).toEqual(["wiki/decisions/legacy-meta.md"]);
     } finally {
       fs.rmSync(vault, { recursive: true, force: true });
     }

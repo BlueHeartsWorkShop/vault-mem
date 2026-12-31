@@ -7,6 +7,7 @@ import {
   buildIndex,
   compile,
   createEmbedProvider,
+  detectCurrentProject,
   dismissReview,
   expandTilde,
   formatConfigYaml,
@@ -115,7 +116,7 @@ Usage:
   vault-mem config migrate [--keep-json] [--dry-run] [--json]
   vault-mem config init-vault [--vault <dir>] [--force]
   vault-mem config schema
-  vault-mem search <query> [--k 5] [--exclude-superseded] [--full] [--json]
+  vault-mem search <query> [--k 5] [--project <name>] [--category <cat>] [--tag <tag>] [--since <YYYY-MM-DD>] [--no-project-boost] [--exclude-superseded] [--full] [--json]
   vault-mem toc [<keyword> | --filter <keyword>] [--json]
   vault-mem note <title | --title <title>> [--project <name>]
                  [--content <text> | --file <path>] [--json] (reads piped stdin by default)
@@ -398,44 +399,70 @@ async function main(): Promise<void> {
   case "search": {
     const query = positional.slice(1).join(" ").trim();
     if (!query) {
-      console.error("Usage: vault-mem search <query> [--k 5] [--exclude-superseded] [--full] [--json]");
+      console.error("Usage: vault-mem search <query> [--k 5] [--project <name>] [--category <cat>] [--tag <tag>] [--since <YYYY-MM-DD>] [--no-project-boost] [--exclude-superseded] [--full] [--json]");
       process.exit(1);
     }
     const k = Number(flags.k ?? 5);
+    const filters = {
+      project: typeof flags.project === "string" && flags.project.trim() ? flags.project.trim() : undefined,
+      category: typeof flags.category === "string" && flags.category.trim() ? flags.category.trim() : undefined,
+      tag: typeof flags.tag === "string" && flags.tag.trim() ? flags.tag.trim() : undefined,
+      since: typeof flags.since === "string" && flags.since.trim() ? flags.since.trim() : undefined,
+    };
+    let boostProject: string | undefined = undefined;
+    let projectBoost: number | undefined = undefined;
+    if (!filters.project && flags["no-project-boost"] !== true) {
+      boostProject = detectCurrentProject();
+      projectBoost = resolvedCfg.search?.projectBoost;
+    }
     const embedProvider = createEmbedProvider(resolvedCfg);
-    const res = await search(vaultPath, query, {
-      k: Number.isFinite(k) ? k : 5,
-      includeSuperseded: flags["exclude-superseded"] !== true,
-      tokenizer: resolvedCfg.tokenizer,
-      minSimilarity: resolvedCfg.embed.minSimilarity,
-      embed: embedProvider
-        ? {
-            enabled: true,
-            model: embedProvider.model,
-            embedFn: (inputs) => embedProvider.embed(inputs),
-          }
-        : undefined,
-    });
-    if (flags.json) {
-      console.log(JSON.stringify(res, null, 2));
-    } else {
-      console.log(`(${res.mode} search, ${res.results.length} results)`);
-      for (const r of res.results) {
-        const st = r.status.trim().toLowerCase();
-        const staleTag =
-          st === "superseded" || st === "deprecated"
-            ? r.supersededBy
-              ? ` [${st.toUpperCase()} -> ${r.supersededBy}]`
-              : ` [${st.toUpperCase()}]`
-            : "";
-        const pendingTag =
-          !staleTag && r.pendingSupersede && r.pendingSupersede.length > 0
-            ? ` [POSSIBLY SUPERSEDED, PENDING REVIEW -> ${r.pendingSupersede.map((p) => p.newRel).join(", ")}]`
-            : "";
-        const replacesTag = r.followedFrom ? ` [REPLACES ${r.followedFrom}]` : "";
-        console.log(`\n### ${r.title}${r.heading ? ` > ${r.heading}` : ""} (${r.rel})${staleTag}${pendingTag}${replacesTag} [score ${r.score}]`);
-        console.log(flags.full ? r.text : r.text.slice(0, 320));
+    try {
+      const res = await search(vaultPath, query, {
+        k: Number.isFinite(k) ? k : 5,
+        includeSuperseded: flags["exclude-superseded"] !== true,
+        tokenizer: resolvedCfg.tokenizer,
+        minSimilarity: resolvedCfg.embed.minSimilarity,
+        project: filters.project,
+        category: filters.category,
+        tag: filters.tag,
+        since: filters.since,
+        boostProject,
+        projectBoost,
+        embed: embedProvider
+          ? {
+              enabled: true,
+              model: embedProvider.model,
+              embedFn: (inputs) => embedProvider.embed(inputs),
+            }
+          : undefined,
+      });
+      if (flags.json) {
+        console.log(JSON.stringify(res, null, 2));
+      } else {
+        let header = `(${res.mode} search, ${res.results.length} results`;
+        if (res.boostedProject) header += `, project boost: ${res.boostedProject}`;
+        header += ")";
+        console.log(header);
+        for (const r of res.results) {
+          const st = r.status.trim().toLowerCase();
+          const staleTag =
+            st === "superseded" || st === "deprecated"
+              ? r.supersededBy
+                ? ` [${st.toUpperCase()} -> ${r.supersededBy}]`
+                : ` [${st.toUpperCase()}]`
+              : "";
+          const pendingTag =
+            !staleTag && r.pendingSupersede && r.pendingSupersede.length > 0
+              ? ` [POSSIBLY SUPERSEDED, PENDING REVIEW -> ${r.pendingSupersede.map((p) => p.newRel).join(", ")}]`
+              : "";
+          const replacesTag = r.followedFrom ? ` [REPLACES ${r.followedFrom}]` : "";
+          console.log(`\n### ${r.title}${r.heading ? ` > ${r.heading}` : ""} (${r.rel})${staleTag}${pendingTag}${replacesTag} [score ${r.score}]`);
+          console.log(flags.full ? r.text : r.text.slice(0, 320));
+        }
       }
+    } catch (err) {
+      console.error(err instanceof Error ? err.message : String(err));
+      process.exit(1);
     }
     break;
   }

@@ -200,13 +200,22 @@ export function registerMonitorTools(server: McpServer, configOverrides?: Config
       description: "App-only hybrid search tester.",
       inputSchema: {
         query: z.string().min(1).max(300),
-        k: z.number().int().min(1).max(15).optional(),
+        k: z.number().int().min(1).max(20).optional(),
         includeSuperseded: z.boolean().optional(),
+        project: z.string().max(120).optional(),
+        category: z.string().max(60).optional(),
+        tag: z.string().max(120).optional(),
+        since: z.string().max(20).optional(),
       },
       _meta: { ui: { visibility: ["app"] } },
     },
-    async ({ query, k = 5, includeSuperseded }) => {
-      const res = await searchMonitorVault(query, k, configOverrides, includeSuperseded);
+    async ({ query, k = 5, includeSuperseded, project, category, tag, since }) => {
+      const res = await searchMonitorVault(query, k, configOverrides, includeSuperseded, {
+        project,
+        category,
+        tag,
+        since,
+      });
       return {
         isError: !res.ok,
         content: [

@@ -284,6 +284,8 @@ fn validate_override_field(section: &str, key: &str, value: &Value) -> Result<()
         ("pipeline", "compileMaxSteps") => integer(1.0, 6.0),
         ("pipeline", "nightHour" | "weekHour") => integer(0.0, 23.0),
         ("pipeline", "autoPromoteThreshold" | "autoPromoteCooldownMinutes") => integer(0.0, safe_max),
+        ("search", "projectBoost") => value.as_f64()
+            .is_some_and(|n| n.is_finite() && (1.0..=3.0).contains(&n)),
         _ => return Err(format!("Disallowed vault override key: {section}.{key}")),
     };
     if !valid {
@@ -297,7 +299,7 @@ fn validate_vault_override(local: &serde_json::Map<String, Value>) -> Result<(),
         let valid = match key.as_str() {
             "locale" => matches!(value.as_str(), Some("en" | "ko")),
             "tokenizer" => matches!(value.as_str(), Some("auto" | "en" | "latin" | "ko" | "cjk")),
-            "llm" | "embed" | "ingestors" | "pipeline" => {
+            "llm" | "embed" | "ingestors" | "pipeline" | "search" => {
                 let fields = value.as_object()
                     .ok_or_else(|| format!("Vault override section {key} must be an object"))?;
                 for (field, value) in fields {
@@ -590,8 +592,210 @@ fn open_db(vault: &Path) -> Result<Connection, String> {
     Ok(db)
 }
 
-fn run_search(vault: &Path, cfg: &Value, query: &str, k: usize, include_superseded: bool) -> Result<Value, String> {
+#[derive(Default, Clone)]
+struct SearchFilter {
+    project: Option<String>,
+    category: Option<String>,
+    tag: Option<String>,
+    since: Option<String>,
+    boost_project: Option<String>,
+    project_boost: f64,
+}
+
+#[derive(Default, Clone)]
+struct PageMeta {
+    project: String,
+    category: String,
+    tags: Vec<String>,
+    updated_at: String,
+}
+
+fn is_valid_iso_date(s: &str) -> bool {
+    let bytes = s.as_bytes();
+    bytes.len() == 10
+        && bytes[4] == b'-'
+        && bytes[7] == b'-'
+        && bytes
+            .iter()
+            .enumerate()
+            .all(|(i, &b)| i == 4 || i == 7 || b.is_ascii_digit())
+}
+
+fn detect_current_project() -> Option<String> {
+    let mut dir = std::env::current_dir().ok()?;
+    loop {
+        if dir.join(".git").exists() {
+            return dir.file_name().and_then(|n| n.to_str()).map(str::to_string);
+        }
+        if !dir.pop() {
+            break;
+        }
+    }
+    None
+}
+
+fn resolve_project_boost(cfg: &Value) -> f64 {
+    cfg.pointer("/search/projectBoost")
+        .and_then(Value::as_f64)
+        .filter(|n| n.is_finite() && (1.0..=3.0).contains(n))
+        .unwrap_or(1.2)
+}
+
+fn load_page_meta_map(db: &Connection) -> HashMap<String, PageMeta> {
+    let mut map = HashMap::new();
+    let Ok(mut stmt) = db.prepare("PRAGMA table_info(pages)") else {
+        return map;
+    };
+    let columns: Vec<String> = match stmt.query_map([], |row| row.get::<_, String>(1)) {
+        Ok(rows) => rows.filter_map(Result::ok).collect(),
+        Err(_) => return map,
+    };
+    let has_col = |name: &str| columns.iter().any(|c| c.eq_ignore_ascii_case(name));
+    if !has_col("project") || !has_col("category") || !has_col("tags") || !has_col("updated_at") {
+        return map;
+    }
+    let Ok(mut stmt) = db.prepare("SELECT rel, project, category, tags, updated_at FROM pages") else {
+        return map;
+    };
+    let Ok(rows) = stmt.query_map([], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, Option<String>>(1).ok().flatten().unwrap_or_default(),
+            row.get::<_, Option<String>>(2).ok().flatten().unwrap_or_default(),
+            row.get::<_, Option<String>>(3).ok().flatten().unwrap_or_default(),
+            row.get::<_, Option<String>>(4).ok().flatten().unwrap_or_default(),
+        ))
+    }) else {
+        return map;
+    };
+    for (rel, project, category, tags_raw, updated_at) in rows.filter_map(Result::ok) {
+        let mut tags = Vec::new();
+        if let Ok(Value::Array(arr)) = serde_json::from_str::<Value>(&tags_raw) {
+            for v in arr {
+                if let Some(s) = v.as_str() {
+                    let t = s.trim().to_lowercase();
+                    if !t.is_empty() && !tags.contains(&t) {
+                        tags.push(t);
+                    }
+                }
+            }
+        }
+        let updated: String = updated_at.chars().take(10).collect();
+        map.insert(
+            rel,
+            PageMeta {
+                project: project.trim().to_string(),
+                category: category.trim().to_string(),
+                tags,
+                updated_at: updated,
+            },
+        );
+    }
+    map
+}
+
+fn matches_project(rel: &str, meta: Option<&PageMeta>, target_lower: &str) -> bool {
+    if target_lower.is_empty() {
+        return false;
+    }
+    if meta.is_some_and(|m| m.project.eq_ignore_ascii_case(target_lower)) {
+        return true;
+    }
+    if meta.is_some_and(|m| m.tags.iter().any(|t| t == target_lower)) {
+        return true;
+    }
+    let file = rel.rsplit('/').next().unwrap_or(rel);
+    let base = file.strip_suffix(".md").unwrap_or(file).to_lowercase();
+    if let Some(target_len) = Some(target_lower.len()).filter(|&n| n > 0) {
+        let bytes = base.as_bytes();
+        let mut start = 0;
+        while let Some(pos) = base[start..].find(target_lower) {
+            let abs = start + pos;
+            let before_ok = abs == 0 || matches!(bytes[abs - 1], b'-' | b'_');
+            let end = abs + target_len;
+            let after_ok = end == bytes.len() || matches!(bytes[end], b'-' | b'_');
+            if before_ok && after_ok {
+                return true;
+            }
+            start = abs + base[abs..].chars().next().map_or(1, char::len_utf8);
+            if start >= base.len() {
+                break;
+            }
+        }
+    }
+    false
+}
+
+fn attach_page_meta(item: &mut Value, rel: &str, meta_map: &HashMap<String, PageMeta>) {
+    let Some(meta) = meta_map.get(rel) else {
+        return;
+    };
+    if !meta.project.is_empty() {
+        item["project"] = json!(meta.project);
+    }
+    if !meta.category.is_empty() {
+        item["category"] = json!(meta.category);
+    }
+    if !meta.tags.is_empty() {
+        item["tags"] = json!(meta.tags);
+    }
+    if !meta.updated_at.is_empty() {
+        item["updatedAt"] = json!(meta.updated_at);
+    }
+}
+
+fn run_search(
+    vault: &Path,
+    cfg: &Value,
+    query: &str,
+    k: usize,
+    include_superseded: bool,
+    filter: &SearchFilter,
+) -> Result<Value, String> {
+    let project_filter = filter.project.as_deref().map(str::trim).unwrap_or("").to_lowercase();
+    let category_filter = filter.category.as_deref().map(str::trim).unwrap_or("").to_lowercase();
+    let tag_filter = filter.tag.as_deref().map(str::trim).unwrap_or("").to_lowercase();
+    let since_filter = filter.since.as_deref().map(str::trim).unwrap_or("");
+    if !since_filter.is_empty() && !is_valid_iso_date(since_filter) {
+        return Err("since must be in YYYY-MM-DD format.".into());
+    }
+    let has_hard_filter = !project_filter.is_empty()
+        || !category_filter.is_empty()
+        || !tag_filter.is_empty()
+        || !since_filter.is_empty();
+    let boost_project_raw = filter.boost_project.as_deref().map(str::trim).unwrap_or("");
+    let apply_boost = project_filter.is_empty()
+        && !boost_project_raw.is_empty()
+        && filter.project_boost.is_finite()
+        && filter.project_boost > 1.0;
+    let boost_lower = boost_project_raw.to_lowercase();
+
     let db = open_db(vault)?;
+    let page_meta_map = load_page_meta_map(&db);
+    let allowed_rels: Option<HashSet<String>> = if has_hard_filter {
+        let mut set = HashSet::new();
+        for (rel, meta) in &page_meta_map {
+            if !project_filter.is_empty() && !matches_project(rel, Some(meta), &project_filter) {
+                continue;
+            }
+            if !category_filter.is_empty() && meta.category.to_lowercase() != category_filter {
+                continue;
+            }
+            if !tag_filter.is_empty() && !meta.tags.iter().any(|t| t == &tag_filter) {
+                continue;
+            }
+            if !since_filter.is_empty()
+                && (meta.updated_at.is_empty() || meta.updated_at.as_str() < since_filter)
+            {
+                continue;
+            }
+            set.insert(rel.clone());
+        }
+        Some(set)
+    } else {
+        None
+    };
+
     let (embed_enabled, ollama, embed_url, embed_model, api_key, min_sim) = resolve_embed_config(cfg);
 
     let mut ranked: HashMap<i64, f64> = HashMap::new();
@@ -611,20 +815,35 @@ fn run_search(vault: &Path, cfg: &Value, query: &str, k: usize, include_supersed
         .collect();
 
     let mut keyword_hits = 0usize;
-    if !qt.is_empty() {
+    if !qt.is_empty() && allowed_rels.as_ref().is_none_or(|s| !s.is_empty()) {
         let fts_query = qt
             .iter()
             .map(|t| format!("\"{}\"", t.replace('"', "")))
             .collect::<Vec<_>>()
             .join(" OR ");
-        let mut stmt = db
-            .prepare("SELECT rowid FROM fts WHERE fts MATCH ? ORDER BY bm25(fts) LIMIT 30")
-            .map_err(|e| e.to_string())?;
-        let ids: Vec<i64> = stmt
-            .query_map(params![fts_query], |row| row.get(0))
-            .map_err(|e| e.to_string())?
-            .filter_map(Result::ok)
-            .collect();
+        let ids: Vec<i64> = if let Some(allowed) = &allowed_rels {
+            let mut stmt = db
+                .prepare("SELECT f.rowid, c.rel FROM fts f JOIN chunks c ON c.id = f.rowid WHERE fts MATCH ? ORDER BY bm25(fts) LIMIT 500")
+                .map_err(|e| e.to_string())?;
+            let rows = stmt
+                .query_map(params![fts_query], |row| {
+                    Ok((row.get::<_, i64>(0)?, row.get::<_, Option<String>>(1)?.unwrap_or_default()))
+                })
+                .map_err(|e| e.to_string())?;
+            rows.filter_map(Result::ok)
+                .filter(|(_, rel)| allowed.contains(rel))
+                .take(30)
+                .map(|(id, _)| id)
+                .collect()
+        } else {
+            let mut stmt = db
+                .prepare("SELECT rowid FROM fts WHERE fts MATCH ? ORDER BY bm25(fts) LIMIT 30")
+                .map_err(|e| e.to_string())?;
+            let rows = stmt
+                .query_map(params![fts_query], |row| row.get(0))
+                .map_err(|e| e.to_string())?;
+            rows.filter_map(Result::ok).collect()
+        };
         keyword_hits = ids.len();
         add_rank(&ids);
     }
@@ -634,14 +853,22 @@ fn run_search(vault: &Path, cfg: &Value, query: &str, k: usize, include_supersed
     let mut sims: HashMap<i64, f64> = HashMap::new();
     let mut best_sim = 0.0_f64;
 
-    if embed_enabled {
+    if embed_enabled && allowed_rels.as_ref().is_none_or(|s| !s.is_empty()) {
         let mut stmt = db
-            .prepare("SELECT id, vec FROM chunks WHERE vec IS NOT NULL AND (model IS NULL OR model = '' OR model = ?)")
+            .prepare("SELECT id, rel, vec FROM chunks WHERE vec IS NOT NULL AND (model IS NULL OR model = '' OR model = ?)")
             .map_err(|e| e.to_string())?;
         let rows: Vec<(i64, Vec<u8>)> = stmt
-            .query_map(params![embed_model], |r| Ok((r.get(0)?, r.get(1)?)))
+            .query_map(params![embed_model], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, Option<String>>(1)?.unwrap_or_default(),
+                    r.get::<_, Vec<u8>>(2)?,
+                ))
+            })
             .map_err(|e| e.to_string())?
             .filter_map(Result::ok)
+            .filter(|(_, rel, _)| allowed_rels.as_ref().is_none_or(|a| a.contains(rel)))
+            .map(|(id, _, blob)| (id, blob))
             .collect();
         if !rows.is_empty() {
             let key = norm_query(query);
@@ -707,16 +934,21 @@ fn run_search(vault: &Path, cfg: &Value, query: &str, k: usize, include_supersed
     }
 
     for (id, score) in ranked.iter_mut() {
-        let status = db
-            .query_row("SELECT status FROM chunks WHERE id = ?", params![*id], |r| {
-                r.get::<_, Option<String>>(0)
+        let (rel, status) = db
+            .query_row("SELECT rel, status FROM chunks WHERE id = ?", params![*id], |r| {
+                Ok((
+                    r.get::<_, Option<String>>(0)?.unwrap_or_default(),
+                    r.get::<_, Option<String>>(1)?.unwrap_or_default(),
+                ))
             })
             .optional()
             .map_err(|e| e.to_string())?
-            .flatten()
             .unwrap_or_default();
         if matches!(status.trim().to_ascii_lowercase().as_str(), "superseded" | "deprecated") {
             *score *= SUPERSEDED_PENALTY;
+        }
+        if apply_boost && matches_project(&rel, page_meta_map.get(&rel), &boost_lower) {
+            *score *= filter.project_boost;
         }
     }
 
@@ -793,6 +1025,7 @@ fn run_search(vault: &Path, cfg: &Value, query: &str, k: usize, include_supersed
                             "score": rep_score,
                             "followedFrom": rel,
                         });
+                        attach_page_meta(&mut rep_item, &r_rel, &page_meta_map);
                         if let Some(notices) = pending_map.get(&r_rel) {
                             if !notices.is_empty() {
                                 rep_item["pendingSupersede"] = json!(notices);
@@ -813,6 +1046,7 @@ fn run_search(vault: &Path, cfg: &Value, query: &str, k: usize, include_supersed
             "text": text,
             "score": (score * 10000.0).round() / 10000.0,
         });
+        attach_page_meta(&mut item, &rel, &page_meta_map);
         if let Some(sim) = sims.get(&id) {
             item["similarity"] = json!((sim * 1000.0).round() / 1000.0);
         }
@@ -842,6 +1076,9 @@ fn run_search(vault: &Path, cfg: &Value, query: &str, k: usize, include_supersed
         "weak": weak,
         "results": results,
     });
+    if apply_boost {
+        out["boostedProject"] = json!(boost_project_raw);
+    }
     if let Some(err) = vector_error {
         out["vectorError"] = json!(err);
     }
@@ -1070,9 +1307,26 @@ fn call_tool(vault: &Path, cfg: &Value, req: &Value) -> Result<String, String> {
             }
             let k = arg("k")
                 .and_then(Value::as_f64)
-                .map_or(5, |k| k.clamp(1.0, 15.0) as usize);
+                .map_or(5, |k| k.clamp(1.0, 20.0) as usize);
             let include_superseded = arg("includeSuperseded").and_then(Value::as_bool).unwrap_or(true);
-            run_search(vault, cfg, query, k, include_superseded).and_then(pretty)
+            let opt_str = |name: &str| {
+                arg(name)
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string)
+            };
+            let project = opt_str("project");
+            let boost_project = if project.is_none() { detect_current_project() } else { None };
+            let filter = SearchFilter {
+                project,
+                category: opt_str("category"),
+                tag: opt_str("tag"),
+                since: opt_str("since"),
+                boost_project,
+                project_boost: resolve_project_boost(cfg),
+            };
+            run_search(vault, cfg, query, k, include_superseded, &filter).and_then(pretty)
         }
         Some("vault_index") => Ok(read_toc(vault, text("filter"))["text"]
             .as_str()
@@ -1129,8 +1383,12 @@ fn handle_mcp(vault: &Path, cfg: &Value) {
                                 "type": "object",
                                 "properties": {
                                     "query": { "type": "string" },
-                                    "k": { "type": "integer", "minimum": 1, "maximum": 15 },
-                                    "includeSuperseded": { "type": "boolean" }
+                                    "k": { "type": "integer", "minimum": 1, "maximum": 20 },
+                                    "includeSuperseded": { "type": "boolean" },
+                                    "project": { "type": "string" },
+                                    "category": { "type": "string" },
+                                    "tag": { "type": "string" },
+                                    "since": { "type": "string" }
                                 },
                                 "required": ["query"]
                             }
@@ -1342,28 +1600,76 @@ fn main() {
             let mut k = 5usize;
             let mut as_json = false;
             let mut include_superseded = true;
+            let mut project: Option<String> = None;
+            let mut category: Option<String> = None;
+            let mut tag: Option<String> = None;
+            let mut since: Option<String> = None;
+            let mut no_project_boost = false;
             while i < args.len() {
-                if args[i] == "--k" {
-                    k = args.get(i + 1).and_then(|s| s.parse().ok()).unwrap_or(5);
-                    i += 2;
-                } else if args[i] == "--json" {
-                    as_json = true;
-                    i += 1;
-                } else if args[i] == "--exclude-superseded" {
-                    include_superseded = false;
-                    i += 1;
-                } else {
-                    i += 1;
+                match args[i].as_str() {
+                    "--k" => {
+                        k = args.get(i + 1).and_then(|s| s.parse().ok()).unwrap_or(5);
+                        i += 2;
+                    }
+                    "--project" => {
+                        project = args.get(i + 1).cloned();
+                        i += 2;
+                    }
+                    "--category" => {
+                        category = args.get(i + 1).cloned();
+                        i += 2;
+                    }
+                    "--tag" => {
+                        tag = args.get(i + 1).cloned();
+                        i += 2;
+                    }
+                    "--since" => {
+                        since = args.get(i + 1).cloned();
+                        i += 2;
+                    }
+                    "--no-project-boost" => {
+                        no_project_boost = true;
+                        i += 1;
+                    }
+                    "--json" => {
+                        as_json = true;
+                        i += 1;
+                    }
+                    "--exclude-superseded" => {
+                        include_superseded = false;
+                        i += 1;
+                    }
+                    _ => {
+                        i += 1;
+                    }
                 }
             }
-            match run_search(&vault, &cfg, &query, k, include_superseded) {
+            let has_project = project.as_deref().is_some_and(|s| !s.trim().is_empty());
+            let boost_project = if !has_project && !no_project_boost {
+                detect_current_project()
+            } else {
+                None
+            };
+            let filter = SearchFilter {
+                project,
+                category,
+                tag,
+                since,
+                boost_project,
+                project_boost: resolve_project_boost(&cfg),
+            };
+            match run_search(&vault, &cfg, &query, k, include_superseded, &filter) {
                 Ok(res) => {
                     if as_json {
                         println!("{}", serde_json::to_string_pretty(&res).unwrap());
                     } else {
                         let mode = res["mode"].as_str().unwrap_or("keyword");
                         let list = res["results"].as_array().cloned().unwrap_or_default();
-                        println!("({mode} search, {} results)", list.len());
+                        if let Some(bp) = res["boostedProject"].as_str() {
+                            println!("({mode} search, {} results, project boost: {bp})", list.len());
+                        } else {
+                            println!("({mode} search, {} results)", list.len());
+                        }
                         for item in list {
                             let st = item["status"].as_str().unwrap_or("");
                             let sup_by = item["supersededBy"].as_str().unwrap_or("");
@@ -1888,7 +2194,7 @@ mod tests {
         db.execute("INSERT INTO fts(fts) VALUES('rebuild')", []).unwrap();
 
         let cfg = json!({ "tokenizer": "standard", "embed": { "enabled": false } });
-        let res = run_search(&temp.0, &cfg, "legacyauth", 5, true).unwrap();
+        let res = run_search(&temp.0, &cfg, "legacyauth", 5, true, &SearchFilter::default()).unwrap();
         let results = res["results"].as_array().unwrap();
         assert_eq!(results.len(), 2);
         let rep = results
@@ -1960,5 +2266,76 @@ mod tests {
             std::os::unix::fs::symlink(&outside, &queue_path).unwrap();
             assert!(load_pending_supersede_map(&dir.0).is_empty());
         }
+    }
+
+    #[test]
+    fn run_search_supports_scoped_filters_boost_and_v1_compat() {
+        let temp = ConfigTestDir::new();
+        let meta = temp.0.join(".vault-mem");
+        std::fs::create_dir_all(&meta).unwrap();
+        let db = Connection::open(meta.join("search.db")).unwrap();
+        db.execute_batch(
+            "CREATE TABLE pages (rel TEXT PRIMARY KEY, hash TEXT, project TEXT DEFAULT '', category TEXT DEFAULT '', tags TEXT DEFAULT '[]', updated_at TEXT DEFAULT '');
+             CREATE TABLE chunks (id INTEGER PRIMARY KEY, rel TEXT, title TEXT, heading TEXT, text TEXT, status TEXT, superseded_by TEXT, model TEXT, vec BLOB);
+             CREATE VIRTUAL TABLE fts USING fts5(terms, tokenize='unicode61 remove_diacritics 0');",
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO pages (rel, hash, project, category, tags, updated_at) VALUES ('wiki/decisions/alpha.md', 'h1', 'alpha-app', 'decisions', '[\"deploy\"]', '2026-12-28')",
+            [],
+        ).unwrap();
+        db.execute(
+            "INSERT INTO pages (rel, hash, project, category, tags, updated_at) VALUES ('wiki/howto/beta.md', 'h2', '', 'howto', '[\"beta-app\"]', '2026-12-10')",
+            [],
+        ).unwrap();
+        db.execute(
+            "INSERT INTO chunks (id, rel, title, heading, text, status, superseded_by) VALUES (1, 'wiki/decisions/alpha.md', 'Alpha', '', 'shared deploy token', 'active', '')",
+            [],
+        ).unwrap();
+        db.execute(
+            "INSERT INTO chunks (id, rel, title, heading, text, status, superseded_by) VALUES (2, 'wiki/howto/beta.md', 'Beta', '', 'shared deploy token', 'active', '')",
+            [],
+        ).unwrap();
+        db.execute("INSERT INTO fts (rowid, terms) VALUES (1, 'shared deploy token')", []).unwrap();
+        db.execute("INSERT INTO fts (rowid, terms) VALUES (2, 'shared deploy token')", []).unwrap();
+
+        let cfg = json!({ "tokenizer": "auto", "embed": { "enabled": false } });
+        let f_proj = SearchFilter { project: Some("alpha-app".into()), ..SearchFilter::default() };
+        let res = run_search(&temp.0, &cfg, "shared deploy", 5, true, &f_proj).unwrap();
+        let list = res["results"].as_array().unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0]["rel"], "wiki/decisions/alpha.md");
+        assert_eq!(list[0]["project"], "alpha-app");
+
+        let f_since = SearchFilter { since: Some("2026-12-20".into()), ..SearchFilter::default() };
+        assert_eq!(run_search(&temp.0, &cfg, "shared deploy", 5, true, &f_since).unwrap()["results"].as_array().unwrap().len(), 1);
+
+        let f_bad = SearchFilter { since: Some("2026/12/20".into()), ..SearchFilter::default() };
+        assert!(run_search(&temp.0, &cfg, "shared deploy", 5, true, &f_bad).is_err());
+
+        let f_boost = SearchFilter {
+            boost_project: Some("beta-app".into()),
+            project_boost: 1.5,
+            ..SearchFilter::default()
+        };
+        let boosted = run_search(&temp.0, &cfg, "shared deploy", 5, true, &f_boost).unwrap();
+        assert_eq!(boosted["boostedProject"], "beta-app");
+        assert_eq!(boosted["results"][0]["rel"], "wiki/howto/beta.md");
+
+        // v1 DB compatibility (no metadata columns)
+        let v1 = ConfigTestDir::new();
+        let v1_meta = v1.0.join(".vault-mem");
+        std::fs::create_dir_all(&v1_meta).unwrap();
+        let v1_db = Connection::open(v1_meta.join("search.db")).unwrap();
+        v1_db.execute_batch(
+            "CREATE TABLE pages (rel TEXT PRIMARY KEY, hash TEXT);
+             CREATE TABLE chunks (id INTEGER PRIMARY KEY, rel TEXT, title TEXT, heading TEXT, text TEXT, status TEXT, superseded_by TEXT, model TEXT, vec BLOB);
+             CREATE VIRTUAL TABLE fts USING fts5(terms, tokenize='unicode61 remove_diacritics 0');
+             INSERT INTO pages VALUES ('wiki/howto/old.md', 'h1');
+             INSERT INTO chunks (id, rel, title, heading, text, status, superseded_by) VALUES (1, 'wiki/howto/old.md', 'Old', '', 'legacy token', 'active', '');
+             INSERT INTO fts (rowid, terms) VALUES (1, 'legacy token');",
+        ).unwrap();
+        let v1_res = run_search(&v1.0, &cfg, "legacy token", 5, true, &SearchFilter::default()).unwrap();
+        assert_eq!(v1_res["results"].as_array().unwrap().len(), 1);
     }
 }

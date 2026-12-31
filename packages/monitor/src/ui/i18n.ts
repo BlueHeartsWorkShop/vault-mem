@@ -1,6 +1,6 @@
 import type { Locale } from "@blueheartsworkshop/vault-mem-core";
 
-export const en = {
+export const en = { project: "Project", tag: "Tag", since: "Updated since", projectPlaceholder: "e.g. vault-mem", tagPlaceholder: "e.g. rust", sincePlaceholder: "YYYY-MM-DD", clearFilters: "Clear filters",
   title: "Vault Mem Console", sections: "Console sections", language: "Language", openReview: "Open review", explorerPendingBanner: "This page has a pending supersede review.", candidateLabel: "Candidate",
   overview: "Overview", reviews: "Reviews", explorer: "Explorer", search: "Search", activity: "Activity",
   refresh: "Refresh", clearToken: "Clear token", tokenHeading: "Monitor access token",
@@ -51,7 +51,7 @@ export const en = {
 
 export type Label = keyof typeof en;
 
-export const ko: Record<Label, string> = {
+export const ko: Record<Label, string> = { project: "프로젝트", tag: "태그", since: "기준일 이후", projectPlaceholder: "예: vault-mem", tagPlaceholder: "예: rust", sincePlaceholder: "YYYY-MM-DD", clearFilters: "필터 초기화",
   title: "Vault Mem Console", sections: "콘솔 탭", language: "언어", openReview: "검토하기", explorerPendingBanner: "이 페이지에 대체(supersede) 검토가 대기 중입니다.", candidateLabel: "후보 문서",
   overview: "개요", reviews: "검토", explorer: "탐색기", search: "검색", activity: "활동",
   refresh: "새로고침", clearToken: "토큰 지우기", tokenHeading: "모니터 액세스 토큰",

@@ -3,6 +3,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { z } from "zod";
 import {
   createEmbedProvider,
+  detectCurrentProject,
   loadConfig,
   search,
   type ConfigOverrides,
@@ -24,22 +25,33 @@ export function createVaultMcpServer(configOverrides?: ConfigOverrides): McpServ
         "Search the configured vault-mem knowledge vault using hybrid vector + multilingual FTS5 search.",
       inputSchema: {
         query: z.string().min(1).describe("Natural-language question or keywords."),
-        k: z.number().int().min(1).max(15).optional().describe("Max results (default 5)."),
+        k: z.number().int().min(1).max(20).optional().describe("Max results (default 5)."),
         includeSuperseded: z
           .boolean()
           .optional()
           .describe("Include superseded/deprecated notes (default true; active replacements are auto-followed)."),
+        project: z.string().optional().describe("Filter results by project name."),
+        category: z.string().optional().describe("Filter results by category."),
+        tag: z.string().optional().describe("Filter results by tag."),
+        since: z.string().optional().describe("Filter results by date (YYYY-MM-DD)."),
       },
     },
-    async ({ query, k = 5, includeSuperseded }) => {
+    async ({ query, k = 5, includeSuperseded, project, category, tag, since }) => {
       const cfg = loadConfig(configOverrides);
       const vault = cfg.vault;
       const embedProvider = createEmbedProvider(cfg);
+      const boostProject = project?.trim() ? undefined : detectCurrentProject();
       const r = await search(vault, query, {
-        k,
+        k: Math.min(Math.max(1, k ?? 5), 20),
         includeSuperseded,
         tokenizer: cfg.tokenizer,
         minSimilarity: cfg.embed.minSimilarity,
+        project: project?.trim() || undefined,
+        category: category?.trim() || undefined,
+        tag: tag?.trim() || undefined,
+        since: since?.trim() || undefined,
+        boostProject,
+        projectBoost: cfg.search?.projectBoost,
         embed: embedProvider
           ? {
               enabled: true,

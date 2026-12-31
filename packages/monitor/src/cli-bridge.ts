@@ -172,9 +172,26 @@ export async function cliRunAction(action: MonitorAction, overrides?: ConfigOver
   }
 }
 
-export async function cliSearch(query: string, k: number, overrides?: ConfigOverrides, includeSuperseded = true) {
-  const flags = ["--k", String(Math.max(1, Math.min(15, Math.round(k))))];
+export interface SearchFilterOptions {
+  project?: string;
+  category?: string;
+  tag?: string;
+  since?: string;
+}
+
+export async function cliSearch(
+  query: string,
+  k: number,
+  overrides?: ConfigOverrides,
+  includeSuperseded = true,
+  filters?: SearchFilterOptions,
+) {
+  const flags = ["--k", String(Math.max(1, Math.min(20, Math.round(k)))), "--no-project-boost"];
   if (!includeSuperseded) flags.push("--exclude-superseded");
+  if (filters?.project?.trim()) flags.push("--project", filters.project.trim());
+  if (filters?.category?.trim()) flags.push("--category", filters.category.trim());
+  if (filters?.tag?.trim()) flags.push("--tag", filters.tag.trim());
+  if (filters?.since?.trim()) flags.push("--since", filters.since.trim());
   try {
     const response = await cliJson<SearchResponse>(jsonArgs(["search"], query, flags), overrides);
     return { ok: true, query, response, ...response };

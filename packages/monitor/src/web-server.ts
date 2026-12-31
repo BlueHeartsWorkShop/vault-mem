@@ -223,11 +223,25 @@ export function createMonitorWebServer(options: WebServerOptions = {}): http.Ser
         if (body.includeSuperseded !== undefined && typeof body.includeSuperseded !== "boolean") {
           throw new Error("includeSuperseded must be a boolean.");
         }
+        const readOptFilter = (name: string): string | undefined => {
+          const val = body[name];
+          if (val === undefined) return undefined;
+          if (typeof val !== "string") throw new Error(`${name} must be a string.`);
+          const trimmed = val.trim();
+          return trimmed || undefined;
+        };
+        const filters = {
+          project: readOptFilter("project"),
+          category: readOptFilter("category"),
+          tag: readOptFilter("tag"),
+          since: readOptFilter("since"),
+        };
         const result = await searchMonitorVault(
           query,
           Number.isFinite(k) ? k : 5,
           options.configOverrides,
           body.includeSuperseded,
+          filters,
         );
         sendJson(res, result.ok ? 200 : 400, result);
       } catch (err) {

@@ -17,7 +17,7 @@ import {
   type VaultMemConfig,
   type VaultStatusSnapshot,
 } from "@blueheartsworkshop/vault-mem-core";
-import { canUseCliBridge, cliGetStatus, cliRunAction, cliSearch } from "./cli-bridge.js";
+import { canUseCliBridge, cliGetStatus, cliRunAction, cliSearch, type SearchFilterOptions } from "./cli-bridge.js";
 
 export {
   ALLOWED_MONITOR_ACTIONS,
@@ -114,10 +114,11 @@ export async function searchMonitorVault(
   k = 5,
   overrides?: ConfigOverrides,
   includeSuperseded = true,
+  filters?: SearchFilterOptions,
 ): Promise<{ ok: boolean; query: string; response?: SearchResponse; error?: string } & Partial<SearchResponse>> {
   const q = String(query || "").trim();
   if (!q) return { ok: false, query: "", error: "Query is required." };
-  if (canUseCliBridge(overrides)) return cliSearch(q, k, overrides, includeSuperseded);
+  if (canUseCliBridge(overrides)) return cliSearch(q, k, overrides, includeSuperseded, filters);
   const rawCfg = loadConfig(overrides);
   const vaultPath = path.resolve(expandTilde(rawCfg.vault));
   const cfg: VaultMemConfig = { ...rawCfg, vault: vaultPath };
@@ -125,8 +126,12 @@ export async function searchMonitorVault(
 
   try {
     const response = await search(vaultPath, q, {
-      k: Math.max(1, Math.min(15, Math.round(k))),
+      k: Math.max(1, Math.min(20, Math.round(k))),
       includeSuperseded,
+      project: filters?.project?.trim() || undefined,
+      category: filters?.category?.trim() || undefined,
+      tag: filters?.tag?.trim() || undefined,
+      since: filters?.since?.trim() || undefined,
       tokenizer: cfg.tokenizer,
       minSimilarity: cfg.embed.minSimilarity,
       embed: embedProvider

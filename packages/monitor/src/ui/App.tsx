@@ -71,6 +71,10 @@ export function VaultMemApp(): React.ReactElement {
   const [searchQuery, setSearchQuery] = useState("");
   const [searchLimit, setSearchLimit] = useState(8);
   const [excludeSuperseded, setExcludeSuperseded] = useState(true);
+  const [searchProject, setSearchProject] = useState("");
+  const [searchCategory, setSearchCategory] = useState("");
+  const [searchTag, setSearchTag] = useState("");
+  const [searchSince, setSearchSince] = useState("");
   const [searchLoading, setSearchLoading] = useState(false);
   const [searchError, setSearchError] = useState("");
   const [searchResponse, setSearchResponse] = useState<SearchResponse | undefined>();
@@ -255,7 +259,7 @@ export function VaultMemApp(): React.ReactElement {
       const data = await transport.request<{ ok: boolean; response?: SearchResponse; error?: string }>(
         "app_search",
         "/api/search",
-        { query: q, k: searchLimit, includeSuperseded: !excludeSuperseded },
+        { query: q, k: searchLimit, includeSuperseded: !excludeSuperseded, ...(searchProject ? { project: searchProject } : {}), ...(searchCategory ? { category: searchCategory } : {}), ...(searchTag ? { tag: searchTag } : {}), ...(searchSince ? { since: searchSince } : {} ) },
         true,
         true,
       );
@@ -267,7 +271,7 @@ export function VaultMemApp(): React.ReactElement {
     } finally {
       if (seq === latestRef.current.search) setSearchLoading(false);
     }
-  }, [searchQuery, searchLimit, excludeSuperseded, transport, tr]);
+  }, [searchQuery, searchLimit, excludeSuperseded, searchProject, searchCategory, searchTag, searchSince, transport, tr]);
 
   const decideReview = useCallback(
     async (action: "approve" | "dismiss", id: string) => {
@@ -563,6 +567,20 @@ export function VaultMemApp(): React.ReactElement {
               onSearch={() => void runSearch()}
               onOpenPage={handleOpenPage}
               onOpenReview={handleOpenReview}
+              project={searchProject}
+              category={searchCategory}
+              tag={searchTag}
+              since={searchSince}
+              onProjectChange={setSearchProject}
+              onCategoryChange={setSearchCategory}
+              onTagChange={setSearchTag}
+              onSinceChange={setSearchSince}
+              onClearFilters={() => {
+                setSearchProject("");
+                setSearchCategory("");
+                setSearchTag("");
+                setSearchSince("");
+              }}
             />
           ) : null}
 
