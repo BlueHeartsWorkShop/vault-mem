@@ -38,6 +38,7 @@ const reasonMap: Record<string, Label> = {
   tags: "tags",
   title: "titleReason",
   vector: "vector",
+  temporal: "temporal",
 };
 
 function computeTagChanges(review: PendingReview): { added: string[]; removed: string[]; shared: string[] } {
@@ -146,6 +147,11 @@ export function ReviewsTab({
         <div className="vm-list-scroll" role="list" aria-label={tr("reviewQueue")}>
           {list.map((review) => {
             const selected = activeReview?.id === review.id;
+            const isStaleItem = review.kind === "stale";
+            const badgeLabel = isStaleItem
+              ? tr(review.staleReason === "review_due" ? "reviewDueBadge" : "expiredBadge")
+              : formatPercent(locale, review.confidence);
+            const badgeVariant = isStaleItem && review.staleReason !== "review_due" ? "red" : "warning";
             return (
               <button
                 key={review.id}
@@ -156,16 +162,90 @@ export function ReviewsTab({
               >
                 <div className="vm-list-item-head">
                   <span className="vm-truncate"><Text type="label" weight="semibold">{review.oldTitle || review.oldRel}</Text></span>
-                  <Badge variant="warning" label={formatPercent(locale, review.confidence)} />
+                  <Badge variant={badgeVariant} label={badgeLabel} />
                 </div>
                 <span className="vm-truncate"><Text type="code" size="sm" color="secondary">{review.oldRel}</Text></span>
-                <span className="vm-truncate"><Text type="supporting" color="secondary">→ {review.newRel}</Text></span>
+                <span className="vm-truncate">
+                  <Text type="supporting" color="secondary">
+                    {isStaleItem
+                      ? `${review.overdueDays ?? 0} ${tr("overdueDays")}`
+                      : `→ ${review.newRel}`}
+                  </Text>
+                </span>
               </button>
             );
           })}
         </div>
 
-        {activeReview ? (
+        {activeReview && activeReview.kind === "stale" ? (
+          <Card padding={4}>
+            <VStack gap={3}>
+              <HStack hAlign="between" vAlign="start" wrap="wrap" gap={2}>
+                <VStack gap={1}>
+                  <Heading level={2}>{tr("staleReview")}</Heading>
+                  <Button
+                    label={activeReview.oldRel}
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => onOpenExplorer(activeReview.oldRel)}
+                  />
+                </VStack>
+                <HStack gap={2} wrap="wrap">
+                  <Badge
+                    variant={activeReview.staleReason === "review_due" ? "warning" : "red"}
+                    label={tr(activeReview.staleReason === "review_due" ? "reviewDueBadge" : "expiredBadge")}
+                  />
+                  {activeReview.validUntil ? (
+                    <Badge variant="neutral" label={`${tr("validUntil")}: ${activeReview.validUntil}`} />
+                  ) : null}
+                  {activeReview.reviewAfter ? (
+                    <Badge variant="neutral" label={`${tr("reviewAfter")}: ${activeReview.reviewAfter}`} />
+                  ) : null}
+                  {activeReview.verifiedAt ? (
+                    <Badge variant="neutral" label={`${tr("verifiedAt")}: ${activeReview.verifiedAt}`} />
+                  ) : null}
+                  <Badge variant="info" label={`+${activeReview.overdueDays ?? 0} ${tr("overdueDays")}`} />
+                </HStack>
+              </HStack>
+
+              <Divider />
+
+              {activeReview.diff.trim() ? (
+                <CodeDiff
+                  source={{
+                    patch: activeReview.diff,
+                    path: activeReview.oldRel,
+                    oldPath: activeReview.oldRel,
+                  }}
+                  viewMode={mode}
+                  collapsible={false}
+                />
+              ) : (
+                <EmptyState title={tr("noDiff")} isCompact />
+              )}
+
+              <Banner status="info" title={tr("staleApproveNote")} />
+
+              <HStack hAlign="end" gap={2} wrap="wrap">
+                <Button
+                  label={tr("dismiss")}
+                  variant="secondary"
+                  size="sm"
+                  isDisabled={mutating}
+                  onClick={() => onDecide("dismiss", activeReview.id)}
+                />
+                <Button
+                  label={tr("verifyAction")}
+                  variant="primary"
+                  size="sm"
+                  isLoading={mutating}
+                  isDisabled={mutating}
+                  onClick={() => onDecide("approve", activeReview.id)}
+                />
+              </HStack>
+            </VStack>
+          </Card>
+        ) : activeReview ? (
           <Card padding={4}>
             <VStack gap={3}>
               <HStack hAlign="between" vAlign="start" wrap="wrap" gap={2}>

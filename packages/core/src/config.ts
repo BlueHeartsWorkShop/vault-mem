@@ -95,8 +95,21 @@ const SchedulerSchema = z.object({
   intervalSeconds: z.number().int().positive().default(900),
 });
 
+const RecencyDecaySchema = z.object({
+  enabled: z.boolean().default(false),
+  defaultHalfLifeDays: z.number().positive().optional(),
+  categoryHalfLifeDays: z.record(z.string(), z.number().positive()).default({
+    decisions: 180,
+    projects: 90,
+    queries: 60,
+    howto: 365,
+  }),
+  floor: z.number().min(0.1).max(1).default(0.5),
+});
+
 const SafeSearchSchema = z.object({
   projectBoost: z.number().min(1).max(3).default(1.2),
+  recencyDecay: RecencyDecaySchema.prefault({}),
 });
 
 export const VaultMemConfigSchema = z.object({

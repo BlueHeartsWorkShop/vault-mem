@@ -244,9 +244,10 @@ export function VaultMemApp(): React.ReactElement {
       } finally {
         setRunningAction(undefined);
         void loadStatus();
+        if (name === "lint") void loadReviews();
       }
     },
-    [runningAction, transport, tr, showToast, loadStatus],
+    [runningAction, transport, tr, showToast, loadStatus, loadReviews],
   );
 
   const runSearch = useCallback(async () => {
@@ -278,8 +279,17 @@ export function VaultMemApp(): React.ReactElement {
       if (mutating || !id) return;
       setMutating(true);
       try {
+        const targetReview = reviews?.find((r) => r.id === id);
         await transport.request("vault_review_decide", `/api/reviews/${action}`, { action, id }, true);
-        showToast(tr(action === "approve" ? "approved" : "dismissed"));
+        showToast(
+          tr(
+            action === "approve"
+              ? targetReview?.kind === "stale"
+                ? "verifiedToast"
+                : "approved"
+              : "dismissed",
+          ),
+        );
         setReviews((prev) => (prev ? prev.filter((r) => r.id !== id) : prev));
         setSearchResponse((prev) => {
           if (!prev?.results) return prev;
@@ -311,7 +321,7 @@ export function VaultMemApp(): React.ReactElement {
         setMutating(false);
       }
     },
-    [mutating, transport, tr, showToast, searchQuery, searchResponse, runSearch, loadPages, loadReviews, loadStatus],
+    [mutating, reviews, transport, tr, showToast, searchQuery, searchResponse, runSearch, loadPages, loadReviews, loadStatus],
   );
 
   const changePageStatus = useCallback(

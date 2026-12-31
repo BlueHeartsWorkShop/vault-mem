@@ -146,7 +146,7 @@ Unclosed fence:
 
       const dbAfter = new DatabaseSync(dbPath);
       const stats = getDbStats(vault);
-      expect(stats.schemaVersion).toBe(3);
+      expect(stats.schemaVersion).toBe(4);
       expect(stats.links).toBeGreaterThan(0);
 
       // Verify vectors via chunks.vec and FTS via chunks.terms

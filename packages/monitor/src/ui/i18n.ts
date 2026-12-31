@@ -52,6 +52,20 @@ export const en = { project: "Project", tag: "Tag", since: "Updated since", proj
   outgoingLinks: "Outgoing links",
   noBacklinks: "No backlinks yet.",
   supersededByKind: "superseded_by",
+  staleReview: "Stale review",
+  expiredBadge: "Expired",
+  reviewDueBadge: "Review due",
+  overdueDays: "days overdue",
+  temporal: "Temporal",
+  verifyAction: "Mark verified",
+  verifiedToast: "Page marked verified.",
+  staleApproveNote: "Approving updates verified_at and updated in the frontmatter while preserving the note body and validity dates.",
+  validUntil: "Valid until",
+  reviewAfter: "Review after",
+  verifiedAt: "Verified at",
+  allReviews: "All",
+  supersedeFilter: "Supersede",
+  staleFilter: "Stale",
 } as const;
 
 export type Label = keyof typeof en;
@@ -108,6 +122,20 @@ export const ko: Record<Label, string> = { project: "프로젝트", tag: "태그
   outgoingLinks: "연결된 문서",
   noBacklinks: "이 문서를 참조하는 백링크가 없습니다.",
   supersededByKind: "대체 참조",
+  staleReview: "만료·재검토",
+  expiredBadge: "만료됨",
+  reviewDueBadge: "검토 필요",
+  overdueDays: "일 경과",
+  temporal: "유효기간",
+  verifyAction: "검증 완료",
+  verifiedToast: "문서를 검증 완료로 표시했습니다.",
+  staleApproveNote: "승인 시 본문과 기존 유효기간 필드는 유지하고 프론트매터의 verified_at과 updated를 오늘 날짜로 갱신합니다.",
+  validUntil: "유효기한",
+  reviewAfter: "재검토일",
+  verifiedAt: "최종 검증",
+  allReviews: "전체",
+  supersedeFilter: "대체 검토",
+  staleFilter: "만료·재검토",
 };
 
 export const LOCALE_STORAGE_KEY = "vault-mem-monitor-locale";

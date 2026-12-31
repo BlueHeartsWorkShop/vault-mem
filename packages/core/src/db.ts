@@ -4,7 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { expandTilde, getMetaDir } from "./config.js";
 import { assertInsideVault } from "./vault.js";
 
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 
 function getUserVersion(db: DatabaseSync): number {
   const row = db.prepare("PRAGMA user_version").get() as unknown as
@@ -110,6 +110,30 @@ function migrate(db: DatabaseSync): void {
         CREATE INDEX IF NOT EXISTS idx_links_from_rel ON links(from_rel);
         PRAGMA user_version = 3;
       `);
+      db.exec("COMMIT");
+    } catch (err) {
+      try {
+        db.exec("ROLLBACK");
+      } catch {
+        // Ignore rollback failure.
+      }
+      throw err;
+    }
+  }
+  if (version < 4) {
+    db.exec("BEGIN");
+    try {
+      const cols = db.prepare("PRAGMA table_info(pages)").all() as unknown as Array<{ name: string }>;
+      const colNames = new Set(cols.map((c) => c.name));
+      const addColumnIfMissing = (col: string, def: string): void => {
+        if (!colNames.has(col)) {
+          db.exec(`ALTER TABLE pages ADD COLUMN ${col} ${def}`);
+        }
+      };
+      addColumnIfMissing("valid_until", "TEXT DEFAULT ''");
+      addColumnIfMissing("review_after", "TEXT DEFAULT ''");
+      addColumnIfMissing("verified_at", "TEXT DEFAULT ''");
+      db.exec("PRAGMA user_version = 4;");
       db.exec("COMMIT");
     } catch (err) {
       try {

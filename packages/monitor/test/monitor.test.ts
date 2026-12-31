@@ -259,6 +259,25 @@ describe("Knowledge Management API", () => {
     expect(await searchRels(false)).toContain(legacy);
   });
 
+  it("exposes stale reviews from lint and verifies them via /api/reviews/approve", async () => {
+    const staleRel = "wiki/projects/expiring-note.md";
+    seed(staleRel, "Expiring Note", "Check validity window.");
+    const full = path.join(dir, staleRel);
+    fs.writeFileSync(
+      full,
+      ["---", "title: Expiring Note", "tags: [ops]", "status: active", "valid_until: 2020-01-01", "---", "", "Check validity window.", ""].join("\n"),
+    );
+    expect((await send("/api/action", { action: "lint" })).status).toBe(200);
+    const pending = await reviews();
+    const staleReview = pending.find((r) => r.kind === "stale" && r.oldRel === staleRel);
+    expect(staleReview).toBeDefined();
+    expect(staleReview?.staleReason).toBe("expired");
+    expect((await send("/api/reviews/approve", { id: staleReview!.id })).status).toBe(200);
+    const updated = await page(staleRel);
+    expect(updated.verifiedAt).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect((await reviews()).some((r) => r.id === staleReview!.id)).toBe(false);
+  });
+
   it("ships all five console tabs in dashboard.html", () => {
     const html = fs.readFileSync(dashboardPath, "utf8");
     for (const tab of ["overview", "reviews", "explorer", "search", "activity"]) {

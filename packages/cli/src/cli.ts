@@ -412,7 +412,7 @@ async function main(): Promise<void> {
   case "search": {
     const query = positional.slice(1).join(" ").trim();
     if (!query) {
-      console.error("Usage: vault-mem search <query> [--k 5] [--project <name>] [--category <cat>] [--tag <tag>] [--since <YYYY-MM-DD>] [--no-project-boost] [--exclude-superseded] [--full] [--json]");
+      console.error("Usage: vault-mem search <query> [--k 5] [--project <name>] [--category <cat>] [--tag <tag>] [--since <YYYY-MM-DD>] [--no-project-boost] [--no-recency-decay] [--exclude-superseded] [--full] [--json]");
       process.exit(1);
     }
     const k = Number(flags.k ?? 5);
@@ -441,6 +441,7 @@ async function main(): Promise<void> {
         since: filters.since,
         boostProject,
         projectBoost,
+        recencyDecay: flags["no-recency-decay"] === true ? undefined : resolvedCfg.search?.recencyDecay,
         embed: embedProvider
           ? {
               enabled: true,
@@ -469,7 +470,8 @@ async function main(): Promise<void> {
               ? ` [POSSIBLY SUPERSEDED, PENDING REVIEW -> ${r.pendingSupersede.map((p) => p.newRel).join(", ")}]`
               : "";
           const replacesTag = r.followedFrom ? ` [REPLACES ${r.followedFrom}]` : "";
-          console.log(`\n### ${r.title}${r.heading ? ` > ${r.heading}` : ""} (${r.rel})${staleTag}${pendingTag}${replacesTag} [score ${r.score}]`);
+          const expiredTag = r.expired && r.validUntil ? ` [EXPIRED ${r.validUntil}]` : "";
+          console.log(`\n### ${r.title}${r.heading ? ` > ${r.heading}` : ""} (${r.rel})${staleTag}${expiredTag}${pendingTag}${replacesTag} [score ${r.score}]`);
           console.log(flags.full ? r.text : r.text.slice(0, 320));
         }
       }
@@ -674,6 +676,15 @@ async function main(): Promise<void> {
       } else {
         console.log(`${pending.length} pending supersede review(s)`);
         for (const review of pending) {
+          if (review.kind === "stale") {
+            console.log(`\n${review.id} [STALE:${review.staleReason ?? "expired"}] ${review.oldRel} (+${review.overdueDays ?? 0}d)`);
+            console.log(review.reasons.map(({ kind, detail }) => `${kind}: ${detail}`).join(", "));
+            if (review.oldTitle || review.oldSummary) {
+              console.log([review.oldTitle, review.oldSummary].filter(Boolean).join("\n"));
+            }
+            process.stdout.write(review.diff);
+            continue;
+          }
           console.log(`\n${review.id} ${review.oldRel} -> ${review.newRel} (${Math.round(review.confidence * 100)}%)`);
           console.log(review.reasons.map(({ kind, detail }) => `${kind}: ${detail}`).join(", "));
           for (const page of [
@@ -738,7 +749,10 @@ async function main(): Promise<void> {
       break;
     }
     try {
-      const rep = lint(resolvedCfg, { writeReport });
+      const rep = lint(resolvedCfg, {
+        writeReport,
+        queueStale: flags["no-queue-stale"] !== true,
+      });
       console.log(JSON.stringify(rep, null, 2));
     } finally {
       lock?.release();

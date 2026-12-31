@@ -79,7 +79,7 @@ export async function runMonitorAction(
         return {
           ok: true,
           action,
-          message: `lint done (${rep.totalPages} pages, ${rep.brokenLinks.length} broken, ${rep.orphanPages.length} orphans)`,
+          message: `lint done (${rep.totalPages} pages, ${rep.brokenLinks.length} broken, ${rep.orphanPages.length} orphans, ${rep.expiredNotes.length} expired/due)`,
         };
       }
       const res = await sync(cfg);
@@ -132,6 +132,7 @@ export async function searchMonitorVault(
       category: filters?.category?.trim() || undefined,
       tag: filters?.tag?.trim() || undefined,
       since: filters?.since?.trim() || undefined,
+      recencyDecay: cfg.search?.recencyDecay,
       tokenizer: cfg.tokenizer,
       minSimilarity: cfg.embed.minSimilarity,
       embed: embedProvider

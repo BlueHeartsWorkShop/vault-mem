@@ -323,6 +323,42 @@
           "type": "number",
           "minimum": 1,
           "maximum": 3
+        },
+        "recencyDecay": {
+          "default": {},
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "default": false,
+              "type": "boolean"
+            },
+            "defaultHalfLifeDays": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "categoryHalfLifeDays": {
+              "default": {
+                "decisions": 180,
+                "projects": 90,
+                "queries": 60,
+                "howto": 365
+              },
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              }
+            },
+            "floor": {
+              "default": 0.5,
+              "type": "number",
+              "minimum": 0.1,
+              "maximum": 1
+            }
+          }
         }
       }
     }

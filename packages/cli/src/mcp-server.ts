@@ -52,6 +52,7 @@ export function createVaultMcpServer(configOverrides?: ConfigOverrides): McpServ
         since: since?.trim() || undefined,
         boostProject,
         projectBoost: cfg.search?.projectBoost,
+        recencyDecay: cfg.search?.recencyDecay,
         embed: embedProvider
           ? {
               enabled: true,
@@ -77,7 +78,8 @@ export function createVaultMcpServer(configOverrides?: ConfigOverrides): McpServ
               ? ` [POSSIBLY SUPERSEDED, PENDING REVIEW -> ${x.pendingSupersede.map((p) => p.newRel).join(", ")}]`
               : "";
           const replacesTag = x.followedFrom ? ` [REPLACES ${x.followedFrom}]` : "";
-          return `### ${x.title}${x.heading ? ` > ${x.heading}` : ""} (${x.rel})${staleTag}${pendingTag}${replacesTag}\n${x.text}`;
+          const expiredTag = x.expired && x.validUntil ? ` [EXPIRED ${x.validUntil}]` : "";
+          return `### ${x.title}${x.heading ? ` > ${x.heading}` : ""} (${x.rel})${staleTag}${expiredTag}${pendingTag}${replacesTag}\n${x.text}`;
         })
         .join("\n\n");
       return { content: [{ type: "text", text: `${head}\n\n${body}`.trim() }] };

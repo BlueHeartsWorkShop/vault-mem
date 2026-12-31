@@ -7,6 +7,12 @@ import { getPageLinks, type PageLink } from "../links.js";
 import { createEmbedProvider } from "../providers/index.js";
 import { loadIgnorePatterns, isIgnored } from "../redact.js";
 import { buildIndex, cosineSimilarity, fromBlob, normalizeSupersededTarget } from "../search.js";
+import {
+  evaluateTemporalValidity,
+  parseIsoDate,
+  type ExpiredNoteInfo,
+  type ExpiryReason,
+} from "../temporal.js";
 import { tokenize } from "../tokenizer.js";
 import {
   assertInsideVault,
@@ -22,14 +28,14 @@ import { acquireJobLock } from "./lock.js";
 import { rebuildIndex } from "./wiki-index.js";
 
 export interface ReviewReason {
-  kind: "llm" | "tags" | "title" | "vector";
+  kind: "llm" | "tags" | "title" | "vector" | "temporal";
   detail: string;
   score?: number;
 }
 
 export interface PendingReview {
   id: string;
-  kind: "supersede";
+  kind: "supersede" | "stale";
   oldRel: string;
   oldTitle: string;
   oldSummary: string;
@@ -44,6 +50,11 @@ export interface PendingReview {
   confidence: number;
   diff: string;
   createdAt: string;
+  staleReason?: ExpiryReason;
+  validUntil?: string;
+  reviewAfter?: string;
+  verifiedAt?: string;
+  overdueDays?: number;
   /** Computed on read by listPendingReviews; never persisted. */
   comparison?: ReviewComparison;
   /** Old vs new body diff, computed on read by listPendingReviews; never persisted. */
@@ -84,6 +95,9 @@ export interface VaultPageSummary {
   status: string;
   supersededBy: string;
   updated: string;
+  validUntil?: string;
+  reviewAfter?: string;
+  verifiedAt?: string;
   replaces: string[];
 }
 
@@ -221,12 +235,29 @@ export function buildSupersededContent(
   });
 }
 
+export function buildVerifiedContent(
+  raw: string,
+  today = new Date().toLocaleDateString("sv-SE"),
+): string {
+  return updateFrontmatter(raw, {
+    verified_at: today,
+    updated: today,
+  });
+}
+
+function staleDismissKey(reason: ExpiryReason, effectiveDate: string): string {
+  return `stale:${reason}:${effectiveDate}`;
+}
+
 function readPage(cfg: VaultMemConfig, rel: string): VaultPageDetail {
   const raw = fs.readFileSync(assertInsideVault(cfg.vault, path.join(cfg.vault, rel)), "utf8");
   const { data, body } = parseFrontmatter(raw);
   const title = data.title || /^#[ \t]+(.+)$/m.exec(body)?.[1].trim() || path.posix.basename(rel, ".md");
   const header = raw.slice(0, raw.length - body.length);
   const tags = parseTags(header, data.tags ?? "");
+  const validUntil = parseIsoDate(data.valid_until ?? data.validUntil) ?? undefined;
+  const reviewAfter = parseIsoDate(data.review_after ?? data.reviewAfter) ?? undefined;
+  const verifiedAt = parseIsoDate(data.verified_at ?? data.verifiedAt) ?? undefined;
   return {
     rel,
     category: rel.split("/").length > 2 ? rel.split("/")[1] : "other",
@@ -236,6 +267,9 @@ function readPage(cfg: VaultMemConfig, rel: string): VaultPageDetail {
     status: data.status?.trim() || "active",
     supersededBy: data.superseded_by ?? data.supersededBy ?? "",
     updated: data.updated ?? "",
+    ...(validUntil ? { validUntil } : {}),
+    ...(reviewAfter ? { reviewAfter } : {}),
+    ...(verifiedAt ? { verifiedAt } : {}),
     replaces: [],
     body,
     raw,
@@ -494,18 +528,98 @@ export function enqueueSupersedeReviews(cfg: VaultMemConfig, newRel: string, llm
   }
 }
 
-export function listPendingReviews(cfg: VaultMemConfig): PendingReview[] {
-  const pages = new Map<string, { old: VaultPageDetail; next: VaultPageDetail }>();
+export function enqueueStaleReviews(
+  cfg: VaultMemConfig,
+  expiredNotes: ExpiredNoteInfo[],
+  today = new Date().toLocaleDateString("sv-SE"),
+): PendingReview[] {
+  if (expiredNotes.length === 0) return [];
+  const lock = lockReviews(cfg.vault);
+  try {
+    const state = readReviewQueue(cfg.vault);
+    const createdAt = new Date().toISOString();
+    const queued: PendingReview[] = [];
+    for (const note of expiredNotes) {
+      const safe = safeWikiPath(note.rel);
+      if (!safe) continue;
+      const effectiveDate = note.reason === "expired" ? (note.validUntil ?? "") : (note.reviewAfter ?? "");
+      if (!effectiveDate) continue;
+      const id = "stale_" + createHash("sha1").update(`${safe}|${note.reason}|${effectiveDate}`).digest("hex").slice(0, 10);
+      const dismissKey = staleDismissKey(note.reason, effectiveDate);
+      if (state.pending.some((item) => item.id === id)) continue;
+      if (state.dismissed.some((item) => item.oldRel === safe && item.newRel === dismissKey)) continue;
+      let page: VaultPageDetail;
+      try {
+        page = readPage(cfg, safe);
+      } catch {
+        continue;
+      }
+      if (stale(page.status)) continue;
+      const reasonDetail = note.reason === "expired"
+        ? `valid_until ${effectiveDate} passed (${note.overdueDays}d overdue)`
+        : `review_after ${effectiveDate} reached (${note.overdueDays}d overdue)`;
+      const review: PendingReview = {
+        id,
+        kind: "stale",
+        oldRel: page.rel,
+        oldTitle: page.title,
+        oldSummary: page.summary,
+        oldTags: page.tags,
+        oldExcerpt: excerpt(page.body),
+        newRel: "",
+        newTitle: "",
+        newSummary: "",
+        newTags: [],
+        newExcerpt: "",
+        reasons: [{ kind: "temporal", detail: reasonDetail, score: 1 }],
+        confidence: 1,
+        diff: buildUnifiedDiff(page.raw, buildVerifiedContent(page.raw, today), page.rel),
+        createdAt,
+        staleReason: note.reason,
+        ...(note.validUntil ? { validUntil: note.validUntil } : {}),
+        ...(note.reviewAfter ? { reviewAfter: note.reviewAfter } : {}),
+        ...(note.verifiedAt ? { verifiedAt: note.verifiedAt } : {}),
+        overdueDays: note.overdueDays,
+      };
+      state.pending.push(review);
+      queued.push(review);
+    }
+    if (queued.length > 0) {
+      writeReviewQueue(cfg.vault, state);
+    }
+    return queued;
+  } finally {
+    lock.release();
+  }
+}
+
+export function listPendingReviews(cfg: VaultMemConfig, today = new Date().toLocaleDateString("sv-SE")): PendingReview[] {
+  const pages = new Map<string, { old: VaultPageDetail; next?: VaultPageDetail }>();
   const isActiveReview = (review: PendingReview): boolean => {
     try {
       const oldRel = requireWikiPath(review.oldRel);
-      const newRel = requireWikiPath(review.newRel);
       const oldAbs = assertInsideVault(cfg.vault, path.join(cfg.vault, oldRel));
-      const newAbs = assertInsideVault(cfg.vault, path.join(cfg.vault, newRel));
-      if (!fs.existsSync(oldAbs) || !fs.existsSync(newAbs)) return false;
+      if (!fs.existsSync(oldAbs)) return false;
       const old = readPage(cfg, oldRel);
+      if (stale(old.status)) return false;
+      if (review.kind === "stale") {
+        const validity = evaluateTemporalValidity(
+          {
+            validUntil: old.validUntil,
+            reviewAfter: old.reviewAfter,
+            verifiedAt: old.verifiedAt,
+          },
+          today,
+        );
+        if (!validity.stale) return false;
+        pages.set(review.id, { old });
+        return true;
+      }
+      const newRel = requireWikiPath(review.newRel);
+      const newAbs = assertInsideVault(cfg.vault, path.join(cfg.vault, newRel));
+      if (!fs.existsSync(newAbs)) return false;
       const next = readPage(cfg, newRel);
-      if (stale(old.status) || stale(next.status)) return false;
+      if (stale(next.status)) return false;
       pages.set(review.id, { old, next });
       return true;
     } catch {
@@ -530,7 +644,27 @@ export function listPendingReviews(cfg: VaultMemConfig): PendingReview[] {
     }
   }
   return pending.map((review) => {
-    const { old, next } = pages.get(review.id)!;
+    const entry = pages.get(review.id)!;
+    if (review.kind === "stale") {
+      const validity = evaluateTemporalValidity(
+        {
+          validUntil: entry.old.validUntil,
+          reviewAfter: entry.old.reviewAfter,
+          verifiedAt: entry.old.verifiedAt,
+        },
+        today,
+      );
+      return {
+        ...review,
+        staleReason: validity.reason ?? review.staleReason,
+        overdueDays: validity.overdueDays,
+        validUntil: entry.old.validUntil,
+        reviewAfter: entry.old.reviewAfter,
+        verifiedAt: entry.old.verifiedAt,
+        diff: buildUnifiedDiff(entry.old.raw, buildVerifiedContent(entry.old.raw, today), entry.old.rel),
+      };
+    }
+    const { old, next } = entry as { old: VaultPageDetail; next: VaultPageDetail };
     return {
       ...review,
       comparison: buildReviewComparison(old, next),
@@ -573,6 +707,22 @@ export async function approveReview(cfg: VaultMemConfig, id: string): Promise<{ 
       return { ok: false, error: err instanceof Error ? err.message : String(err) };
     }
     const old = readPage(cfg, requireWikiPath(review.oldRel));
+    if (review.kind === "stale") {
+      if (stale(old.status)) {
+        return { ok: false, error: `Review source is no longer active: ${review.oldRel}` };
+      }
+      const verified = buildVerifiedContent(old.raw);
+      writePage(cfg, old.rel, verified);
+      await rebuildPageIndexes(cfg);
+      recordEvent(cfg.vault, {
+        level: "info",
+        job: "review",
+        message: `verified ${id}: ${old.rel}`,
+      });
+      state.pending = state.pending.filter((item) => item.id !== id);
+      writeReviewQueue(cfg.vault, state);
+      return { ok: true, review };
+    }
     const next = readPage(cfg, requireWikiPath(review.newRel));
     if (old.rel === next.rel || stale(next.status)) {
       return { ok: false, error: `Review replacement is no longer active: ${review.newRel}` };
@@ -610,7 +760,16 @@ export function dismissReview(cfg: VaultMemConfig, id: string): { ok: boolean; e
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) };
     }
-    const dismissed = { oldRel: review.oldRel, newRel: review.newRel, dismissedAt: new Date().toISOString() };
+    const dismissKey = review.kind === "stale"
+      ? staleDismissKey(
+          review.staleReason ?? "expired",
+          (review.staleReason === "review_due" ? review.reviewAfter : review.validUntil) ||
+            review.validUntil ||
+            review.reviewAfter ||
+            "",
+        )
+      : review.newRel;
+    const dismissed = { oldRel: review.oldRel, newRel: dismissKey, dismissedAt: new Date().toISOString() };
     state.pending = state.pending.filter((item) => item.id !== id);
     if (!state.dismissed.some((item) => item.oldRel === dismissed.oldRel && item.newRel === dismissed.newRel)) {
       state.dismissed.push(dismissed);

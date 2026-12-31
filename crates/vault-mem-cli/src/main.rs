@@ -593,6 +593,14 @@ fn open_db(vault: &Path) -> Result<Connection, String> {
 }
 
 #[derive(Default, Clone)]
+struct RecencyDecay {
+    enabled: bool,
+    default_half_life_days: Option<f64>,
+    category_half_life_days: HashMap<String, f64>,
+    floor: f64,
+}
+
+#[derive(Default, Clone)]
 struct SearchFilter {
     project: Option<String>,
     category: Option<String>,
@@ -600,6 +608,8 @@ struct SearchFilter {
     since: Option<String>,
     boost_project: Option<String>,
     project_boost: f64,
+    recency_decay: Option<RecencyDecay>,
+    today: Option<String>,
 }
 
 #[derive(Default, Clone)]
@@ -608,6 +618,174 @@ struct PageMeta {
     category: String,
     tags: Vec<String>,
     updated_at: String,
+    valid_until: String,
+    review_after: String,
+    verified_at: String,
+}
+
+fn parse_iso_date_parts(s: &str) -> Option<(i32, u32, u32, String)> {
+    let trimmed = s.trim();
+    if trimmed.len() < 10 {
+        return None;
+    }
+    let prefix = &trimmed[..10];
+    let bytes = prefix.as_bytes();
+    if bytes[4] != b'-'
+        || bytes[7] != b'-'
+        || !bytes
+            .iter()
+            .enumerate()
+            .all(|(i, &b)| i == 4 || i == 7 || b.is_ascii_digit())
+    {
+        return None;
+    }
+    let y: i32 = prefix[0..4].parse().ok()?;
+    let m: u32 = prefix[5..7].parse().ok()?;
+    let d: u32 = prefix[8..10].parse().ok()?;
+    if !(1..=12).contains(&m) || d == 0 {
+        return None;
+    }
+    let is_leap = (y % 4 == 0 && y % 100 != 0) || (y % 400 == 0);
+    let max_d = match m {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if is_leap => 29,
+        2 => 28,
+        _ => return None,
+    };
+    if d > max_d {
+        return None;
+    }
+    Some((y, m, d, prefix.to_string()))
+}
+
+// Howard Hinnant's civil-from-days / days-from-civil algorithms (UTC epoch days).
+fn days_from_civil(y: i32, m: u32, d: u32) -> i64 {
+    let y = i64::from(y) - if m <= 2 { 1 } else { 0 };
+    let era = if y >= 0 { y } else { y - 399 } / 400;
+    let yoe = y - era * 400;
+    let m = i64::from(m);
+    let d = i64::from(d);
+    let doy = (153 * (m + if m > 2 { -3 } else { 9 }) + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
+
+fn diff_iso_days(from: &str, to: &str) -> Option<i64> {
+    let (fy, fm, fd, _) = parse_iso_date_parts(from)?;
+    let (ty, tm, td, _) = parse_iso_date_parts(to)?;
+    Some(days_from_civil(ty, tm, td) - days_from_civil(fy, fm, fd))
+}
+
+fn today_iso_utc() -> String {
+    let secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs() as i64;
+    let z = secs.div_euclid(86_400) + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = mp + if mp < 10 { 3 } else { -9 };
+    let y = y + if m <= 2 { 1 } else { 0 };
+    format!("{y:04}-{m:02}-{d:02}")
+}
+
+fn resolve_recency_decay(cfg: &Value) -> Option<RecencyDecay> {
+    let node = cfg.pointer("/search/recencyDecay")?;
+    let enabled = node.get("enabled").and_then(Value::as_bool).unwrap_or(false);
+    if !enabled {
+        return None;
+    }
+    let default_half_life_days = node
+        .get("defaultHalfLifeDays")
+        .and_then(Value::as_f64)
+        .filter(|n| n.is_finite() && *n > 0.0);
+    let mut category_half_life_days = HashMap::new();
+    if let Some(map) = node.get("categoryHalfLifeDays").and_then(Value::as_object) {
+        for (k, v) in map {
+            if let Some(n) = v.as_f64().filter(|n| n.is_finite() && *n > 0.0) {
+                category_half_life_days.insert(k.trim().to_lowercase(), n);
+            }
+        }
+    } else {
+        category_half_life_days.insert("decisions".into(), 180.0);
+        category_half_life_days.insert("projects".into(), 90.0);
+        category_half_life_days.insert("queries".into(), 60.0);
+        category_half_life_days.insert("howto".into(), 365.0);
+    }
+    let floor = node
+        .get("floor")
+        .and_then(Value::as_f64)
+        .filter(|n| n.is_finite())
+        .unwrap_or(0.5)
+        .clamp(0.1, 1.0);
+    Some(RecencyDecay {
+        enabled: true,
+        default_half_life_days,
+        category_half_life_days,
+        floor,
+    })
+}
+
+fn compute_recency_multiplier(
+    meta: Option<&PageMeta>,
+    decay: Option<&RecencyDecay>,
+    today: &str,
+) -> f64 {
+    let Some(decay) = decay.filter(|d| d.enabled) else {
+        return 1.0;
+    };
+    let Some(meta) = meta else {
+        return 1.0;
+    };
+    let cat_key = meta.category.trim().to_lowercase();
+    let half_life = decay
+        .category_half_life_days
+        .get(&cat_key)
+        .copied()
+        .or(decay.default_half_life_days);
+    let Some(half_life) = half_life.filter(|n| n.is_finite() && *n > 0.0) else {
+        return 1.0;
+    };
+    let freshness = match (meta.verified_at.as_str(), meta.updated_at.as_str()) {
+        (v, u) if !v.is_empty() && !u.is_empty() => if v >= u { v } else { u },
+        (v, _) if !v.is_empty() => v,
+        (_, u) if !u.is_empty() => u,
+        _ => return 1.0,
+    };
+    let Some(diff) = diff_iso_days(freshness, today) else {
+        return 1.0;
+    };
+    let age_days = (diff.max(0)) as f64;
+    let floor = decay.floor.clamp(0.1, 1.0);
+    let mult = floor + (1.0 - floor) * 0.5_f64.powf(age_days / half_life);
+    if mult.is_finite() { mult } else { 1.0 }
+}
+
+fn is_page_expired(meta: &PageMeta, today: &str) -> bool {
+    if meta.valid_until.is_empty() {
+        return false;
+    }
+    let Some((_, _, _, vu)) = parse_iso_date_parts(&meta.valid_until) else {
+        return false;
+    };
+    let Some((_, _, _, td)) = parse_iso_date_parts(today) else {
+        return false;
+    };
+    if td <= vu {
+        return false;
+    }
+    if let Some((_, _, _, va)) = parse_iso_date_parts(&meta.verified_at) {
+        if va > vu {
+            return false;
+        }
+    }
+    true
 }
 
 fn is_valid_iso_date(s: &str) -> bool {
@@ -654,7 +832,13 @@ fn load_page_meta_map(db: &Connection) -> HashMap<String, PageMeta> {
     if !has_col("project") || !has_col("category") || !has_col("tags") || !has_col("updated_at") {
         return map;
     }
-    let Ok(mut stmt) = db.prepare("SELECT rel, project, category, tags, updated_at FROM pages") else {
+    let has_temporal = has_col("valid_until") && has_col("review_after") && has_col("verified_at");
+    let sql = if has_temporal {
+        "SELECT rel, project, category, tags, updated_at, valid_until, review_after, verified_at FROM pages"
+    } else {
+        "SELECT rel, project, category, tags, updated_at, '', '', '' FROM pages"
+    };
+    let Ok(mut stmt) = db.prepare(sql) else {
         return map;
     };
     let Ok(rows) = stmt.query_map([], |row| {
@@ -664,11 +848,16 @@ fn load_page_meta_map(db: &Connection) -> HashMap<String, PageMeta> {
             row.get::<_, Option<String>>(2).ok().flatten().unwrap_or_default(),
             row.get::<_, Option<String>>(3).ok().flatten().unwrap_or_default(),
             row.get::<_, Option<String>>(4).ok().flatten().unwrap_or_default(),
+            row.get::<_, Option<String>>(5).ok().flatten().unwrap_or_default(),
+            row.get::<_, Option<String>>(6).ok().flatten().unwrap_or_default(),
+            row.get::<_, Option<String>>(7).ok().flatten().unwrap_or_default(),
         ))
     }) else {
         return map;
     };
-    for (rel, project, category, tags_raw, updated_at) in rows.filter_map(Result::ok) {
+    for (rel, project, category, tags_raw, updated_at, valid_until, review_after, verified_at) in
+        rows.filter_map(Result::ok)
+    {
         let mut tags = Vec::new();
         if let Ok(Value::Array(arr)) = serde_json::from_str::<Value>(&tags_raw) {
             for v in arr {
@@ -681,6 +870,7 @@ fn load_page_meta_map(db: &Connection) -> HashMap<String, PageMeta> {
             }
         }
         let updated: String = updated_at.chars().take(10).collect();
+        let norm_date = |s: &str| parse_iso_date_parts(s).map(|(_, _, _, iso)| iso).unwrap_or_default();
         map.insert(
             rel,
             PageMeta {
@@ -688,6 +878,9 @@ fn load_page_meta_map(db: &Connection) -> HashMap<String, PageMeta> {
                 category: category.trim().to_string(),
                 tags,
                 updated_at: updated,
+                valid_until: norm_date(&valid_until),
+                review_after: norm_date(&review_after),
+                verified_at: norm_date(&verified_at),
             },
         );
     }
@@ -726,7 +919,7 @@ fn matches_project(rel: &str, meta: Option<&PageMeta>, target_lower: &str) -> bo
     false
 }
 
-fn attach_page_meta(item: &mut Value, rel: &str, meta_map: &HashMap<String, PageMeta>) {
+fn attach_page_meta(item: &mut Value, rel: &str, meta_map: &HashMap<String, PageMeta>, today: &str) {
     let Some(meta) = meta_map.get(rel) else {
         return;
     };
@@ -741,6 +934,18 @@ fn attach_page_meta(item: &mut Value, rel: &str, meta_map: &HashMap<String, Page
     }
     if !meta.updated_at.is_empty() {
         item["updatedAt"] = json!(meta.updated_at);
+    }
+    if !meta.valid_until.is_empty() {
+        item["validUntil"] = json!(meta.valid_until);
+    }
+    if !meta.review_after.is_empty() {
+        item["reviewAfter"] = json!(meta.review_after);
+    }
+    if !meta.verified_at.is_empty() {
+        item["verifiedAt"] = json!(meta.verified_at);
+    }
+    if is_page_expired(meta, today) {
+        item["expired"] = json!(true);
     }
 }
 
@@ -933,6 +1138,12 @@ fn run_search(
         }
     }
 
+    let today = filter
+        .today
+        .as_deref()
+        .and_then(parse_iso_date_parts)
+        .map(|(_, _, _, iso)| iso)
+        .unwrap_or_else(today_iso_utc);
     for (id, score) in ranked.iter_mut() {
         let (rel, status) = db
             .query_row("SELECT rel, status FROM chunks WHERE id = ?", params![*id], |r| {
@@ -947,9 +1158,11 @@ fn run_search(
         if matches!(status.trim().to_ascii_lowercase().as_str(), "superseded" | "deprecated") {
             *score *= SUPERSEDED_PENALTY;
         }
-        if apply_boost && matches_project(&rel, page_meta_map.get(&rel), &boost_lower) {
+        let meta = page_meta_map.get(&rel);
+        if apply_boost && matches_project(&rel, meta, &boost_lower) {
             *score *= filter.project_boost;
         }
+        *score *= compute_recency_multiplier(meta, filter.recency_decay.as_ref(), &today);
     }
 
     let mut sorted: Vec<(i64, f64)> = ranked.into_iter().collect();
@@ -1025,7 +1238,7 @@ fn run_search(
                             "score": rep_score,
                             "followedFrom": rel,
                         });
-                        attach_page_meta(&mut rep_item, &r_rel, &page_meta_map);
+                        attach_page_meta(&mut rep_item, &r_rel, &page_meta_map, &today);
                         if let Some(notices) = pending_map.get(&r_rel) {
                             if !notices.is_empty() {
                                 rep_item["pendingSupersede"] = json!(notices);
@@ -1046,7 +1259,7 @@ fn run_search(
             "text": text,
             "score": (score * 10000.0).round() / 10000.0,
         });
-        attach_page_meta(&mut item, &rel, &page_meta_map);
+        attach_page_meta(&mut item, &rel, &page_meta_map, &today);
         if let Some(sim) = sims.get(&id) {
             item["similarity"] = json!((sim * 1000.0).round() / 1000.0);
         }
@@ -1325,6 +1538,8 @@ fn call_tool(vault: &Path, cfg: &Value, req: &Value) -> Result<String, String> {
                 since: opt_str("since"),
                 boost_project,
                 project_boost: resolve_project_boost(cfg),
+                recency_decay: resolve_recency_decay(cfg),
+                today: None,
             };
             run_search(vault, cfg, query, k, include_superseded, &filter).and_then(pretty)
         }
@@ -1605,6 +1820,7 @@ fn main() {
             let mut tag: Option<String> = None;
             let mut since: Option<String> = None;
             let mut no_project_boost = false;
+            let mut no_recency_decay = false;
             while i < args.len() {
                 match args[i].as_str() {
                     "--k" => {
@@ -1629,6 +1845,10 @@ fn main() {
                     }
                     "--no-project-boost" => {
                         no_project_boost = true;
+                        i += 1;
+                    }
+                    "--no-recency-decay" => {
+                        no_recency_decay = true;
                         i += 1;
                     }
                     "--json" => {
@@ -1657,6 +1877,8 @@ fn main() {
                 since,
                 boost_project,
                 project_boost: resolve_project_boost(&cfg),
+                recency_decay: if no_recency_decay { None } else { resolve_recency_decay(&cfg) },
+                today: None,
             };
             match run_search(&vault, &cfg, &query, k, include_superseded, &filter) {
                 Ok(res) => {
@@ -1708,11 +1930,20 @@ fn main() {
                                 .as_str()
                                 .map(|f| format!(" [REPLACES {f}]"))
                                 .unwrap_or_default();
+                            let expired_tag = if item["expired"].as_bool() == Some(true) {
+                                item["validUntil"]
+                                    .as_str()
+                                    .map(|vu| format!(" [EXPIRED {vu}]"))
+                                    .unwrap_or_else(|| " [EXPIRED]".to_string())
+                            } else {
+                                String::new()
+                            };
                             println!(
-                                "\n### {} ({}){}{}{}\n{}",
+                                "\n### {} ({}){}{}{}{}\n{}",
                                 item["title"].as_str().unwrap_or(""),
                                 item["rel"].as_str().unwrap_or(""),
                                 stale_tag,
+                                expired_tag,
                                 pending_tag,
                                 replaces_tag,
                                 item["text"].as_str().unwrap_or("")
@@ -2337,5 +2568,49 @@ mod tests {
         ).unwrap();
         let v1_res = run_search(&v1.0, &cfg, "legacy token", 5, true, &SearchFilter::default()).unwrap();
         assert_eq!(v1_res["results"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn recency_decay_and_expired_flag_work_on_v4_schema() {
+        let temp = ConfigTestDir::new();
+        let meta = temp.0.join(".vault-mem");
+        std::fs::create_dir_all(&meta).unwrap();
+        let db = Connection::open(meta.join("search.db")).unwrap();
+        db.execute_batch(
+            "CREATE TABLE pages (rel TEXT PRIMARY KEY, hash TEXT, project TEXT DEFAULT '', category TEXT DEFAULT '', tags TEXT DEFAULT '[]', updated_at TEXT DEFAULT '', valid_until TEXT DEFAULT '', review_after TEXT DEFAULT '', verified_at TEXT DEFAULT '');
+             CREATE TABLE chunks (id INTEGER PRIMARY KEY, rel TEXT, title TEXT, heading TEXT, text TEXT, status TEXT, superseded_by TEXT, model TEXT, vec BLOB);
+             CREATE VIRTUAL TABLE fts USING fts5(terms, tokenize='unicode61 remove_diacritics 0');
+             INSERT INTO pages VALUES ('wiki/projects/old-p.md', 'h1', '', 'projects', '[]', '2026-01-01', '2026-06-01', '', '');
+             INSERT INTO pages VALUES ('wiki/concepts/old-c.md', 'h2', '', 'concepts', '[]', '2026-01-01', '', '', '');
+             INSERT INTO chunks (id, rel, title, heading, text, status, superseded_by) VALUES (1, 'wiki/projects/old-p.md', 'Old P', '', 'temporalwidget note', 'active', '');
+             INSERT INTO chunks (id, rel, title, heading, text, status, superseded_by) VALUES (2, 'wiki/concepts/old-c.md', 'Old C', '', 'temporalwidget note', 'active', '');
+             INSERT INTO fts (rowid, terms) VALUES (1, 'temporalwidget note');
+             INSERT INTO fts (rowid, terms) VALUES (2, 'temporalwidget note');",
+        ).unwrap();
+
+        let cfg = json!({
+            "tokenizer": "auto",
+            "embed": { "enabled": false },
+            "search": {
+                "recencyDecay": {
+                    "enabled": true,
+                    "floor": 0.5,
+                    "categoryHalfLifeDays": { "projects": 90 }
+                }
+            }
+        });
+        let filter = SearchFilter {
+            recency_decay: resolve_recency_decay(&cfg),
+            today: Some("2026-12-31".into()),
+            ..SearchFilter::default()
+        };
+        let res = run_search(&temp.0, &cfg, "temporalwidget", 5, true, &filter).unwrap();
+        let list = res["results"].as_array().unwrap();
+        assert_eq!(list.len(), 2);
+        assert_eq!(list[0]["rel"], "wiki/concepts/old-c.md");
+        assert_eq!(list[1]["rel"], "wiki/projects/old-p.md");
+        assert_eq!(list[1]["expired"], true);
+        assert_eq!(list[1]["validUntil"], "2026-06-01");
+        assert!(parse_iso_date_parts("2026-02-30").is_none());
     }
 }

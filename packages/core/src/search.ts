@@ -6,6 +6,12 @@ import { expandTilde } from "./config.js";
 import { getMeta, openSearchDb, setMeta } from "./db.js";
 import { syncLinksTable } from "./links.js";
 import { loadIgnorePatterns } from "./redact.js";
+import {
+  computeRecencyMultiplier,
+  evaluateTemporalValidity,
+  parseIsoDate,
+  type RecencyDecayConfig,
+} from "./temporal.js";
 import { queryStopTokens, tokenize } from "./tokenizer.js";
 import type { TokenizerMode } from "./tokenizer.js";
 import { assertInsideVault, parseFrontmatter, walkMarkdown } from "./vault.js";
@@ -49,6 +55,9 @@ export interface PageMeta {
   category: string;
   tags: string[];
   updatedAt: string;
+  validUntil: string;
+  reviewAfter: string;
+  verifiedAt: string;
 }
 
 export function extractPageMeta(
@@ -90,7 +99,11 @@ export function extractPageMeta(
     }
   }
 
-  return { project, category, tags, updatedAt };
+  const validUntil = parseIsoDate(data.valid_until ?? data.validUntil) ?? "";
+  const reviewAfter = parseIsoDate(data.review_after ?? data.reviewAfter) ?? "";
+  const verifiedAt = parseIsoDate(data.verified_at ?? data.verifiedAt) ?? "";
+
+  return { project, category, tags, updatedAt, validUntil, reviewAfter, verifiedAt };
 }
 
 export function detectCurrentProject(cwd = process.cwd()): string | undefined {
@@ -343,14 +356,17 @@ export async function buildIndex(
     );
     const insertFts = db.prepare("INSERT INTO fts (rowid, terms) VALUES (?, ?)");
     const upsertPage = db.prepare(
-      `INSERT INTO pages (rel, hash, project, category, tags, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?)
+      `INSERT INTO pages (rel, hash, project, category, tags, updated_at, valid_until, review_after, verified_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(rel) DO UPDATE SET
          hash = excluded.hash,
          project = excluded.project,
          category = excluded.category,
          tags = excluded.tags,
-         updated_at = excluded.updated_at`,
+         updated_at = excluded.updated_at,
+         valid_until = excluded.valid_until,
+         review_after = excluded.review_after,
+         verified_at = excluded.verified_at`,
     );
 
     const removePage = (rel: string): void => {
@@ -396,12 +412,15 @@ export async function buildIndex(
           entry.meta.category,
           JSON.stringify(entry.meta.tags),
           entry.meta.updatedAt,
+          entry.meta.validUntil,
+          entry.meta.reviewAfter,
+          entry.meta.verifiedAt,
         );
       }
 
-      if (getMeta(db, "page_meta_version") !== "2") {
+      if (getMeta(db, "page_meta_version") !== "3") {
         const updatePageMeta = db.prepare(
-          "UPDATE pages SET project = ?, category = ?, tags = ?, updated_at = ? WHERE rel = ?",
+          "UPDATE pages SET project = ?, category = ?, tags = ?, updated_at = ?, valid_until = ?, review_after = ?, verified_at = ? WHERE rel = ?",
         );
         for (const [rel, entry] of current) {
           updatePageMeta.run(
@@ -409,10 +428,13 @@ export async function buildIndex(
             entry.meta.category,
             JSON.stringify(entry.meta.tags),
             entry.meta.updatedAt,
+            entry.meta.validUntil,
+            entry.meta.reviewAfter,
+            entry.meta.verifiedAt,
             rel,
           );
         }
-        setMeta(db, "page_meta_version", "2");
+        setMeta(db, "page_meta_version", "3");
       }
 
       const linksNeedSync =
@@ -589,6 +611,8 @@ export interface SearchOptions {
   since?: string;
   boostProject?: string;
   projectBoost?: number;
+  recencyDecay?: RecencyDecayConfig;
+  today?: string;
 }
 
 export interface PendingSupersedeNotice {
@@ -612,6 +636,10 @@ export interface SearchResult {
   category?: string;
   tags?: string[];
   updatedAt?: string;
+  validUntil?: string;
+  reviewAfter?: string;
+  verifiedAt?: string;
+  expired?: boolean;
 }
 
 const MAX_PENDING_REVIEWS_BYTES = 2 * 1024 * 1024;
@@ -672,6 +700,9 @@ function loadPageMetaMap(db: DatabaseSync): Map<string, PageMeta> {
   let hasCategory = false;
   let hasTags = false;
   let hasUpdated = false;
+  let hasValidUntil = false;
+  let hasReviewAfter = false;
+  let hasVerifiedAt = false;
   try {
     const info = db.prepare("PRAGMA table_info(pages)").all() as unknown as Array<{ name: string }>;
     for (const row of info) {
@@ -679,18 +710,28 @@ function loadPageMetaMap(db: DatabaseSync): Map<string, PageMeta> {
       if (row.name === "category") hasCategory = true;
       if (row.name === "tags") hasTags = true;
       if (row.name === "updated_at") hasUpdated = true;
+      if (row.name === "valid_until") hasValidUntil = true;
+      if (row.name === "review_after") hasReviewAfter = true;
+      if (row.name === "verified_at") hasVerifiedAt = true;
     }
   } catch {
     return metaMap;
   }
   if (!hasProject || !hasCategory || !hasTags || !hasUpdated) return metaMap;
   try {
-    const rows = db.prepare("SELECT rel, project, category, tags, updated_at FROM pages").all() as unknown as Array<{
+    const hasTemporal = hasValidUntil && hasReviewAfter && hasVerifiedAt;
+    const sql = hasTemporal
+      ? "SELECT rel, project, category, tags, updated_at, valid_until, review_after, verified_at FROM pages"
+      : "SELECT rel, project, category, tags, updated_at FROM pages";
+    const rows = db.prepare(sql).all() as unknown as Array<{
       rel: string | null;
       project: string | null;
       category: string | null;
       tags: string | null;
       updated_at: string | null;
+      valid_until?: string | null;
+      review_after?: string | null;
+      verified_at?: string | null;
     }>;
     for (const row of rows) {
       if (!row.rel) continue;
@@ -708,6 +749,9 @@ function loadPageMetaMap(db: DatabaseSync): Map<string, PageMeta> {
         category: String(row.category ?? "").trim(),
         tags: [...new Set(tags.map((t) => t.toLowerCase()))],
         updatedAt: String(row.updated_at ?? "").slice(0, 10),
+        validUntil: parseIsoDate(row.valid_until ?? "") ?? "",
+        reviewAfter: parseIsoDate(row.review_after ?? "") ?? "",
+        verifiedAt: parseIsoDate(row.verified_at ?? "") ?? "",
       });
     }
   } catch {
@@ -948,6 +992,7 @@ export async function search(
       fused.set(id, current);
     });
 
+    const today = options.today ?? new Date().toLocaleDateString("sv-SE");
     const attachPageMeta = (item: SearchResult): SearchResult => {
       const meta = pageMetaMap.get(item.rel);
       if (!meta) return item;
@@ -955,23 +1000,48 @@ export async function search(
       if (meta.category) item.category = meta.category;
       if (meta.tags.length > 0) item.tags = meta.tags;
       if (meta.updatedAt) item.updatedAt = meta.updatedAt;
+      if (meta.validUntil) item.validUntil = meta.validUntil;
+      if (meta.reviewAfter) item.reviewAfter = meta.reviewAfter;
+      if (meta.verifiedAt) item.verifiedAt = meta.verifiedAt;
+      const validity = evaluateTemporalValidity(
+        {
+          validUntil: meta.validUntil || undefined,
+          reviewAfter: meta.reviewAfter || undefined,
+          verifiedAt: meta.verifiedAt || undefined,
+        },
+        today,
+      );
+      if (validity.stale && validity.reason === "expired") {
+        item.expired = true;
+      }
       return item;
     };
 
     const scored = [...fused.entries()].map(([id, { row, score }]) => {
       const rel = row.rel ?? "";
+      const meta = pageMetaMap.get(rel);
       const status = String(row.status ?? "active").trim() || "active";
       const normalizedStatus = status.toLowerCase();
       const penalty =
         normalizedStatus === "superseded" || normalizedStatus === "deprecated" ? 0.35 : 1;
       const boost =
-        applyBoost && matchesProject(rel, pageMetaMap.get(rel), boostLower) ? boostFactor : 1;
+        applyBoost && matchesProject(rel, meta, boostLower) ? boostFactor : 1;
+      const freshnessDate =
+        meta?.verifiedAt && meta?.updatedAt
+          ? (meta.verifiedAt >= meta.updatedAt ? meta.verifiedAt : meta.updatedAt)
+          : (meta?.verifiedAt || meta?.updatedAt || undefined);
+      const recencyMultiplier = computeRecencyMultiplier(
+        meta?.category ?? "",
+        freshnessDate,
+        options.recencyDecay,
+        today,
+      );
       const result: SearchResult = attachPageMeta({
         rel,
         title: row.title ?? "",
         heading: row.heading ?? "",
         text: row.text ?? "",
-        score: score * penalty * boost,
+        score: score * penalty * boost * recencyMultiplier,
         status,
         supersededBy: row.superseded_by ?? "",
       });
