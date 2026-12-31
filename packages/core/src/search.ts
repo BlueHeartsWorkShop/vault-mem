@@ -4,6 +4,7 @@ import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { expandTilde } from "./config.js";
 import { getMeta, openSearchDb, setMeta } from "./db.js";
+import { syncLinksTable } from "./links.js";
 import { loadIgnorePatterns } from "./redact.js";
 import { queryStopTokens, tokenize } from "./tokenizer.js";
 import type { TokenizerMode } from "./tokenizer.js";
@@ -412,6 +413,15 @@ export async function buildIndex(
           );
         }
         setMeta(db, "page_meta_version", "2");
+      }
+
+      const linksNeedSync =
+        changed.length > 0 ||
+        deleted.length > 0 ||
+        getMeta(db, "links_version") !== "1";
+      if (linksNeedSync) {
+        syncLinksTable(db, current);
+        setMeta(db, "links_version", "1");
       }
 
       if (retokenize) {

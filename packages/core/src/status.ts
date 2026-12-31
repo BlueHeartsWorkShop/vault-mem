@@ -372,7 +372,7 @@ export function formatMarkdownSummary(
     `| ${m.sourcesQueue} | raw ${status.vault.rawTotal} · **${m.uncompiled}: ${status.vault.uncompiledCount}** · **${m.pendingTurns}: ${status.vault.pendingTurns}** |`,
   );
   lines.push(
-    `| \`${m.searchDb}\` | ${dbMb} MB · pages ${status.searchDb.pages} · chunks ${status.searchDb.chunks} (vec ${status.searchDb.embeddedChunks}) · schema v${status.searchDb.schemaVersion} |`,
+    `| \`${m.searchDb}\` | ${dbMb} MB · pages ${status.searchDb.pages} · chunks ${status.searchDb.chunks} (vec ${status.searchDb.embeddedChunks}) · links ${status.searchDb.links} · schema v${status.searchDb.schemaVersion} |`,
   );
   lines.push(
     `| ${m.git} | \`${status.git.branch}\` · dirty **${status.git.dirtyCount}**${status.git.commits[0] ? ` · \`${status.git.commits[0].hash}\` ${status.git.commits[0].subject}` : ""} |`,

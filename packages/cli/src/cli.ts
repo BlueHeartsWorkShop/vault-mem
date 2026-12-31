@@ -62,10 +62,23 @@ import { readVaultToc, saveVaultNote } from "./vault-ops.js";
 const BOOLEAN_FLAGS = new Set([
   "dry-run", "json", "no-schedule", "no-global", "no-sync", "no-git", "no-plugin",
   "keep-config", "keep-json", "force", "remove-vault", "remove-global", "pull-ollama", "exclude-superseded", "all", "report",
-  "agent", "single", "full",
+  "agent", "single", "full", "links", "raw",
 ]);
 
 type Flags = Record<string, string | true | undefined>;
+
+function formatPageLinks(page: { backlinks?: Array<{ rel: string; title: string; kind: string }>; outgoingLinks?: Array<{ rel: string; title: string; kind: string }> }, showEmpty: boolean): string {
+  const sections: string[] = [];
+  const backlinks = page.backlinks ?? [];
+  const outgoingLinks = page.outgoingLinks ?? [];
+  if (backlinks.length > 0 || showEmpty) {
+    sections.push([`Backlinks (${backlinks.length}):`, ...(backlinks.length ? backlinks.map((l) => `  - ${l.rel} (${l.title}) [${l.kind}]`) : ["  (none)"])].join("\n"));
+  }
+  if (outgoingLinks.length > 0 || showEmpty) {
+    sections.push([`Outgoing links (${outgoingLinks.length}):`, ...(outgoingLinks.length ? outgoingLinks.map((l) => `  - ${l.rel} (${l.title}) [${l.kind}]`) : ["  (none)"])].join("\n"));
+  }
+  return sections.join("\n");
+}
 
 function parseFlags(argv: string[]): { positional: string[]; flags: Flags } {
   const positional: string[] = [];
@@ -121,7 +134,7 @@ Usage:
   vault-mem note <title | --title <title>> [--project <name>]
                  [--content <text> | --file <path>] [--json] (reads piped stdin by default)
   vault-mem pages [--status <active|superseded|deprecated|all>] [--category <cat>] [--json]
-  vault-mem page <wiki/path.md> [--json]
+  vault-mem page <wiki/path.md> [--links | --raw] [--json]
   vault-mem index
   vault-mem sync
   vault-mem promote [--dry-run]
@@ -534,7 +547,12 @@ async function main(): Promise<void> {
   case "page": {
     const target = positional[1];
     if (!target) {
-      console.error("Usage: vault-mem page <wiki/path.md> [--json]");
+      console.error("Usage: vault-mem page <wiki/path.md> [--links | --raw] [--json]");
+      process.exitCode = 1;
+      break;
+    }
+    if (flags.links && flags.raw) {
+      console.error("--links and --raw cannot be used together.");
       process.exitCode = 1;
       break;
     }
@@ -545,7 +563,14 @@ async function main(): Promise<void> {
       break;
     }
     if (flags.json) console.log(JSON.stringify(page, null, 2));
-    else process.stdout.write(page.raw);
+    else if (flags.links) console.log(formatPageLinks(page, true));
+    else if (flags.raw) process.stdout.write(page.raw);
+    else {
+      process.stdout.write(page.raw);
+      if ((page.backlinks?.length ?? 0) > 0 || (page.outgoingLinks?.length ?? 0) > 0) {
+        process.stdout.write((page.raw.endsWith("\n") ? "\n" : "\n\n") + "---\n" + formatPageLinks(page, false) + "\n");
+      }
+    }
     break;
   }
 

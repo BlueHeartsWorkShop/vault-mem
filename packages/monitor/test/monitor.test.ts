@@ -265,4 +265,21 @@ describe("Knowledge Management API", () => {
       expect(html).toContain(`id="tab-${tab}"`);
     }
   });
+
+  it("returns backlinks and outgoingLinks on GET /api/page", async () => {
+    // Add a new page that links to `current` via wikilink
+    fs.writeFileSync(
+      path.join(dir, "wiki/projects/consumer.md"),
+      "# Consumer\n\nReferences [[current-cache]].\n",
+    );
+    await buildIndex(dir, { tokenizer: VaultMemConfigSchema.parse({ vault: dir }).tokenizer });
+    const backlinksPage = await page(current);
+    expect(backlinksPage.backlinks).toEqual([
+      expect.objectContaining({ rel: "wiki/projects/consumer.md", kind: "wikilink" })
+    ]);
+    const consumerPage = await page("wiki/projects/consumer.md");
+    expect(consumerPage.outgoingLinks).toEqual([
+      expect.objectContaining({ rel: current, kind: "wikilink" }),
+    ]);
+  });
 });

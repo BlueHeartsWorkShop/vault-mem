@@ -47,6 +47,11 @@ export const en = { project: "Project", tag: "Tag", since: "Updated since", proj
   nightlyHint: "Run the nightly pipeline.", navigate: "navigate", approveShort: "approve", dismissShort: "dismiss",
   diffScope: "Diff source", documentDiff: "Document diff", frontmatterDiff: "Frontmatter patch",
   light: "Light", dark: "Dark", system: "System", theme: "Theme",
+  connections: "Connections",
+  backlinks: "Backlinks",
+  outgoingLinks: "Outgoing links",
+  noBacklinks: "No backlinks yet.",
+  supersededByKind: "superseded_by",
 } as const;
 
 export type Label = keyof typeof en;
@@ -98,6 +103,11 @@ export const ko: Record<Label, string> = { project: "프로젝트", tag: "태그
   nightlyHint: "야간 파이프라인을 실행합니다.", navigate: "이동", approveShort: "승인", dismissShort: "기각",
   diffScope: "비교 대상", documentDiff: "본문 비교", frontmatterDiff: "프론트매터 적용",
   light: "라이트", dark: "다크", system: "시스템", theme: "테마",
+  connections: "연결 문서",
+  backlinks: "백링크",
+  outgoingLinks: "연결된 문서",
+  noBacklinks: "이 문서를 참조하는 백링크가 없습니다.",
+  supersededByKind: "대체 참조",
 };
 
 export const LOCALE_STORAGE_KEY = "vault-mem-monitor-locale";

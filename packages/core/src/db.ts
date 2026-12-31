@@ -4,7 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { expandTilde, getMetaDir } from "./config.js";
 import { assertInsideVault } from "./vault.js";
 
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 function getUserVersion(db: DatabaseSync): number {
   const row = db.prepare("PRAGMA user_version").get() as unknown as
@@ -96,6 +96,30 @@ function migrate(db: DatabaseSync): void {
       throw err;
     }
   }
+  if (version < 3) {
+    db.exec("BEGIN");
+    try {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS links (
+          from_rel TEXT NOT NULL,
+          to_rel TEXT NOT NULL,
+          kind TEXT NOT NULL DEFAULT 'wikilink',
+          PRIMARY KEY (from_rel, to_rel, kind)
+        );
+        CREATE INDEX IF NOT EXISTS idx_links_to_rel ON links(to_rel);
+        CREATE INDEX IF NOT EXISTS idx_links_from_rel ON links(from_rel);
+        PRAGMA user_version = 3;
+      `);
+      db.exec("COMMIT");
+    } catch (err) {
+      try {
+        db.exec("ROLLBACK");
+      } catch {
+        // Ignore rollback failure.
+      }
+      throw err;
+    }
+  }
 }
 
 export function openSearchDb(vault: string): DatabaseSync {
@@ -140,6 +164,7 @@ export interface DbStats {
   chunks: number;
   embeddedChunks: number;
   qcache: number;
+  links: number;
   schemaVersion: number;
   embedModel: string | null;
   embedDim: number | null;
@@ -154,6 +179,7 @@ export function getDbStats(vault: string): DbStats {
     chunks: 0,
     embeddedChunks: 0,
     qcache: 0,
+    links: 0,
     schemaVersion: 0,
     embedModel: null,
     embedDim: null,
@@ -184,6 +210,7 @@ export function getDbStats(vault: string): DbStats {
       chunks: count("SELECT COUNT(*) AS c FROM chunks"),
       embeddedChunks: count("SELECT COUNT(*) AS c FROM chunks WHERE vec IS NOT NULL"),
       qcache: count("SELECT COUNT(*) AS c FROM qcache"),
+      links: count("SELECT COUNT(*) AS c FROM links"),
       schemaVersion: getUserVersion(db),
       embedModel: embedModel && embedModel.length > 0 ? embedModel : null,
       embedDim: Number.isFinite(embedDimNum) ? embedDimNum : null,

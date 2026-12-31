@@ -69,6 +69,9 @@ export function ExplorerTab({
   const [viewMode, setViewMode] = useState<"formatted" | "raw">("formatted");
 
   const allPages = pages ?? [];
+  const backlinks = pageDetail?.backlinks ?? [];
+  const outgoingLinks = pageDetail?.outgoingLinks ?? [];
+  const supersededTargetRel = outgoingLinks.find((l) => l.kind === "superseded_by")?.rel ?? pageDetail?.supersededBy ?? "";
   const pendingByOldRel = useMemo(() => {
     const map = new Map<string, PendingReview[]>();
     for (const review of pendingReviews ?? []) {
@@ -236,7 +239,7 @@ export function ExplorerTab({
                         label={`${tr("replacedBy")}: ${pageDetail.supersededBy}`}
                         variant="ghost"
                         size="sm"
-                        onClick={() => onSelectPage(pageDetail.supersededBy)}
+                        onClick={() => onSelectPage(supersededTargetRel)}
                       />
                     ) : null}
                     {(pageDetail.replaces ?? []).map((rel) => (
@@ -251,6 +254,49 @@ export function ExplorerTab({
                   </HStack>
                 </VStack>
               ) : null}
+
+              <VStack gap={2}>
+                <VStack gap={1}>
+                  <HStack gap={2} vAlign="center">
+                    <Text type="supporting" color="secondary">{tr("backlinks")}</Text>
+                    <Badge variant="neutral" label={backlinks.length} />
+                  </HStack>
+                  {backlinks.length === 0 ? (
+                    <Text size="sm" color="secondary">{tr("noBacklinks")}</Text>
+                  ) : (
+                    <HStack gap={2} wrap="wrap">
+                      {backlinks.map((link) => (
+                        <Button
+                          key={`${link.rel}:${link.kind}`}
+                          label={link.kind === "superseded_by" ? `${link.title || link.rel} (${tr("supersededByKind")})` : (link.title || link.rel)}
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => onSelectPage(link.rel)}
+                        />
+                      ))}
+                    </HStack>
+                  )}
+                </VStack>
+                {outgoingLinks.length > 0 ? (
+                  <VStack gap={1}>
+                    <HStack gap={2} vAlign="center">
+                      <Text type="supporting" color="secondary">{tr("outgoingLinks")}</Text>
+                      <Badge variant="neutral" label={outgoingLinks.length} />
+                    </HStack>
+                    <HStack gap={2} wrap="wrap">
+                      {outgoingLinks.map((link) => (
+                        <Button
+                          key={`${link.rel}:${link.kind}`}
+                          label={link.kind === "superseded_by" ? `${link.title || link.rel} (${tr("supersededByKind")})` : (link.title || link.rel)}
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => onSelectPage(link.rel)}
+                        />
+                      ))}
+                    </HStack>
+                  </VStack>
+                ) : null}
+              </VStack>
 
               <Divider />
 

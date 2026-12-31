@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { VaultMemConfig } from "../config.js";
+import { getPageLinks, type PageLink } from "../links.js";
 import { createEmbedProvider } from "../providers/index.js";
 import { loadIgnorePatterns, isIgnored } from "../redact.js";
 import { buildIndex, cosineSimilarity, fromBlob, normalizeSupersededTarget } from "../search.js";
@@ -89,6 +90,8 @@ export interface VaultPageSummary {
 export interface VaultPageDetail extends VaultPageSummary {
   body: string;
   raw: string;
+  backlinks: PageLink[];
+  outgoingLinks: PageLink[];
 }
 
 type DiffLine = { prefix: " " | "-" | "+"; line: string };
@@ -236,6 +239,8 @@ function readPage(cfg: VaultMemConfig, rel: string): VaultPageDetail {
     replaces: [],
     body,
     raw,
+    backlinks: [],
+    outgoingLinks: [],
   };
 }
 
@@ -282,6 +287,9 @@ export function readVaultPage(cfg: VaultMemConfig, rel: string): VaultPageDetail
     if (isIgnored(safeRel, loadIgnorePatterns(cfg.vault))) return null;
     const detail = readPage(cfg, safeRel);
     detail.replaces = listVaultPages(cfg).find((page) => page.rel === detail.rel)?.replaces ?? [];
+    const { backlinks, outgoingLinks } = getPageLinks(cfg.vault, detail.rel);
+    detail.backlinks = backlinks;
+    detail.outgoingLinks = outgoingLinks;
     return detail;
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;

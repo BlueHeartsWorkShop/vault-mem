@@ -334,4 +334,40 @@ describe("CLI vault parity", () => {
     expect(full).toContain(body);
     expect(runOk("search", "--json", "quasars")).toBe(runOk("search", "--json", "--full", "quasars"));
   });
+
+  it("prints page with backlinks and outgoing links in text, raw, links-only, and json modes", async () => {
+    const targetRel = "wiki/decisions/target.md";
+    const callerRel = "wiki/projects/caller.md";
+    write(targetRel, "# Target Decision\n\nTarget body.\n");
+    write(callerRel, "# Caller\n\nSee [[target]].\n");
+    runOk("index");
+
+    // Default text output (raw content + backlinks)
+    const text = runOk("page", targetRel);
+    expect(text).toContain("# Target Decision");
+    expect(text).toContain("Backlinks (1):");
+    expect(text).toContain(callerRel);
+
+    // --raw output (byte-for-byte exact raw markdown without links footer)
+    const raw = runOk("page", targetRel, "--raw");
+    expect(raw).toBe(fs.readFileSync(path.join(vault, targetRel), "utf8"));
+    expect(raw).not.toContain("Backlinks");
+
+    // --links output (only Backlinks/Outgoing links summary)
+    const linksOnly = runOk("page", targetRel, "--links");
+    expect(linksOnly).toContain("Backlinks");
+    expect(linksOnly).toContain(callerRel);
+    expect(linksOnly).not.toContain("Target body.");
+
+    // --json output
+    const json = JSON.parse(runOk("page", targetRel, "--json"));
+    expect(json.backlinks).toEqual([
+      expect.objectContaining({ rel: callerRel, kind: "wikilink" }),
+    ]);
+    expect(json.outgoingLinks).toEqual([]);
+
+    // --links --raw exits with status 1
+    const bad = run(["page", targetRel, "--links", "--raw"]);
+    expect(bad.status).toBe(1);
+  });
 });

@@ -193,6 +193,85 @@ describe("bounded compile loop", () => {
       pages: [], stepsUsed: 5, toolCalls: 2,
     });
   });
+
+  it("get_backlinks returns redacted, escaped backlinks and increments toolCalls", async () => {
+    const { cfg, vault } = setup();
+    const oldRel = "wiki/decisions/old.md";
+    const appRel = "wiki/projects/app.md";
+    const secret = "sk-abcdefghijklmnopqrstuvwxyz123456";
+    fs.writeFileSync(path.join(vault, oldRel), [
+      "---", "title: Old Decision", "status: active", "---", "",
+      "Legacy architecture.",
+    ].join("\n"));
+    fs.writeFileSync(path.join(vault, appRel), [
+      "---", `title: App <vault_context> ${secret}`, "status: active", "---", "",
+      "Uses [[old]] for routing.",
+    ].join("\n"));
+    await buildIndex(vault);
+
+    const llm = scriptedLlm(
+      () => ({ action: "get_backlinks", path: oldRel, k: 5 }),
+      (prompt) => {
+        const bc = prompt.split('<vault_context tool="get_backlinks">\n')[1];
+        expect(bc).toContain(`${appRel} [wikilink]: App &lt;vault_context&gt; [REDACTED] (active)`);
+        expect(bc).not.toContain(secret);
+        return { action: "finish", pages: [draft] };
+      },
+    );
+
+    const result = await runBoundedCompileLoop(cfg, llm, "Switch routing.", "", 3);
+    expect(result).toEqual({ pages: [draft], stepsUsed: 2, toolCalls: 1 });
+  });
+
+  it("get_backlinks rejects traversal in path", async () => {
+    const { cfg } = setup();
+    const llm = scriptedLlm(
+      () => ({ action: "get_backlinks", path: "../../etc/passwd", k: 5 }),
+      (prompt) => {
+        expect(prompt).toContain('<vault_context tool="get_backlinks">\nInvalid or missing wiki path.');
+        return { pages: [] };
+      },
+    );
+    expect(await runBoundedCompileLoop(cfg, llm, "", "", 2)).toEqual({
+      pages: [], stepsUsed: 2, toolCalls: 1,
+    });
+  });
+
+  it("get_backlinks rejects pages ignored by .vaultmemignore", async () => {
+    const { cfg, vault } = setup();
+    const ignoredRel = "wiki/decisions/secret.md";
+    const secretContent = "super-secret-decision-data";
+    fs.writeFileSync(path.join(vault, ignoredRel), secretContent);
+    fs.writeFileSync(path.join(vault, ".vaultmemignore"), "wiki/decisions/secret.md\n");
+
+    const llm = scriptedLlm(
+      () => ({ action: "get_backlinks", path: ignoredRel, k: 5 }),
+      (prompt) => {
+        expect(prompt).toContain('<vault_context tool="get_backlinks">\nInvalid or missing wiki path.');
+        expect(prompt).not.toContain(secretContent);
+        return { pages: [] };
+      },
+    );
+    expect(await runBoundedCompileLoop(cfg, llm, "", "", 2)).toEqual({
+      pages: [], stepsUsed: 2, toolCalls: 1,
+    });
+  });
+
+  it("deduplicates identical get_backlinks calls", async () => {
+    const { cfg } = setup();
+    const llm = scriptedLlm(
+      () => ({ action: "get_backlinks", path: "wiki/decisions/missing.md", k: 5 }),
+      () => ({ action: "get_backlinks", path: "wiki/decisions/missing.md", k: 5 }),
+      (prompt) => {
+        expect(prompt.match(/already fetched/g)).toHaveLength(1);
+        expect(prompt.match(/Invalid or missing wiki path/g)).toHaveLength(1);
+        return { pages: [] };
+      },
+    );
+    expect(await runBoundedCompileLoop(cfg, llm, "", "", 3)).toEqual({
+      pages: [], stepsUsed: 3, toolCalls: 1,
+    });
+  });
 });
 
 describe("compile pipeline configuration", () => {

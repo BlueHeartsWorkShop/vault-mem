@@ -46,30 +46,49 @@ export function writeAtomically(
   }
 }
 
+function escapeRegex(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function normalizeTagItem(tag: string): string {
+  const trimmed = tag.trim();
+  if (trimmed.startsWith('"') && trimmed.endsWith('"') && trimmed.length >= 2) {
+    try {
+      return String(JSON.parse(trimmed));
+    } catch {
+      return trimmed.slice(1, -1);
+    }
+  }
+  if (trimmed.startsWith("'") && trimmed.endsWith("'") && trimmed.length >= 2) {
+    return trimmed.slice(1, -1);
+  }
+  return trimmed;
+}
+
+export function parseFrontmatterList(rawHeader: string, key: string, fieldValue = ""): string[] {
+  const blockRegex = new RegExp(
+    `^${escapeRegex(key)}:[ \\t]*\\r?\\n((?:[ \\t]*-[ \\t]+[^\\r\\n]+(?:\\r?\\n|$))+)`,
+    "m",
+  );
+  const blockMatch = blockRegex.exec(rawHeader);
+  if (blockMatch) {
+    return [...blockMatch[1].matchAll(/^[ \t]*-[ \t]+(.+)$/gm)]
+      .map((match) => normalizeTagItem(match[1]))
+      .filter(Boolean);
+  }
+  const raw = fieldValue.trim();
+  if (!raw) return [];
+  let items: string[] = [];
+  if (raw.startsWith("[") && raw.endsWith("]")) {
+    items = raw.slice(1, -1).match(/\s*(?:"(?:\\.|[^"\\])*"|'[^']*'|[^,]+)/g) ?? [];
+  } else {
+    items = key === "tags" ? raw.split(/[,\s]+/) : raw.split(",");
+  }
+  return items.map((item) => normalizeTagItem(item)).filter(Boolean);
+}
+
 export function parseTags(rawHeader: string, tagValue = ""): string[] {
-  const blockTags = /^tags:[ \t]*\r?\n((?:[ \t]*-[ \t]+[^\r\n]+(?:\r?\n|$))+)/m.exec(rawHeader)?.[1];
-  const raw = tagValue.trim();
-  const items = blockTags
-    ? [...blockTags.matchAll(/^[ \t]*-[ \t]+(.+)$/gm)].map((match) => match[1])
-    : raw.startsWith("[") && raw.endsWith("]")
-      ? raw.slice(1, -1).match(/\s*(?:"(?:\\.|[^"\\])*"|'[^']*'|[^,]+)/g) ?? []
-      : raw.split(/[,\s]+/);
-  return items
-    .map((tag) => {
-      const trimmed = tag.trim();
-      if (trimmed.startsWith('"') && trimmed.endsWith('"') && trimmed.length >= 2) {
-        try {
-          return String(JSON.parse(trimmed));
-        } catch {
-          return trimmed.slice(1, -1);
-        }
-      }
-      if (trimmed.startsWith("'") && trimmed.endsWith("'") && trimmed.length >= 2) {
-        return trimmed.slice(1, -1);
-      }
-      return trimmed;
-    })
-    .filter(Boolean);
+  return parseFrontmatterList(rawHeader, "tags", tagValue);
 }
 
 export function parseFrontmatter(text: string): { data: Record<string, string>; body: string } {
@@ -87,7 +106,7 @@ export function parseFrontmatter(text: string): { data: Record<string, string>; 
     const key = line.slice(0, colon).trim();
     if (!key) continue;
     let value = line.slice(colon + 1).trim();
-    if (key === "tags" && value === "") {
+    if ((key === "tags" || key === "aliases") && value === "") {
       const blockItems: string[] = [];
       while (i + 1 < lines.length) {
         const nextLine = lines[i + 1];

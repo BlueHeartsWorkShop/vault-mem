@@ -27,7 +27,8 @@ describe("search & db migrations", () => {
 
       const stats = getDbStats(vault);
       expect(stats.exists).toBe(true);
-      expect(stats.schemaVersion).toBe(2);
+      expect(stats.schemaVersion).toBe(3);
+      expect(stats.links).toBe(0);
       expect(stats.pages).toBe(1);
 
       const res = await search(vault, "postgres WAL pooling");
