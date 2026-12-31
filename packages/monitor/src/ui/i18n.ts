@@ -66,6 +66,13 @@ export const en = { project: "Project", tag: "Tag", since: "Updated since", proj
   allReviews: "All",
   supersedeFilter: "Supersede",
   staleFilter: "Stale",
+  knowledgeGaps: "Knowledge gaps",
+  gapQueries: "Queries",
+  gapZeroHits: "Zero hits",
+  gapWeakHits: "Weak evidence",
+  noKnowledgeGaps: "No knowledge gaps recorded.",
+  gapCount: "Searches",
+  reranked: "Reranked",
 } as const;
 
 export type Label = keyof typeof en;
@@ -136,6 +143,13 @@ export const ko: Record<Label, string> = { project: "프로젝트", tag: "태그
   allReviews: "전체",
   supersedeFilter: "대체 검토",
   staleFilter: "만료·재검토",
+  knowledgeGaps: "지식 공백",
+  gapQueries: "검색어",
+  gapZeroHits: "결과 없음",
+  gapWeakHits: "근거 약함",
+  noKnowledgeGaps: "기록된 지식 공백이 없습니다.",
+  gapCount: "검색 횟수",
+  reranked: "재정렬됨",
 };
 
 export const LOCALE_STORAGE_KEY = "vault-mem-monitor-locale";

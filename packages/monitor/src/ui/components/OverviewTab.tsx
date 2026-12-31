@@ -11,7 +11,7 @@ import { Text } from "@astryxdesign/core/Text";
 import { VStack } from "@astryxdesign/core/VStack";
 import type { ChainNodeHealth, Locale, ProviderHealth } from "@blueheartsworkshop/vault-mem-core";
 import type { VaultMonitorStatus } from "../../status.js";
-import { formatPercent, labelCategory, translate, type Label } from "../i18n.js";
+import { formatPercent, formatTime, labelCategory, translate, type Label } from "../i18n.js";
 
 export type QuickAction = "sync" | "index" | "lint" | "nightly";
 export type ActionResult = { ok: boolean; busy?: boolean; message: string };
@@ -253,6 +253,37 @@ export function OverviewTab({
           </VStack>
         </Card>
       </div>
+
+      <Card padding={4}>
+        <VStack gap={3}>
+          <Heading level={3}>{tr("knowledgeGaps")}</Heading>
+          {status.knowledgeGaps?.totalQueries > 0 ? (
+            <>
+              <HStack gap={2} wrap="wrap">
+                <Badge variant="info" label={`${tr("gapQueries")}: ${status.knowledgeGaps.totalQueries}`} />
+                <Badge variant="warning" label={`${tr("gapZeroHits")}: ${status.knowledgeGaps.zeroHitQueries}`} />
+                <Badge variant="warning" label={`${tr("gapWeakHits")}: ${status.knowledgeGaps.weakQueries}`} />
+              </HStack>
+              {status.knowledgeGaps.topGaps.map((gap) => (
+                <VStack key={gap.queryNorm} gap={2}>
+                  <Divider />
+                  <HStack gap={2} wrap="wrap" hAlign="between" vAlign="center">
+                    <Text>{gap.query}</Text>
+                    <HStack gap={2} wrap="wrap" vAlign="center">
+                      <Badge variant="info" label={`${tr("gapCount")}: ${gap.count}`} />
+                      {gap.zeroHits > 0 && <Badge variant="warning" label={`${tr("gapZeroHits")}: ${gap.zeroHits}`} />}
+                      {gap.weakHits > 0 && <Badge variant="warning" label={`${tr("gapWeakHits")}: ${gap.weakHits}`} />}
+                      <Text type="supporting" color="secondary">
+                        <time dateTime={gap.lastSeen}>{formatTime(locale, gap.lastSeen)}</time>
+                      </Text>
+                    </HStack>
+                  </HStack>
+                </VStack>
+              ))}
+            </>
+          ) : <Text color="secondary">{tr("noKnowledgeGaps")}</Text>}
+        </VStack>
+      </Card>
 
       <Card padding={4}>
         <VStack gap={3}>

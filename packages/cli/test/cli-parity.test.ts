@@ -49,6 +49,58 @@ function write(rel: string, contents: string) {
 }
 
 describe("CLI vault parity", () => {
+  it("lists, limits, dismisses and clears knowledge gaps", () => {
+    expect(runOk("gaps")).toContain("No knowledge gaps recorded");
+    expect(fs.existsSync(vault)).toBe(false);
+    fs.mkdirSync(vault);
+    runOk("search", "quartz");
+    runOk("search", "  QUARTZ  ");
+    runOk("search", "tungsten");
+    expect(runOk("gaps")).toContain("3 searches");
+    const summary = JSON.parse(runOk("gaps", "--limit", "1", "--json"));
+    expect(summary).toMatchObject({ totalQueries: 2, totalEvents: 3, zeroHitQueries: 2, weakQueries: 2 });
+    expect(summary.topGaps).toHaveLength(1);
+    expect(summary.topGaps[0]).toMatchObject({ queryNorm: "quartz", count: 2 });
+
+    const lock = acquireJobLock(vault, "index");
+    expect(lock).not.toBeNull();
+    try {
+      expect(run(["gaps", "--clear"]).stderr).toContain("already running");
+    } finally {
+      lock?.release();
+    }
+    expect(JSON.parse(runOk("gaps", "--dismiss", "Quartz", "--json"))).toEqual({ dismissed: true });
+    expect(JSON.parse(runOk("gaps", "--dismiss", "Quartz", "--json"))).toEqual({ dismissed: false });
+    expect(JSON.parse(runOk("gaps", "--clear", "--json"))).toEqual({ cleared: 1 });
+    expect(JSON.parse(runOk("gaps", "--json")).topGaps).toEqual([]);
+  });
+
+  it("validates gaps arguments", () => {
+    for (const args of [["--dismiss", "query", "--clear"], ["--dismiss"], ["--dismiss="],
+      ["--limit"], ["--limit", "0"], ["--limit", "101"], ["--limit", "1.5"]]) {
+      const result = run(["gaps", ...args]);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain(args[0].split("=")[0]);
+    }
+    expect(fs.existsSync(vault)).toBe(false);
+  });
+
+  it("lets search disable configured reranking and rejects conflicting flags", async () => {
+    write("wiki/howto/first.md", "# First\n\nQuartz calibration");
+    write("wiki/howto/second.md", "# Second\n\nQuartz calibration");
+    await buildIndex(vault);
+    fs.writeFileSync(path.join(root, "config.yaml"),
+      "search:\n  rerank:\n    enabled: true\n    provider: http\n    url: invalid\n");
+    const configured = JSON.parse(runOk("search", "quartz", "--json"));
+    expect(configured).toMatchObject({ reranked: false, rerankError: expect.stringContaining("valid HTTP") });
+    const disabled = JSON.parse(runOk("search", "--no-rerank", "quartz", "--json"));
+    expect(disabled.results).toEqual(configured.results);
+    expect(disabled).not.toHaveProperty("reranked");
+    const conflict = run(["search", "quartz", "--rerank", "--no-rerank"]);
+    expect(conflict.status).toBe(1);
+    expect(conflict.stderr).toContain("cannot be used together");
+  });
+
   it("prints the missing-vault TOC and reports missing files in JSON", () => {
     expect(runOk("toc", "--filter", "missing")).toBe("(index.md missing)\n\n---\n");
     expect(JSON.parse(runOk("toc", "--filter", " MISSING ", "--json"))).toEqual({

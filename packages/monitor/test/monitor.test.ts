@@ -83,6 +83,9 @@ describe("@blueheartsworkshop/vault-mem-monitor", () => {
       try {
         const okRes = await fetch(`${url}/api/status`);
         expect(okRes.status).toBe(200);
+        expect(await okRes.json()).toMatchObject({
+          knowledgeGaps: { totalQueries: 0, totalEvents: 0, zeroHitQueries: 0, weakQueries: 0, topGaps: [] },
+        });
 
         const badOrigin = await fetch(`${url}/api/status`, {
           headers: { origin: "https://evil.example.com" },

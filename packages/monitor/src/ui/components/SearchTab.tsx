@@ -208,6 +208,7 @@ export function SearchTab({
         <VStack gap={3}>
           <HStack gap={2} wrap="wrap" vAlign="center">
             <Badge variant="info" label={response.mode === "hybrid" ? tr("hybrid") : tr("keyword")} />
+            {response.reranked && <Badge variant="info" label={tr("reranked")} />}
             <Badge variant="neutral" label={`${results.length} ${tr("results")}`} />
             <Text type="supporting" color="secondary">
               {tr("hits")}: {response.keywordHits}

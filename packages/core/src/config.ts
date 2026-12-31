@@ -108,10 +108,27 @@ const RecencyDecaySchema = z.object({
   floor: z.number().min(0.1).max(1).default(0.5),
 });
 
+const SafeSearchRerankSchema = z.object({
+  enabled: z.boolean().default(false),
+  provider: z.enum(["llm", "http"]).default("llm"),
+  model: z.string().optional(),
+  topN: z.number().int().min(2).max(50).default(15),
+  timeoutMs: z.number().int().positive().default(15000),
+});
+
+const SearchRerankSchema = SafeSearchRerankSchema.extend({
+  url: z.string().optional(),
+  apiKey: z.string().optional(),
+  apiKeyEnv: z.string().optional(),
+});
+
 const SafeSearchSchema = z.object({
   projectBoost: z.number().min(1).max(3).default(1.2),
   recencyDecay: RecencyDecaySchema.prefault({}),
+  rerank: SafeSearchRerankSchema.prefault({}),
 });
+
+const SearchSchema = SafeSearchSchema.extend({ rerank: SearchRerankSchema.prefault({}) });
 
 export const VaultMemConfigSchema = z.object({
   vault: z.string().default("~/vault-mem"),
@@ -122,7 +139,7 @@ export const VaultMemConfigSchema = z.object({
   ingestors: IngestorsSchema.prefault({}),
   pipeline: PipelineSchema.prefault({}),
   scheduler: SchedulerSchema.prefault({}),
-  search: SafeSearchSchema.prefault({}),
+  search: SearchSchema.prefault({}),
 });
 
 export type VaultMemConfig = z.infer<typeof VaultMemConfigSchema>;
@@ -304,7 +321,7 @@ function redactFallbackEntry(entry: LlmFallbackEntry): LlmFallbackEntry {
 }
 
 export function redactConfigSecrets(cfg: VaultMemConfig): VaultMemConfig {
-  function redact<T extends { apiKey?: string; url: string; fallbackUrl?: string }>(section: T): T {
+  function redact<T extends { apiKey?: string; url?: string; fallbackUrl?: string }>(section: T): T {
     const redacted = { ...section };
     if (redacted.apiKey !== undefined && redacted.apiKey !== "") {
       redacted.apiKey = "***";
@@ -323,7 +340,7 @@ export function redactConfigSecrets(cfg: VaultMemConfig): VaultMemConfig {
   if (fallbacks !== undefined) {
     llm.fallbacks = fallbacks.map(redactFallbackEntry);
   }
-  return { ...cfg, llm, embed: redact(cfg.embed) };
+  return { ...cfg, llm, embed: redact(cfg.embed), search: { ...cfg.search, rerank: redact(cfg.search.rerank) } };
 }
 
 const GLOBAL_CONFIG_NAMES = ["config.yaml", "config.yml", "config.json"];
@@ -455,13 +472,19 @@ const VaultOverrideSchema = VaultMemConfigSchema
     embed: SafeEmbedSchema.partial().strict().optional(),
     ingestors: SafeIngestorsSchema.partial().strict().optional(),
     pipeline: SafePipelineSchema.partial().strict().optional(),
-    search: SafeSearchSchema.partial().strict().optional(),
+    search: SafeSearchSchema.partial().extend({
+      rerank: SafeSearchRerankSchema.partial().strict().optional(),
+    }).strict().optional(),
   }).strict();
 
 const OVERRIDE_SECTIONS = ["llm", "embed", "ingestors", "pipeline", "search"] as const;
 type NestedSection = typeof OVERRIDE_SECTIONS[number] | "scheduler";
 type ConfigValues = Partial<Omit<VaultMemConfig, NestedSection>> & {
-  [K in NestedSection]?: Partial<VaultMemConfig[K]>;
+  [K in Exclude<NestedSection, "search">]?: Partial<VaultMemConfig[K]>;
+} & {
+  search?: Partial<Omit<VaultMemConfig["search"], "rerank">> & {
+    rerank?: Partial<VaultMemConfig["search"]["rerank"]>;
+  };
 };
 export type ConfigOverrides = ConfigValues & { configPath?: string };
 
@@ -477,6 +500,10 @@ function readVaultOverride(overridePath: string): ConfigValues {
       result[section] = supplied(raw[section], parsed[section]);
     }
   }
+  if (parsed.search?.rerank) {
+    const rawSearch = raw.search as Record<string, unknown>;
+    (result.search as Record<string, unknown>).rerank = supplied(rawSearch.rerank, parsed.search.rerank);
+  }
   return result;
 }
 
@@ -489,7 +516,11 @@ function mergeConfig(base: VaultMemConfig, values: ConfigValues) {
     ingestors: { ...base.ingestors, ...values.ingestors },
     pipeline: { ...base.pipeline, ...values.pipeline },
     scheduler: { ...base.scheduler, ...values.scheduler },
-    search: { ...base.search, ...values.search },
+    search: {
+      ...base.search,
+      ...values.search,
+      rerank: { ...base.search.rerank, ...values.search?.rerank },
+    },
   };
 }
 

@@ -3,6 +3,7 @@ import {
   acquireJobLock,
   ALLOWED_MONITOR_ACTIONS,
   createEmbedProvider,
+  createRerankFn,
   expandTilde,
   getVaultStatus as getCoreVaultStatus,
   lint,
@@ -125,6 +126,7 @@ export async function searchMonitorVault(
   const embedProvider = createEmbedProvider(cfg);
 
   try {
+    const rerankFn = createRerankFn(cfg);
     const response = await search(vaultPath, q, {
       k: Math.max(1, Math.min(20, Math.round(k))),
       includeSuperseded,
@@ -135,6 +137,7 @@ export async function searchMonitorVault(
       recencyDecay: cfg.search?.recencyDecay,
       tokenizer: cfg.tokenizer,
       minSimilarity: cfg.embed.minSimilarity,
+      rerank: rerankFn ? { enabled: true, topN: cfg.search.rerank.topN, rerankFn } : undefined,
       embed: embedProvider
         ? {
             enabled: true,

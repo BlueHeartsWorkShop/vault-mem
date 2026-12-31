@@ -3,6 +3,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { z } from "zod";
 import {
   createEmbedProvider,
+  createRerankFn,
   detectCurrentProject,
   formatCompactSearchResults,
   formatPageTimeline,
@@ -56,6 +57,7 @@ export function createVaultMcpServer(configOverrides?: ConfigOverrides): McpServ
       const cfg = loadConfig(configOverrides);
       const vault = cfg.vault;
       const embedProvider = createEmbedProvider(cfg);
+      const rerankFn = createRerankFn(cfg);
       const boostProject = project?.trim() ? undefined : detectCurrentProject();
       const r = await search(vault, query, {
         k: Math.min(Math.max(1, k ?? 5), 20),
@@ -70,6 +72,7 @@ export function createVaultMcpServer(configOverrides?: ConfigOverrides): McpServ
         projectBoost: cfg.search?.projectBoost,
         recencyDecay: cfg.search?.recencyDecay,
         compact: compact === true,
+        rerank: rerankFn ? { enabled: true, topN: cfg.search.rerank.topN, rerankFn } : undefined,
         embed: embedProvider
           ? {
               enabled: true,
@@ -83,7 +86,7 @@ export function createVaultMcpServer(configOverrides?: ConfigOverrides): McpServ
       }
       const head = `(${r.mode} search, ${r.results.length} results${
         r.mode === "hybrid" && r.bestSimilarity !== null ? `, best similarity ${r.bestSimilarity}` : ""
-      })`;
+      }${r.reranked ? ", reranked" : ""})`;
       const body = r.results
         .map((x) => {
           const st = x.status.trim().toLowerCase();

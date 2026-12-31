@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { expandTilde, loadConfig, type ConfigOverrides, type VaultMemConfig } from "./config.js";
 import { getDbStats, type DbStats } from "./db.js";
+import { getKnowledgeGaps, type KnowledgeGapSummary } from "./gaps.js";
 import type { Locale } from "./i18n/index.js";
 import { listUncompiledSources } from "./pipeline/compile.js";
 import { readEvents, readStatus, type PipelineEvent, type RuntimeStatus } from "./pipeline/events.js";
@@ -44,6 +45,7 @@ export interface VaultStatusSnapshot {
   runtime: RuntimeStatus;
   vault: VaultMonitorStats;
   searchDb: DbStats;
+  knowledgeGaps: KnowledgeGapSummary;
   git: VaultMonitorGitStatus;
   events: PipelineEvent[];
   recentEvents: PipelineEvent[];
@@ -209,6 +211,7 @@ export async function getVaultStatus(
     runtime,
     vault,
     searchDb,
+    knowledgeGaps: getKnowledgeGaps(vaultPath, { limit: 10 }),
     git,
     events,
     recentEvents: events,
@@ -245,6 +248,10 @@ export function formatMarkdownSummary(
           serviceSection: "1. 서비스 & 모델 상태",
           vaultSection: "2. 볼트 · 대기열 · 검색 인덱스",
           recentActivity: "3. 최근 활동",
+          knowledgeGaps: "지식 공백",
+          gapQueries: "검색어",
+          gapZeroHits: "결과 없음",
+          gapWeakHits: "근거 약함",
           colItem: "항목",
           colStatus: "상태",
           colDetail: "상세",
@@ -281,6 +288,10 @@ export function formatMarkdownSummary(
           serviceSection: "1. Services & Models",
           vaultSection: "2. Vault, Queue & Search Index",
           recentActivity: "3. Recent Activity",
+          knowledgeGaps: "Knowledge Gaps",
+          gapQueries: "Queries",
+          gapZeroHits: "Zero hits",
+          gapWeakHits: "Weak evidence",
           colItem: "Item",
           colStatus: "Status",
           colDetail: "Detail",
@@ -383,6 +394,12 @@ export function formatMarkdownSummary(
     for (const ev of status.events.slice(0, 5)) {
       lines.push(`- [${ev.level}] ${formatLocalTime(ev.timestamp, locale)} **${ev.job}**: ${ev.message}`);
     }
+  }
+
+  const gaps = status.knowledgeGaps;
+  if (gaps && gaps.totalQueries > 0) {
+    lines.push("", `### ${m.knowledgeGaps}`,
+      `${m.gapQueries} **${gaps.totalQueries}** · ${m.gapZeroHits} **${gaps.zeroHitQueries}** · ${m.gapWeakHits} **${gaps.weakQueries}**`);
   }
 
   return lines.join("\n");

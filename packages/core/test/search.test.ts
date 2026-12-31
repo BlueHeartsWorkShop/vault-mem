@@ -32,7 +32,7 @@ describe("search & db migrations", () => {
 
       const stats = getDbStats(vault);
       expect(stats.exists).toBe(true);
-      expect(stats.schemaVersion).toBe(4);
+      expect(stats.schemaVersion).toBe(5);
       expect(stats.links).toBe(0);
       expect(stats.pages).toBe(1);
 

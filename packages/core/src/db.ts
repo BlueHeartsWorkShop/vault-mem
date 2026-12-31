@@ -4,7 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { expandTilde, getMetaDir } from "./config.js";
 import { assertInsideVault } from "./vault.js";
 
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 
 function getUserVersion(db: DatabaseSync): number {
   const row = db.prepare("PRAGMA user_version").get() as unknown as
@@ -134,6 +134,36 @@ function migrate(db: DatabaseSync): void {
       addColumnIfMissing("review_after", "TEXT DEFAULT ''");
       addColumnIfMissing("verified_at", "TEXT DEFAULT ''");
       db.exec("PRAGMA user_version = 4;");
+      db.exec("COMMIT");
+    } catch (err) {
+      try {
+        db.exec("ROLLBACK");
+      } catch {
+        // Ignore rollback failure.
+      }
+      throw err;
+    }
+  }
+  if (version < 5) {
+    db.exec("BEGIN");
+    try {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS search_gaps (
+          query_norm TEXT PRIMARY KEY,
+          query TEXT NOT NULL,
+          count INTEGER NOT NULL DEFAULT 1,
+          zero_hits INTEGER NOT NULL DEFAULT 0,
+          weak_hits INTEGER NOT NULL DEFAULT 0,
+          last_mode TEXT NOT NULL DEFAULT 'keyword',
+          last_project TEXT NOT NULL DEFAULT '',
+          last_best_similarity REAL,
+          first_seen TEXT NOT NULL,
+          last_seen TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_search_gaps_last_seen ON search_gaps(last_seen);
+        CREATE INDEX IF NOT EXISTS idx_search_gaps_count ON search_gaps(count DESC);
+        PRAGMA user_version = 5;
+      `);
       db.exec("COMMIT");
     } catch (err) {
       try {

@@ -268,6 +268,13 @@ fn resolve_vault_override(vault: &Path) -> Result<Option<PathBuf>, String> {
 }
 
 fn validate_override_field(section: &str, key: &str, value: &Value) -> Result<(), String> {
+    if (section, key) == ("search", "rerank") {
+        let fields = value.as_object().ok_or("Invalid vault override value: search.rerank")?;
+        for (field, value) in fields {
+            validate_override_field("search.rerank", field, value)?;
+        }
+        return Ok(());
+    }
     let integer = |min, max| value.as_f64()
         .is_some_and(|n| n.fract() == 0.0 && (min..=max).contains(&n));
     let safe_max = 9_007_199_254_740_991.0;
@@ -286,6 +293,11 @@ fn validate_override_field(section: &str, key: &str, value: &Value) -> Result<()
         ("pipeline", "autoPromoteThreshold" | "autoPromoteCooldownMinutes") => integer(0.0, safe_max),
         ("search", "projectBoost") => value.as_f64()
             .is_some_and(|n| n.is_finite() && (1.0..=3.0).contains(&n)),
+        ("search.rerank", "enabled") => value.is_boolean(),
+        ("search.rerank", "provider") => matches!(value.as_str(), Some("llm" | "http")),
+        ("search.rerank", "model") => value.is_string(),
+        ("search.rerank", "topN") => integer(2.0, 50.0),
+        ("search.rerank", "timeoutMs") => integer(1.0, safe_max),
         _ => return Err(format!("Disallowed vault override key: {section}.{key}")),
     };
     if !valid {
@@ -327,8 +339,19 @@ fn merge_vault_config(mut global: Value, vault: &Path) -> Result<Value, String> 
         .map_err(|err| format!("Invalid vault override {}: {err}", path.display()))?;
     let base = global.as_object_mut().ok_or("Expected a global configuration object")?;
     for (key, value) in local {
+        let search = key == "search";
         let entry = base.entry(key).or_insert(Value::Null);
         match (entry, value) {
+            (Value::Object(base), Value::Object(mut local)) if search => {
+                if let Some(Value::Object(rerank)) = local.remove("rerank") {
+                    let entry = base.entry("rerank").or_insert_with(|| Value::Object(Default::default()));
+                    match entry {
+                        Value::Object(base) => base.extend(rerank),
+                        entry => *entry = Value::Object(rerank),
+                    }
+                }
+                base.extend(local);
+            }
             (Value::Object(base), Value::Object(local)) => base.extend(local),
             (entry, value) => *entry = value,
         }
@@ -2197,6 +2220,34 @@ mod tests {
         std::fs::write(&path, "pipeline: { compileMaxSteps: 7 }").unwrap();
         let err = merge_vault_config(json!({}), &temp.0).unwrap_err();
         assert!(err.contains("compileMaxSteps"), "Unexpected error: {err}");
+    }
+
+    #[test]
+    fn restricts_vault_rerank_overrides_and_preserves_global_credentials() {
+        let temp = ConfigTestDir::new();
+        let path = temp.0.join("vault-mem.yaml");
+        std::fs::write(&path, "search: { rerank: { enabled: true, topN: 5, timeoutMs: 500 } }").unwrap();
+        let global = json!({"search": {"rerank": {
+            "provider": "http", "url": "https://rerank.example.test", "apiKey": "test-key"
+        }}});
+        let merged = merge_vault_config(global, &temp.0).unwrap();
+        assert_eq!(merged.pointer("/search/rerank"), Some(&json!({
+            "enabled": true, "topN": 5, "timeoutMs": 500, "provider": "http",
+            "url": "https://rerank.example.test", "apiKey": "test-key"
+        })));
+
+        for invalid in [
+            json!({"url": "https://rerank.example.test"}),
+            json!({"apiKey": "test-key"}),
+            json!({"apiKeyEnv": "TEST_KEY"}),
+            json!({"enabled": 1}),
+            json!({"provider": "other"}),
+            json!({"model": false}),
+            json!({"topN": 51}),
+            json!({"timeoutMs": 0}),
+        ] {
+            assert!(validate_override_field("search", "rerank", &invalid).is_err());
+        }
     }
 
     #[test]

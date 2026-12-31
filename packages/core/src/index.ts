@@ -1,5 +1,6 @@
 export * from "./config.js";
 export * from "./db.js";
+export * from "./gaps.js";
 export * from "./i18n/index.js";
 export * from "./ingestors/index.js";
 export * from "./links.js";
@@ -7,6 +8,7 @@ export * from "./offload.js";
 export * from "./pipeline/index.js";
 export * from "./providers/index.js";
 export * from "./redact.js";
+export * from "./rerank.js";
 export * from "./scheduler/index.js";
 export * from "./search.js";
 export * from "./status.js";

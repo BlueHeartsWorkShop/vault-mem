@@ -362,6 +362,48 @@
               "maximum": 1
             }
           }
+        },
+        "rerank": {
+          "default": {},
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "default": false,
+              "type": "boolean"
+            },
+            "provider": {
+              "default": "llm",
+              "type": "string",
+              "enum": [
+                "llm",
+                "http"
+              ]
+            },
+            "model": {
+              "type": "string"
+            },
+            "topN": {
+              "default": 15,
+              "type": "integer",
+              "minimum": 2,
+              "maximum": 50
+            },
+            "timeoutMs": {
+              "default": 15000,
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            "url": {
+              "type": "string"
+            },
+            "apiKey": {
+              "type": "string"
+            },
+            "apiKeyEnv": {
+              "type": "string"
+            }
+          }
         }
       }
     }

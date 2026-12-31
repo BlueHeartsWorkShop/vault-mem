@@ -164,7 +164,7 @@ describe("temporal lint, stale queue, and search v4 integration", () => {
 
     const idx = await buildIndex(dir);
     expect(idx.total).toBe(2);
-    expect(getDbStats(dir).schemaVersion).toBe(4);
+    expect(getDbStats(dir).schemaVersion).toBe(5);
 
     // Check v4 columns stored correctly
     const db = new DatabaseSync(path.join(dir, ".vault-mem", "search.db"), { readOnly: true });

@@ -5,9 +5,12 @@ import {
   approveReview,
   assertInsideVault,
   buildIndex,
+  clearKnowledgeGaps,
   compile,
   createEmbedProvider,
+  createRerankFn,
   detectCurrentProject,
+  dismissKnowledgeGap,
   dismissReview,
   expandTilde,
   formatCompactSearchResults,
@@ -18,6 +21,7 @@ import {
   formatRestoreOffloadResult,
   formatVaultOverrideTemplate,
   getConfigJsonSchema,
+  getKnowledgeGaps,
   getScheduler,
   getVaultStatus,
   getPageTimeline,
@@ -72,7 +76,7 @@ const BOOLEAN_FLAGS = new Set([
   "dry-run", "json", "no-schedule", "no-global", "no-sync", "no-git", "no-plugin",
   "keep-config", "keep-json", "force", "remove-vault", "remove-global", "pull-ollama", "exclude-superseded", "all", "report",
   "agent", "single", "full", "links", "raw", "compact", "no-project-boost", "no-recency-decay", "no-queue-stale",
-  "apply", "no-index",
+  "apply", "no-index", "rerank", "no-rerank", "clear",
 ]);
 
 type Flags = Record<string, string | true | undefined>;
@@ -172,7 +176,8 @@ Usage:
   vault-mem config migrate [--keep-json] [--dry-run] [--json]
   vault-mem config init-vault [--vault <dir>] [--force]
   vault-mem config schema
-  vault-mem search <query> [--k 5] [--project <name>] [--category <cat>] [--tag <tag>] [--since <YYYY-MM-DD>] [--no-project-boost] [--no-recency-decay] [--exclude-superseded] [--full] [--compact] [--json]
+  vault-mem search <query> [--k 5] [--project <name>] [--category <cat>] [--tag <tag>] [--since <YYYY-MM-DD>] [--no-project-boost] [--no-recency-decay] [--rerank | --no-rerank] [--exclude-superseded] [--full] [--compact] [--json]
+  vault-mem gaps [--limit <1..100>] [--dismiss <query> | --clear] [--json]
   vault-mem toc [<keyword> | --filter <keyword>] [--json]
   vault-mem note <title | --title <title>> [--project <name>]
                  [--content <text> | --file <path>] [--json] (reads piped stdin by default)
@@ -462,12 +467,17 @@ async function main(): Promise<void> {
   case "search": {
     const query = positional.slice(1).join(" ").trim();
     if (!query) {
-      console.error("Usage: vault-mem search <query> [--k 5] [--project <name>] [--category <cat>] [--tag <tag>] [--since <YYYY-MM-DD>] [--no-project-boost] [--no-recency-decay] [--exclude-superseded] [--full] [--compact] [--json]");
+      console.error("Usage: vault-mem search <query> [--k 5] [--project <name>] [--category <cat>] [--tag <tag>] [--since <YYYY-MM-DD>] [--no-project-boost] [--no-recency-decay] [--rerank | --no-rerank] [--exclude-superseded] [--full] [--compact] [--json]");
       process.exit(1);
     }
     if (flags.compact && flags.full) {
       console.error("--compact and --full cannot be used together.");
       process.exit(1);
+    }
+    if (flags.rerank === true && flags["no-rerank"] === true) {
+      console.error("--rerank and --no-rerank cannot be used together.");
+      process.exitCode = 1;
+      break;
     }
     const k = Number(flags.k ?? 5);
     const filters = {
@@ -484,6 +494,8 @@ async function main(): Promise<void> {
     }
     const embedProvider = createEmbedProvider(resolvedCfg);
     try {
+      const rerankFn = flags["no-rerank"] === true ? undefined
+        : createRerankFn(resolvedCfg, { forceEnable: flags.rerank === true });
       const res = await search(vaultPath, query, {
         k: Number.isFinite(k) ? k : 5,
         includeSuperseded: flags["exclude-superseded"] !== true,
@@ -497,6 +509,7 @@ async function main(): Promise<void> {
         projectBoost,
         recencyDecay: flags["no-recency-decay"] === true ? undefined : resolvedCfg.search?.recencyDecay,
         compact: flags.compact === true,
+        rerank: rerankFn ? { enabled: true, topN: resolvedCfg.search.rerank.topN, rerankFn } : undefined,
         embed: embedProvider
           ? {
               enabled: true,
@@ -512,6 +525,7 @@ async function main(): Promise<void> {
       } else {
         let header = `(${res.mode} search, ${res.results.length} results`;
         if (res.boostedProject) header += `, project boost: ${res.boostedProject}`;
+        if (res.reranked) header += ", reranked";
         header += ")";
         console.log(header);
         for (const r of res.results) {
@@ -535,6 +549,61 @@ async function main(): Promise<void> {
     } catch (err) {
       console.error(err instanceof Error ? err.message : String(err));
       process.exit(1);
+    }
+    break;
+  }
+
+  case "gaps": {
+    const { dismiss, clear, limit: rawLimit } = flags;
+    if (dismiss !== undefined && clear === true) {
+      console.error("--dismiss and --clear cannot be used together.");
+      process.exitCode = 1;
+      break;
+    }
+    if (dismiss === true || dismiss?.trim() === "") {
+      console.error("--dismiss requires a value.");
+      process.exitCode = 1;
+      break;
+    }
+    let limit: number | undefined;
+    if (rawLimit !== undefined) {
+      limit = Number(rawLimit);
+      if (typeof rawLimit !== "string" || !/^\d+$/.test(rawLimit) || limit < 1 || limit > 100) {
+        console.error("--limit must be an integer from 1 to 100.");
+        process.exitCode = 1;
+        break;
+      }
+    }
+    if (dismiss !== undefined || clear === true) {
+      const lock = acquireJobLock(vaultPath, "gaps");
+      if (!lock) {
+        console.error("Another vault-mem job is already running.");
+        process.exitCode = 1;
+        break;
+      }
+      try {
+        if (dismiss !== undefined) {
+          const dismissed = dismissKnowledgeGap(vaultPath, dismiss);
+          console.log(flags.json ? JSON.stringify({ dismissed }) : dismissed ? "Knowledge gap dismissed." : "Knowledge gap not found.");
+        } else {
+          const cleared = clearKnowledgeGaps(vaultPath);
+          console.log(flags.json ? JSON.stringify({ cleared }) : `Cleared ${cleared} knowledge gaps.`);
+        }
+      } finally {
+        lock.release();
+      }
+      break;
+    }
+    const summary = getKnowledgeGaps(vaultPath, { limit });
+    if (flags.json) {
+      console.log(JSON.stringify(summary, null, 2));
+    } else if (summary.totalQueries === 0) {
+      console.log("No knowledge gaps recorded.");
+    } else {
+      console.log(`Knowledge gaps (${summary.totalQueries} queries, ${summary.totalEvents} searches)`);
+      for (const gap of summary.topGaps) {
+        console.log(`- ${gap.query} (${gap.count} searches, ${gap.zeroHits} zero hits, ${gap.weakHits} weak, last seen ${gap.lastSeen})`);
+      }
     }
     break;
   }

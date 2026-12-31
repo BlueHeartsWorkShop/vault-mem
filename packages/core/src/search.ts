@@ -4,8 +4,10 @@ import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { expandTilde } from "./config.js";
 import { getMeta, openSearchDb, setMeta } from "./db.js";
+import { recordSearchGap } from "./gaps.js";
 import { syncLinksTable } from "./links.js";
 import { loadIgnorePatterns } from "./redact.js";
+import { validateRerankScores, type SearchRerankOptions } from "./rerank.js";
 import {
   computeRecencyMultiplier,
   evaluateTemporalValidity,
@@ -614,6 +616,8 @@ export interface SearchOptions {
   recencyDecay?: RecencyDecayConfig;
   today?: string;
   compact?: boolean;
+  rerank?: SearchRerankOptions;
+  recordGap?: boolean;
 }
 
 export interface PendingSupersedeNotice {
@@ -783,6 +787,8 @@ export interface SearchResponse {
   results: SearchResult[];
   boostedProject?: string;
   compact?: boolean;
+  reranked?: boolean;
+  rerankError?: string;
 }
 
 function loadCachedVector(
@@ -853,6 +859,7 @@ export function formatCompactSearchResults(
   if (options?.includeBestSimilarity && res.mode === "hybrid" && res.bestSimilarity !== null && res.bestSimilarity !== undefined) {
     parts.push(`best similarity ${res.bestSimilarity}`);
   }
+  if (res.reranked) parts.push("reranked");
   const header = `(${parts.join(", ")})`;
   if (res.results.length === 0) return header;
 
@@ -894,6 +901,7 @@ export async function search(
   options: SearchOptions = {},
 ): Promise<SearchResponse> {
   const vaultDir = expandTilde(vault);
+  const trimmedQuery = query.trim();
   const nq = normQuery(query);
   const tokenizerMode = options.tokenizer ?? "auto";
   const k = Math.max(1, options.k ?? 8);
@@ -1156,7 +1164,7 @@ export async function search(
     const followSuperseded = options.followSuperseded !== false;
     const candidateLimit = Math.max(k * 2, 16);
     const seenRels = new Set(scored.slice(0, candidateLimit).map((e) => e.result.rel));
-    const finalResults: SearchResult[] = [];
+    let finalResults: SearchResult[] = [];
 
     for (const entry of scored) {
       const item = entry.result;
@@ -1184,6 +1192,35 @@ export async function search(
       }
     }
 
+    let reranked: boolean | undefined;
+    let rerankError: string | undefined;
+    const rerank = options.rerank;
+    if (rerank?.enabled && rerank.rerankFn && finalResults.length > 1) {
+      const topN = Math.max(k, Math.min(50, rerank.topN ?? 15));
+      const head = finalResults.slice(0, topN);
+      const candidates = head.map(({ rel, title, heading, text, score }, index) =>
+        ({ index, rel, title, heading, text, score }));
+      try {
+        const scores = validateRerankScores(await rerank.rerankFn(trimmedQuery, candidates, topN), head.length);
+        reranked = scores.length > 0;
+        if (reranked) {
+          const ranked = scores.map(({ index, score }) => ({
+            index, score: score * (isStale(head[index].status) ? 0.35 : 1),
+          }));
+          ranked.sort((a, b) => b.score - a.score || a.index - b.index);
+          const scoredIndices = new Set(ranked.map(({ index }) => index));
+          finalResults = [
+            ...ranked.map(({ index }) => head[index]),
+            ...head.filter((_, index) => !scoredIndices.has(index)),
+            ...finalResults.slice(head.length),
+          ];
+        }
+      } catch (err) {
+        reranked = false;
+        rerankError = err instanceof Error ? err.message : String(err);
+      }
+    }
+
     const sliced = finalResults.slice(0, k);
     if (sliced.some((item) => !isStale(item.status))) {
       const pendingMap = loadPendingSupersedeMap(vaultDir);
@@ -1199,6 +1236,20 @@ export async function search(
     }
 
     const weak = keywordHits === 0 && vectorHits.length === 0;
+    if (options.recordGap !== false && (weak || sliced.length === 0)) {
+      try {
+        recordSearchGap(db, {
+          query: trimmedQuery,
+          mode,
+          resultCount: sliced.length,
+          weak,
+          bestSimilarity,
+          project: options.project ?? (applyBoost ? boostProjectRaw : undefined),
+        });
+      } catch {
+        // Gap tracking is best-effort.
+      }
+    }
     const response: SearchResponse = {
       mode,
       keywordHits,
@@ -1209,6 +1260,8 @@ export async function search(
     if (applyBoost) response.boostedProject = boostProjectRaw;
     if (vectorError !== undefined) response.vectorError = vectorError;
     if (modelMismatch) response.modelMismatch = true;
+    if (reranked !== undefined) response.reranked = reranked;
+    if (rerankError !== undefined) response.rerankError = rerankError;
     if (options.compact) {
       for (const item of sliced) {
         item.snippet = buildCompactSnippet(item.text, 100);
