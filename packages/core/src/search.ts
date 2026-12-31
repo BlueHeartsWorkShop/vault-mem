@@ -613,6 +613,7 @@ export interface SearchOptions {
   projectBoost?: number;
   recencyDecay?: RecencyDecayConfig;
   today?: string;
+  compact?: boolean;
 }
 
 export interface PendingSupersedeNotice {
@@ -640,6 +641,8 @@ export interface SearchResult {
   reviewAfter?: string;
   verifiedAt?: string;
   expired?: boolean;
+  snippet?: string;
+  // keep text for backward compatibility
 }
 
 const MAX_PENDING_REVIEWS_BYTES = 2 * 1024 * 1024;
@@ -779,6 +782,7 @@ export interface SearchResponse {
   weak: boolean;
   results: SearchResult[];
   boostedProject?: string;
+  compact?: boolean;
 }
 
 function loadCachedVector(
@@ -827,6 +831,63 @@ export function normalizeSupersededTarget(targetRef: string): string {
   return result;
 }
 
+export function buildCompactSnippet(text: string, maxChars = 100): string {
+  let cleaned = text.replace(/\s+/g, " ").trim();
+  cleaned = cleaned.replace(/^(?:#{1,6}\s+|[-*+]\s+|>\s+)+/, "").trim();
+  const codePoints = Array.from(cleaned);
+  if (codePoints.length > maxChars) {
+    const sliceEnd = Math.max(1, maxChars - 1);
+    return codePoints.slice(0, sliceEnd).join("").trimEnd() + "…";
+  }
+  return cleaned;
+}
+
+export function formatCompactSearchResults(
+  res: SearchResponse,
+  options?: { includeBestSimilarity?: boolean; showTip?: boolean }
+): string {
+  const parts: string[] = [`${res.mode} search`, `${res.results.length} results`, "compact"];
+  if (res.boostedProject) {
+    parts.push(`project boost: ${res.boostedProject}`);
+  }
+  if (options?.includeBestSimilarity && res.mode === "hybrid" && res.bestSimilarity !== null && res.bestSimilarity !== undefined) {
+    parts.push(`best similarity ${res.bestSimilarity}`);
+  }
+  const header = `(${parts.join(", ")})`;
+  if (res.results.length === 0) return header;
+
+  const lines: string[] = [];
+  for (let idx = 0; idx < res.results.length; idx++) {
+    const r = res.results[idx];
+    const titlePart = `${r.title}${r.heading && r.heading !== r.title ? ` > ${r.heading}` : ""}`;
+    const metaParts: string[] = [];
+    if (r.category) metaParts.push(r.category);
+    if (r.project) metaParts.push(`project:${r.project}`);
+    if (r.updatedAt) metaParts.push(r.updatedAt);
+    metaParts.push(`score ${Math.round(r.score * 10000) / 10000}`);
+    const st = r.status.trim().toLowerCase();
+    const staleTag = (st === "superseded" || st === "deprecated")
+      ? (r.supersededBy ? ` [${st.toUpperCase()} -> ${r.supersededBy}]` : ` [${st.toUpperCase()}]`)
+      : "";
+    const expiredTag = r.expired ? (r.validUntil ? ` [EXPIRED ${r.validUntil}]` : " [EXPIRED]") : "";
+    const pendingTag = (!staleTag && r.pendingSupersede && r.pendingSupersede.length > 0)
+      ? ` [POSSIBLY SUPERSEDED, PENDING REVIEW -> ${r.pendingSupersede.map((p) => p.newRel).join(", ")}]`
+      : "";
+    const replacesTag = r.followedFrom ? ` [REPLACES ${r.followedFrom}]` : "";
+    lines.push(`${idx + 1}. ${r.rel} — ${titlePart} [${metaParts.join(" | ")}]${staleTag}${expiredTag}${pendingTag}${replacesTag}`);
+    const snip = r.snippet !== undefined ? r.snippet : buildCompactSnippet(r.text ?? "", 100);
+    if (snip) {
+      lines.push(`   ${snip}`);
+    }
+  }
+
+  const result = `${header}\n${lines.join("\n")}`;
+  if (options?.showTip !== false && res.results.length > 0) {
+    return `${result}\n\nTip: use \`vault-mem page <rel>\` for full content or \`vault-mem timeline <rel>\` for history.`;
+  }
+  return result;
+}
+
 export async function search(
   vault: string,
   query: string,
@@ -855,14 +916,18 @@ export async function search(
   const boostLower = boostProjectRaw.toLowerCase();
 
   if (!nq) {
-    return {
+    const result: SearchResponse = {
       mode: "keyword",
       keywordHits: 0,
       bestSimilarity: 0,
       weak: true,
       results: [],
-      ...(applyBoost ? { boostedProject: boostProjectRaw } : {}),
     };
+    if (options.compact) {
+      result.compact = true;
+    }
+    if (applyBoost) result.boostedProject = boostProjectRaw;
+    return result;
   }
 
   const db = openSearchDb(vaultDir);
@@ -1144,6 +1209,13 @@ export async function search(
     if (applyBoost) response.boostedProject = boostProjectRaw;
     if (vectorError !== undefined) response.vectorError = vectorError;
     if (modelMismatch) response.modelMismatch = true;
+    if (options.compact) {
+      for (const item of sliced) {
+        item.snippet = buildCompactSnippet(item.text, 100);
+        item.text = "";
+      }
+      response.compact = true;
+    }
     return response;
   } finally {
     db.close();

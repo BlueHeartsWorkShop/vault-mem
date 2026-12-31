@@ -3,7 +3,12 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { getDbStats } from "../src/db.js";
-import { buildIndex, search } from "../src/search.js";
+import {
+  buildCompactSnippet,
+  buildIndex,
+  formatCompactSearchResults,
+  search,
+} from "../src/search.js";
 import { initVault } from "../src/vault.js";
 
 function makeVault(): string {
@@ -308,5 +313,126 @@ describe("search & db migrations", () => {
     } finally {
       fs.rmSync(vault, { recursive: true, force: true });
     }
+  });
+});
+
+describe("compact search (progressive disclosure)", () => {
+  it("builds snippets with collapsed whitespace, stripped markers and Unicode-safe truncation", () => {
+    expect(buildCompactSnippet("  alpha\n\n  beta\t gamma  ")).toBe("alpha beta gamma");
+    expect(buildCompactSnippet("## Heading text")).toBe("Heading text");
+    expect(buildCompactSnippet("- list item")).toBe("list item");
+    expect(buildCompactSnippet("> quoted line")).toBe("quoted line");
+    expect(buildCompactSnippet("> - ## nested")).toBe("nested");
+
+    expect(buildCompactSnippet("가나다라마바사", 5)).toBe("가나다라…");
+    expect(buildCompactSnippet("🚀🚀🚀🚀🚀🚀", 4)).toBe("🚀🚀🚀…");
+    expect(buildCompactSnippet("가나다", 3)).toBe("가나다");
+  });
+
+  it("returns snippets instead of full text while preserving metadata", async () => {
+    const vault = makeVault();
+    try {
+      fs.writeFileSync(
+        path.join(vault, "wiki/decisions/old-queue.md"),
+        `---\ntitle: Queue Backend\nstatus: superseded\nsuperseded_by: wiki/decisions/new-queue.md\n---\n\n## Summary\nLegacy token Zyxlegacytoken.\n`,
+        "utf8",
+      );
+      const body = `${"Durable queue workers retry jobs with backoff. ".repeat(12)}TAIL_MARKER_QUEUE`;
+      fs.writeFileSync(
+        path.join(vault, "wiki/decisions/new-queue.md"),
+        `---\ntitle: Queue Backend v2\nproject: alpha-app\nupdated: 2026-12-20\nvalid_until: 2026-12-25\nstatus: active\n---\n\n## Summary\n${body}\n`,
+        "utf8",
+      );
+      await buildIndex(vault);
+      fs.writeFileSync(
+        path.join(vault, ".vault-mem", "pending-reviews.json"),
+        JSON.stringify({
+          pending: [
+            {
+              id: "r1",
+              kind: "supersede",
+              oldRel: "wiki/decisions/new-queue.md",
+              newRel: "wiki/decisions/newest-queue.md",
+            },
+          ],
+        }),
+        "utf8",
+      );
+
+      const res = await search(vault, "Zyxlegacytoken", {
+        compact: true,
+        today: "2026-12-31",
+      });
+      expect(res.compact).toBe(true);
+      for (const r of res.results) {
+        expect(r.text).toBe("");
+        expect(r.snippet).toBeTruthy();
+        expect(Array.from(r.snippet ?? "").length).toBeLessThanOrEqual(100);
+      }
+      const top = res.results[0];
+      expect(top).toMatchObject({
+        rel: "wiki/decisions/new-queue.md",
+        category: "decisions",
+        project: "alpha-app",
+        updatedAt: "2026-12-20",
+        expired: true,
+        followedFrom: "wiki/decisions/old-queue.md",
+      });
+      expect(top.pendingSupersede?.[0].newRel).toBe("wiki/decisions/newest-queue.md");
+      expect(JSON.stringify(res)).not.toContain("TAIL_MARKER_QUEUE");
+
+      const out = formatCompactSearchResults(res);
+      const lines = out.split("\n");
+      expect(lines[0]).toBe("(keyword search, 2 results, compact)");
+      expect(lines[1]).toMatch(/^1\. wiki\/decisions\/new-queue\.md — Queue Backend v2/);
+      expect(lines[1]).toContain("decisions | project:alpha-app | 2026-12-20 | score ");
+      expect(lines[1]).toContain("[EXPIRED 2026-12-25]");
+      expect(lines[1]).toContain("PENDING REVIEW -> wiki/decisions/newest-queue.md");
+      expect(lines[1]).toContain("[REPLACES wiki/decisions/old-queue.md]");
+      expect(lines[2]).toBe(`   ${top.snippet}`);
+      expect(lines[3]).toMatch(/^2\. wiki\/decisions\/old-queue\.md/);
+      expect(lines[3]).toContain("[SUPERSEDED -> wiki/decisions/new-queue.md]");
+      expect(out).toContain("\n\nTip: use `vault-mem page <rel>`");
+      expect(formatCompactSearchResults(res, { showTip: false })).not.toContain("Tip:");
+    } finally {
+      fs.rmSync(vault, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps compact output far smaller than full text and leaves non-compact search unchanged", async () => {
+    const vault = makeVault();
+    try {
+      fs.writeFileSync(
+        path.join(vault, "wiki/howto/long.md"),
+        `---\ntitle: Long\n---\n\n## Notes\n${"Verbose rollout detail for operators. ".repeat(30)}\n`,
+        "utf8",
+      );
+      await buildIndex(vault);
+
+      const full = await search(vault, "rollout detail");
+      expect(full.compact).toBeUndefined();
+      expect(full.results[0].snippet).toBeUndefined();
+      expect(full.results[0].text.length).toBeGreaterThan(800);
+
+      const compact = await search(vault, "rollout detail", { compact: true });
+      const out = formatCompactSearchResults(compact, { showTip: false });
+      // header + one result: roughly 50 tokens (~4 chars each) per result
+      expect(out.length).toBeLessThan(300);
+      expect(out.length).toBeLessThan(full.results[0].text.length / 3);
+    } finally {
+      fs.rmSync(vault, { recursive: true, force: true });
+    }
+  });
+
+  it("returns only the header when there are no results", () => {
+    const out = formatCompactSearchResults({
+      mode: "keyword",
+      keywordHits: 0,
+      bestSimilarity: 0,
+      weak: true,
+      results: [],
+      compact: true,
+    });
+    expect(out).toBe("(keyword search, 0 results, compact)");
   });
 });

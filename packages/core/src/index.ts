@@ -10,5 +10,6 @@ export * from "./scheduler/index.js";
 export * from "./search.js";
 export * from "./status.js";
 export * from "./temporal.js";
+export * from "./timeline.js";
 export * from "./tokenizer.js";
 export * from "./vault.js";

@@ -10,12 +10,15 @@ import {
   detectCurrentProject,
   dismissReview,
   expandTilde,
+  formatCompactSearchResults,
   formatConfigYaml,
   formatMarkdownSummary,
+  formatPageTimeline,
   formatVaultOverrideTemplate,
   getConfigJsonSchema,
   getScheduler,
   getVaultStatus,
+  getPageTimeline,
   initVault,
   lint,
   listPendingReviews,
@@ -62,7 +65,7 @@ import { readVaultToc, saveVaultNote } from "./vault-ops.js";
 const BOOLEAN_FLAGS = new Set([
   "dry-run", "json", "no-schedule", "no-global", "no-sync", "no-git", "no-plugin",
   "keep-config", "keep-json", "force", "remove-vault", "remove-global", "pull-ollama", "exclude-superseded", "all", "report",
-  "agent", "single", "full", "links", "raw",
+  "agent", "single", "full", "links", "raw", "compact", "no-project-boost", "no-recency-decay", "no-queue-stale",
 ]);
 
 type Flags = Record<string, string | true | undefined>;
@@ -129,12 +132,13 @@ Usage:
   vault-mem config migrate [--keep-json] [--dry-run] [--json]
   vault-mem config init-vault [--vault <dir>] [--force]
   vault-mem config schema
-  vault-mem search <query> [--k 5] [--project <name>] [--category <cat>] [--tag <tag>] [--since <YYYY-MM-DD>] [--no-project-boost] [--exclude-superseded] [--full] [--json]
+  vault-mem search <query> [--k 5] [--project <name>] [--category <cat>] [--tag <tag>] [--since <YYYY-MM-DD>] [--no-project-boost] [--no-recency-decay] [--exclude-superseded] [--full] [--compact] [--json]
   vault-mem toc [<keyword> | --filter <keyword>] [--json]
   vault-mem note <title | --title <title>> [--project <name>]
                  [--content <text> | --file <path>] [--json] (reads piped stdin by default)
   vault-mem pages [--status <active|superseded|deprecated|all>] [--category <cat>] [--json]
   vault-mem page <wiki/path.md> [--links | --raw] [--json]
+  vault-mem timeline <wiki/path.md> [--limit <1..100>] [--json]
   vault-mem index
   vault-mem sync
   vault-mem promote [--dry-run]
@@ -412,7 +416,11 @@ async function main(): Promise<void> {
   case "search": {
     const query = positional.slice(1).join(" ").trim();
     if (!query) {
-      console.error("Usage: vault-mem search <query> [--k 5] [--project <name>] [--category <cat>] [--tag <tag>] [--since <YYYY-MM-DD>] [--no-project-boost] [--no-recency-decay] [--exclude-superseded] [--full] [--json]");
+      console.error("Usage: vault-mem search <query> [--k 5] [--project <name>] [--category <cat>] [--tag <tag>] [--since <YYYY-MM-DD>] [--no-project-boost] [--no-recency-decay] [--exclude-superseded] [--full] [--compact] [--json]");
+      process.exit(1);
+    }
+    if (flags.compact && flags.full) {
+      console.error("--compact and --full cannot be used together.");
       process.exit(1);
     }
     const k = Number(flags.k ?? 5);
@@ -442,6 +450,7 @@ async function main(): Promise<void> {
         boostProject,
         projectBoost,
         recencyDecay: flags["no-recency-decay"] === true ? undefined : resolvedCfg.search?.recencyDecay,
+        compact: flags.compact === true,
         embed: embedProvider
           ? {
               enabled: true,
@@ -452,6 +461,8 @@ async function main(): Promise<void> {
       });
       if (flags.json) {
         console.log(JSON.stringify(res, null, 2));
+      } else if (flags.compact === true) {
+        console.log(formatCompactSearchResults(res));
       } else {
         let header = `(${res.mode} search, ${res.results.length} results`;
         if (res.boostedProject) header += `, project boost: ${res.boostedProject}`;
@@ -572,6 +583,41 @@ async function main(): Promise<void> {
       if ((page.backlinks?.length ?? 0) > 0 || (page.outgoingLinks?.length ?? 0) > 0) {
         process.stdout.write((page.raw.endsWith("\n") ? "\n" : "\n\n") + "---\n" + formatPageLinks(page, false) + "\n");
       }
+    }
+    break;
+  }
+
+  case "timeline": {
+    const target = positional[1];
+    if (!target) {
+      console.error("Usage: vault-mem timeline <wiki/path.md> [--limit <1..100>] [--json]");
+      process.exitCode = 1;
+      break;
+    }
+    let limit: number | undefined;
+    if (flags.limit !== undefined) {
+      if (typeof flags.limit !== "string" || !/^\d+$/.test(flags.limit) || Number(flags.limit) < 1 || Number(flags.limit) > 100) {
+        console.error("--limit must be an integer from 1 to 100.");
+        process.exitCode = 1;
+        break;
+      }
+      limit = Number(flags.limit);
+    }
+    try {
+      const timeline = getPageTimeline(vaultPath, target, { limit });
+      if (!timeline) {
+        console.error(`Page not found: ${target}`);
+        process.exitCode = 1;
+        break;
+      }
+      if (flags.json) {
+        console.log(JSON.stringify(timeline, null, 2));
+      } else {
+        console.log(formatPageTimeline(timeline));
+      }
+    } catch (err) {
+      console.error(err instanceof Error ? err.message : String(err));
+      process.exitCode = 1;
     }
     break;
   }

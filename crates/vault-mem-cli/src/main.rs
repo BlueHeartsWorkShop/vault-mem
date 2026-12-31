@@ -4,7 +4,7 @@
 // Commands:
 //   vault-mem-mcp            stdio MCP server (default)
 //   vault-mem-mcp mcp        same
-//   vault-mem-mcp search "<query>" [--k 5] [--json]
+//   vault-mem-mcp search <query> [--k N] [--compact] [--json]
 //   vault-mem-mcp toc [--filter <keyword>] [--json]
 //   vault-mem-mcp note "<title>" [--project general] [--content <text> | --file <path>] [--json]
 //   vault-mem-mcp context    SessionStart hook JSON
@@ -494,6 +494,23 @@ fn norm_query(q: &str) -> String {
     n.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase()
 }
 
+/// Collapse whitespace, strip leading markdown prefixes, and truncate by Unicode scalars.
+fn compact_snippet(text: &str, max_chars: usize) -> String {
+    let collapsed = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let prefixes = ["# ", "## ", "### ", "#### ", "##### ", "###### ", "- ", "* ", "+ ", "> "];
+    let mut current = collapsed.as_str();
+    while let Some(rest) = prefixes.iter().find_map(|prefix| current.strip_prefix(prefix)) {
+        current = rest;
+    }
+    if current.chars().count() > max_chars {
+        let keep = max_chars.saturating_sub(1).max(1);
+        let truncated: String = current.chars().take(keep).collect();
+        format!("{}…", truncated.trim_end())
+    } else {
+        current.to_string()
+    }
+}
+
 fn to_blob(v: &[f32]) -> Vec<u8> {
     v.iter().flat_map(|x| x.to_le_bytes()).collect()
 }
@@ -610,6 +627,7 @@ struct SearchFilter {
     project_boost: f64,
     recency_decay: Option<RecencyDecay>,
     today: Option<String>,
+    compact: bool,
 }
 
 #[derive(Default, Clone)]
@@ -1234,10 +1252,13 @@ fn run_search(
                             "rel": r_rel,
                             "title": r_title,
                             "heading": r_heading,
-                            "text": r_text,
+                            "text": if filter.compact { "" } else { r_text.as_str() },
                             "score": rep_score,
                             "followedFrom": rel,
                         });
+                        if filter.compact {
+                            rep_item["snippet"] = json!(compact_snippet(&r_text, 100));
+                        }
                         attach_page_meta(&mut rep_item, &r_rel, &page_meta_map, &today);
                         if let Some(notices) = pending_map.get(&r_rel) {
                             if !notices.is_empty() {
@@ -1256,9 +1277,12 @@ fn run_search(
             "rel": rel,
             "title": title,
             "heading": heading,
-            "text": text,
+            "text": if filter.compact { "" } else { text.as_str() },
             "score": (score * 10000.0).round() / 10000.0,
         });
+        if filter.compact {
+            item["snippet"] = json!(compact_snippet(&text, 100));
+        }
         attach_page_meta(&mut item, &rel, &page_meta_map, &today);
         if let Some(sim) = sims.get(&id) {
             item["similarity"] = json!((sim * 1000.0).round() / 1000.0);
@@ -1289,6 +1313,9 @@ fn run_search(
         "weak": weak,
         "results": results,
     });
+    if filter.compact {
+        out["compact"] = json!(true);
+    }
     if apply_boost {
         out["boostedProject"] = json!(boost_project_raw);
     }
@@ -1522,6 +1549,7 @@ fn call_tool(vault: &Path, cfg: &Value, req: &Value) -> Result<String, String> {
                 .and_then(Value::as_f64)
                 .map_or(5, |k| k.clamp(1.0, 20.0) as usize);
             let include_superseded = arg("includeSuperseded").and_then(Value::as_bool).unwrap_or(true);
+            let compact = arg("compact").and_then(Value::as_bool).unwrap_or(false);
             let opt_str = |name: &str| {
                 arg(name)
                     .and_then(Value::as_str)
@@ -1540,6 +1568,7 @@ fn call_tool(vault: &Path, cfg: &Value, req: &Value) -> Result<String, String> {
                 project_boost: resolve_project_boost(cfg),
                 recency_decay: resolve_recency_decay(cfg),
                 today: None,
+                compact,
             };
             run_search(vault, cfg, query, k, include_superseded, &filter).and_then(pretty)
         }
@@ -1600,6 +1629,7 @@ fn handle_mcp(vault: &Path, cfg: &Value) {
                                     "query": { "type": "string" },
                                     "k": { "type": "integer", "minimum": 1, "maximum": 20 },
                                     "includeSuperseded": { "type": "boolean" },
+                                    "compact": { "type": "boolean", "description": "Return compact index-only entries (~50 tokens/result, omitting full chunk text) for progressive disclosure." },
                                     "project": { "type": "string" },
                                     "category": { "type": "string" },
                                     "tag": { "type": "string" },
@@ -1712,7 +1742,7 @@ fn context_snippet(vault: &Path) -> String {
     snippet
 }
 
-const USAGE: &str = "Usage: vault-mem-mcp [mcp | search <query> [--k N] [--json] \
+const USAGE: &str = "Usage: vault-mem-mcp [mcp | search <query> [--k N] [--compact] [--full] [--json] \
 | toc [--filter <keyword>] [--json] \
 | note <title> [--project <name>] [--content <text> | --file <path>] [--json] | context]";
 
@@ -1803,17 +1833,11 @@ fn main() {
     match args.first().map(String::as_str) {
         None | Some("mcp") => handle_mcp(&vault, &cfg),
         Some("search") => {
-            let mut i = 1;
-            while i < args.len() && !args[i].starts_with("--") {
-                i += 1;
-            }
-            let query = args[1..i].join(" ");
-            if query.trim().is_empty() {
-                eprintln!("Usage: vault-mem-mcp search <query> [--k N] [--json]");
-                std::process::exit(1);
-            }
+            let mut query_words = Vec::new();
             let mut k = 5usize;
             let mut as_json = false;
+            let mut compact = false;
+            let mut full = false;
             let mut include_superseded = true;
             let mut project: Option<String> = None;
             let mut category: Option<String> = None;
@@ -1821,48 +1845,49 @@ fn main() {
             let mut since: Option<String> = None;
             let mut no_project_boost = false;
             let mut no_recency_decay = false;
-            while i < args.len() {
-                match args[i].as_str() {
-                    "--k" => {
-                        k = args.get(i + 1).and_then(|s| s.parse().ok()).unwrap_or(5);
-                        i += 2;
-                    }
-                    "--project" => {
-                        project = args.get(i + 1).cloned();
-                        i += 2;
-                    }
-                    "--category" => {
-                        category = args.get(i + 1).cloned();
-                        i += 2;
-                    }
-                    "--tag" => {
-                        tag = args.get(i + 1).cloned();
-                        i += 2;
-                    }
-                    "--since" => {
-                        since = args.get(i + 1).cloned();
-                        i += 2;
-                    }
-                    "--no-project-boost" => {
-                        no_project_boost = true;
-                        i += 1;
-                    }
-                    "--no-recency-decay" => {
-                        no_recency_decay = true;
-                        i += 1;
-                    }
-                    "--json" => {
-                        as_json = true;
-                        i += 1;
-                    }
-                    "--exclude-superseded" => {
-                        include_superseded = false;
-                        i += 1;
-                    }
-                    _ => {
-                        i += 1;
-                    }
+            let mut search_args = args[1..].iter().map(String::as_str).peekable();
+            while let Some(arg) = search_args.next() {
+                if arg == "--" {
+                    query_words.extend(search_args);
+                    break;
                 }
+                if !arg.starts_with("--") {
+                    query_words.push(arg);
+                    continue;
+                }
+                let (flag, inline_value) = arg.split_once('=').unwrap_or((arg, ""));
+                let mut value = || {
+                    if flag != arg {
+                        Some(inline_value)
+                    } else if search_args.peek().is_some_and(|next| !next.starts_with("--")) {
+                        search_args.next()
+                    } else {
+                        None
+                    }
+                };
+                match flag {
+                    "--k" => k = value().and_then(|s| s.parse().ok()).unwrap_or(5),
+                    "--project" => project = value().map(str::to_owned),
+                    "--category" => category = value().map(str::to_owned),
+                    "--tag" => tag = value().map(str::to_owned),
+                    "--since" => since = value().map(str::to_owned),
+                    "--no-project-boost" => no_project_boost = true,
+                    "--no-recency-decay" => no_recency_decay = true,
+                    "--exclude-superseded" => include_superseded = false,
+                    "--compact" => compact = true,
+                    "--full" => full = true,
+                    "--json" => as_json = true,
+                    _ => {}
+                }
+            }
+            if compact && full {
+                eprintln!("--compact and --full cannot be used together.");
+                std::process::exit(1);
+            }
+            let query = query_words.join(" ");
+            if query.trim().is_empty() {
+                eprintln!("Usage: vault-mem-mcp search <query> [--k N] [--compact] [--full] [--json]");
+                std::process::exit(1);
             }
             let has_project = project.as_deref().is_some_and(|s| !s.trim().is_empty());
             let boost_project = if !has_project && !no_project_boost {
@@ -1879,6 +1904,7 @@ fn main() {
                 project_boost: resolve_project_boost(&cfg),
                 recency_decay: if no_recency_decay { None } else { resolve_recency_decay(&cfg) },
                 today: None,
+                compact,
             };
             match run_search(&vault, &cfg, &query, k, include_superseded, &filter) {
                 Ok(res) => {
@@ -1886,13 +1912,14 @@ fn main() {
                         println!("{}", serde_json::to_string_pretty(&res).unwrap());
                     } else {
                         let mode = res["mode"].as_str().unwrap_or("keyword");
-                        let list = res["results"].as_array().cloned().unwrap_or_default();
-                        if let Some(bp) = res["boostedProject"].as_str() {
-                            println!("({mode} search, {} results, project boost: {bp})", list.len());
-                        } else {
-                            println!("({mode} search, {} results)", list.len());
-                        }
-                        for item in list {
+                        let list = res["results"].as_array().map(Vec::as_slice).unwrap_or_default();
+                        let compact_label = if compact { ", compact" } else { "" };
+                        let boost_label = res["boostedProject"]
+                            .as_str()
+                            .map(|bp| format!(", project boost: {bp}"))
+                            .unwrap_or_default();
+                        println!("({mode} search, {} results{compact_label}{boost_label})", list.len());
+                        for (idx, item) in list.iter().enumerate() {
                             let st = item["status"].as_str().unwrap_or("");
                             let sup_by = item["supersededBy"].as_str().unwrap_or("");
                             let stale_tag = if matches!(st.to_ascii_lowercase().as_str(), "superseded" | "deprecated") {
@@ -1938,16 +1965,44 @@ fn main() {
                             } else {
                                 String::new()
                             };
-                            println!(
-                                "\n### {} ({}){}{}{}{}\n{}",
-                                item["title"].as_str().unwrap_or(""),
-                                item["rel"].as_str().unwrap_or(""),
-                                stale_tag,
-                                expired_tag,
-                                pending_tag,
-                                replaces_tag,
-                                item["text"].as_str().unwrap_or("")
-                            );
+                            let title = item["title"].as_str().unwrap_or("");
+                            let rel = item["rel"].as_str().unwrap_or("");
+                            let tags = format!("{stale_tag}{expired_tag}{pending_tag}{replaces_tag}");
+                            if compact {
+                                let heading = item["heading"].as_str().unwrap_or("");
+                                let title_part = if !heading.is_empty() && heading != title {
+                                    format!("{title} > {heading}")
+                                } else {
+                                    title.to_owned()
+                                };
+                                let mut meta_parts = Vec::new();
+                                for key in ["category", "project", "updatedAt"] {
+                                    if let Some(value) = item[key].as_str().filter(|s| !s.is_empty()) {
+                                        meta_parts.push(if key == "project" {
+                                            format!("project:{value}")
+                                        } else {
+                                            value.to_owned()
+                                        });
+                                    }
+                                }
+                                if let Some(score) = item["score"].as_f64() {
+                                    meta_parts.push(format!("score {score}"));
+                                }
+                                println!(
+                                    "{}. {rel} — {title_part} [{}]{tags}",
+                                    idx + 1,
+                                    meta_parts.join(" | ")
+                                );
+                                if let Some(snippet) = item["snippet"].as_str().filter(|s| !s.is_empty()) {
+                                    println!("   {snippet}");
+                                }
+                            } else {
+                                let text = item["text"].as_str().unwrap_or("");
+                                println!("\n### {title} ({rel}){tags}\n{text}");
+                            }
+                        }
+                        if compact && !list.is_empty() {
+                            println!("\nTip: use `vault-mem page <rel>` for full content or `vault-mem timeline <rel>` for history.");
                         }
                     }
                 }
@@ -2381,11 +2436,86 @@ mod tests {
       assert!(normalize_superseded_target("   ").is_empty());
     }
 
-    #[test]
-    fn run_search_followed_from_receives_pending_supersede() {
+    fn search_vault_with_replacement() -> ConfigTestDir {
         let temp = ConfigTestDir::new();
         let meta = temp.0.join(".vault-mem");
         std::fs::create_dir_all(&meta).unwrap();
+        let db = Connection::open(meta.join("search.db")).unwrap();
+        db.execute_batch(
+            "CREATE TABLE chunks (id INTEGER PRIMARY KEY, rel TEXT, title TEXT, heading TEXT, text TEXT, status TEXT, superseded_by TEXT, model TEXT, vec BLOB);
+             CREATE VIRTUAL TABLE fts USING fts5(title, heading, text, content='chunks', content_rowid='id');
+             INSERT INTO chunks (id, rel, title, heading, text, status, superseded_by) VALUES
+                 (1, 'wiki/decisions/old.md', 'Old Auth', '', '## legacyauth token rule', 'superseded', 'wiki/decisions/new.md'),
+                 (2, 'wiki/decisions/new.md', 'New Auth', 'Token rule', '> updated token rule', 'active', '');
+             INSERT INTO fts(fts) VALUES('rebuild');",
+        )
+        .unwrap();
+        temp
+    }
+
+    #[test]
+    fn compact_snippet_collapses_markdown_and_truncates_unicode() {
+        let text = " \t######  >\n - * + 한글🙂\n  검색 ";
+        assert_eq!(compact_snippet(text, 6), "한글🙂 검색");
+        assert_eq!(compact_snippet(text, 5), "한글🙂…");
+    }
+
+    #[test]
+    fn run_search_compact_omits_text_and_sets_snippet_including_followed_from() {
+        let temp = search_vault_with_replacement();
+        let cfg = json!({ "tokenizer": "standard", "embed": { "enabled": false } });
+        let filter = SearchFilter { compact: true, ..SearchFilter::default() };
+        let compact = run_search(&temp.0, &cfg, "legacyauth", 5, true, &filter).unwrap();
+        let full = run_search(&temp.0, &cfg, "legacyauth", 5, true, &SearchFilter::default()).unwrap();
+        assert_eq!(compact["compact"], true);
+        assert!(full.get("compact").is_none());
+        let compact_items = compact["results"].as_array().unwrap();
+        let full_items = full["results"].as_array().unwrap();
+        assert_eq!(compact_items.len(), 2);
+        assert_eq!(full_items.len(), 2);
+        assert_eq!(compact_items[0]["followedFrom"], "wiki/decisions/old.md");
+        assert_eq!(compact_items[0]["snippet"], "updated token rule");
+        assert_eq!(compact_items[1]["snippet"], "legacyauth token rule");
+        assert_eq!(full_items[0]["text"], "> updated token rule");
+        assert_eq!(full_items[1]["text"], "## legacyauth token rule");
+        for item in compact_items {
+            assert_eq!(item["text"], "");
+        }
+        for item in full_items {
+            assert!(item.get("snippet").is_none());
+        }
+    }
+
+    #[test]
+    fn mcp_vault_search_respects_compact_argument() {
+        let temp = search_vault_with_replacement();
+        let cfg = json!({ "tokenizer": "standard", "embed": { "enabled": false } });
+        let mut req = json!({
+            "method": "tools/call",
+            "params": {
+                "name": "vault_search",
+                "arguments": { "query": "updated", "compact": true }
+            }
+        });
+        let search = |req: &Value| -> Value {
+            serde_json::from_str(&call_tool(&temp.0, &cfg, req).unwrap()).unwrap()
+        };
+        let compact = search(&req);
+        assert_eq!(compact["compact"], true);
+        assert_eq!(compact["results"][0]["text"], "");
+        assert_eq!(compact["results"][0]["snippet"], "updated token rule");
+
+        req["params"]["arguments"]["compact"] = json!(false);
+        let full = search(&req);
+        assert!(full.get("compact").is_none());
+        assert_eq!(full["results"][0]["text"], "> updated token rule");
+        assert!(full["results"][0].get("snippet").is_none());
+    }
+
+    #[test]
+    fn run_search_followed_from_receives_pending_supersede() {
+        let temp = search_vault_with_replacement();
+        let meta = temp.0.join(".vault-mem");
         let queue_path = meta.join("pending-reviews.json");
         std::fs::write(
             &queue_path,
@@ -2404,25 +2534,6 @@ mod tests {
             .unwrap(),
         )
         .unwrap();
-
-        let db_path = meta.join("search.db");
-        let db = Connection::open(&db_path).unwrap();
-        db.execute_batch(
-            "CREATE TABLE chunks (id INTEGER PRIMARY KEY, rel TEXT, title TEXT, heading TEXT, text TEXT, status TEXT, superseded_by TEXT, model TEXT, vec BLOB);
-             CREATE VIRTUAL TABLE fts USING fts5(title, heading, text, content='chunks', content_rowid='id');",
-        )
-        .unwrap();
-        db.execute(
-            "INSERT INTO chunks (id, rel, title, heading, text, status, superseded_by) VALUES (1, 'wiki/decisions/old.md', 'Old Auth', '', 'legacyauth token rule', 'superseded', 'wiki/decisions/new.md')",
-            [],
-        )
-        .unwrap();
-        db.execute(
-            "INSERT INTO chunks (id, rel, title, heading, text, status, superseded_by) VALUES (2, 'wiki/decisions/new.md', 'New Auth', '', 'updated token rule', 'active', '')",
-            [],
-        )
-        .unwrap();
-        db.execute("INSERT INTO fts(fts) VALUES('rebuild')", []).unwrap();
 
         let cfg = json!({ "tokenizer": "standard", "embed": { "enabled": false } });
         let res = run_search(&temp.0, &cfg, "legacyauth", 5, true, &SearchFilter::default()).unwrap();

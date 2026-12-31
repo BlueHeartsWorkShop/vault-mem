@@ -370,4 +370,146 @@ describe("CLI vault parity", () => {
     const bad = run(["page", targetRel, "--links", "--raw"]);
     expect(bad.status).toBe(1);
   });
+
+  it("supports search --compact in CLI text/JSON and MCP vault_search", async () => {
+    write(
+      "wiki/decisions/compact-demo.md",
+      "---\ntitle: Compact Demo\nproject: demo\nupdated: 2026-12-30\ntags: [perf]\n---\n# Compact Demo\n\n" +
+        "compacttoken " +
+        "detailed architecture prose ".repeat(30) +
+        "TAIL_SENTINEL\n",
+    );
+    await buildIndex(vault);
+
+    // CLI text output: compact, truncated, no TAIL_SENTINEL
+    const compactText = runOk("search", "compacttoken", "--compact");
+    expect(compactText).toMatch(/, compact[),]/);
+    expect(compactText).toContain("wiki/decisions/compact-demo.md");
+    expect(compactText).toContain("Compact Demo");
+    expect(compactText).toContain("Tip: use");
+    expect(compactText).not.toContain("TAIL_SENTINEL");
+
+    // CLI JSON output: compact flag sets compact: true, empty text, short snippet
+    const compactJson = JSON.parse(runOk("search", "compacttoken", "--compact", "--json"));
+    expect(compactJson).toEqual(
+      expect.objectContaining({
+        compact: true,
+        results: expect.arrayContaining([
+          expect.objectContaining({
+            text: "",
+            snippet: expect.stringMatching(/^.{1,100}$/),
+          }),
+        ]),
+      }),
+    );
+    expect(compactJson.results[0].snippet).toContain("compacttoken");
+    expect(compactJson.results[0].snippet).not.toContain("TAIL_SENTINEL");
+
+    // --full with --compact should be an error
+    const failedFull = run(["search", "compacttoken", "--compact", "--full"]);
+    expect(failedFull.status).toBe(1);
+
+    // MCP vault_search
+    const server = createVaultMcpServer({ vault, configPath: path.join(root, "config.yaml") });
+    const client = new Client({ name: "compact-test", version: "1.0.0" });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    try {
+      await server.connect(serverTransport);
+      await client.connect(clientTransport);
+
+      // compact: true => truncated with ", compact)"
+      const compactResult = await client.callTool({
+        name: "vault_search",
+        arguments: { query: "compacttoken", compact: true },
+      });
+      const compactOutput = (compactResult.content as Array<{ type: string; text: string }>)[0].text;
+      expect(compactOutput).toMatch(/, compact[),]/);
+      expect(compactOutput).not.toContain("TAIL_SENTINEL");
+
+      // without compact => full text contains TAIL_SENTINEL and is much longer
+      const fullResult = await client.callTool({
+        name: "vault_search",
+        arguments: { query: "compacttoken" },
+      });
+      const fullOutput = (fullResult.content as Array<{ type: string; text: string }>)[0].text;
+      expect(fullOutput).toContain("TAIL_SENTINEL");
+      expect(fullOutput.length).toBeGreaterThan(compactOutput.length);
+    } finally {
+      await client.close();
+      await server.close();
+    }
+  });
+
+  it("supports timeline command in CLI text/JSON and MCP vault_timeline", async () => {
+    write(
+      "wiki/decisions/v1.md",
+      ["---\nstatus: superseded\nsuperseded_by: \"[[v2]]\"\ncreated: 2026-01-10\nupdated: 2026-02-01\n---\n# v1 Decision\n\nInitial decision.\n"].join(""),
+    );
+    write(
+      "wiki/decisions/v2.md",
+      ["---\nstatus: superseded\nsuperseded_by: \"[[v3]]\"\ncreated: 2026-02-01\nupdated: 2026-06-01\nvalid_until: 2026-05-01\n---\n# v2 Decision\n\nSee [[ref]].\n"].join(""),
+    );
+    write(
+      "wiki/decisions/v3.md",
+      ["---\nstatus: active\ncreated: 2026-06-01\nupdated: 2026-12-15\n---\n# v3 Decision\n\nCurrent decision.\n"].join(""),
+    );
+    write(
+      "wiki/concepts/ref.md",
+      ["---\ntitle: Reference\nupdated: 2026-11-01\n---\n# Reference\n\n[[v2]]\n"].join(""),
+    );
+    await buildIndex(vault);
+
+    // CLI JSON output: lineage and links
+    const timelineJson = JSON.parse(runOk("timeline", "wiki/decisions/v2.md", "--json"));
+    expect(timelineJson.rel).toBe("wiki/decisions/v2.md");
+    expect(timelineJson.lineage.ancestors).toEqual(
+      expect.arrayContaining([expect.objectContaining({ rel: "wiki/decisions/v1.md" })]),
+    );
+    expect(timelineJson.lineage.descendants).toEqual(
+      expect.arrayContaining([expect.objectContaining({ rel: "wiki/decisions/v3.md" })]),
+    );
+    expect(timelineJson.links.backlinks).toEqual(
+      expect.arrayContaining([expect.objectContaining({ rel: "wiki/concepts/ref.md" })]),
+    );
+    expect(timelineJson.links.outgoingLinks).toEqual(
+      expect.arrayContaining([expect.objectContaining({ rel: "wiki/concepts/ref.md" })]),
+    );
+
+    // CLI text output: contains all referenced pages
+    const timelineText = runOk("timeline", "wiki/decisions/v2.md");
+    expect(timelineText).toContain("wiki/decisions/v1.md");
+    expect(timelineText).toContain("wiki/decisions/v3.md");
+    expect(timelineText).toContain("wiki/concepts/ref.md");
+
+    // Missing page and invalid limit
+    expect(run(["timeline", "wiki/decisions/missing.md"]).status).toBe(1);
+    expect(run(["timeline", "wiki/decisions/v2.md", "--limit", "0"]).status).toBe(1);
+
+    // MCP vault_timeline
+    const server = createVaultMcpServer({ vault, configPath: path.join(root, "config.yaml") });
+    const client = new Client({ name: "timeline-test", version: "1.0.0" });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    try {
+      await server.connect(serverTransport);
+      await client.connect(clientTransport);
+
+      // Valid page
+      const validTimeline = await client.callTool({
+        name: "vault_timeline",
+        arguments: { rel: "wiki/decisions/v2.md" },
+      });
+      const validOutput = (validTimeline.content as Array<{ type: string; text: string }>)[0].text;
+      expect(validOutput).toBe(timelineText.trimEnd());
+
+      // Missing page returns error
+      const missingTimeline = await client.callTool({
+        name: "vault_timeline",
+        arguments: { rel: "wiki/decisions/missing.md" },
+      });
+      expect(missingTimeline.isError).toBe(true);
+    } finally {
+      await client.close();
+      await server.close();
+    }
+  });
 });

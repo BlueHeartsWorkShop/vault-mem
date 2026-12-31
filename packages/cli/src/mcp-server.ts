@@ -4,6 +4,9 @@ import { z } from "zod";
 import {
   createEmbedProvider,
   detectCurrentProject,
+  formatCompactSearchResults,
+  formatPageTimeline,
+  getPageTimeline,
   loadConfig,
   search,
   type ConfigOverrides,
@@ -34,9 +37,22 @@ export function createVaultMcpServer(configOverrides?: ConfigOverrides): McpServ
         category: z.string().optional().describe("Filter results by category."),
         tag: z.string().optional().describe("Filter results by tag."),
         since: z.string().optional().describe("Filter results by date (YYYY-MM-DD)."),
+        compact: z
+          .boolean()
+          .optional()
+          .describe("Return compact index-only entries (~50 tokens/result, omitting full body text) for progressive disclosure."),
       },
     },
-    async ({ query, k = 5, includeSuperseded, project, category, tag, since }) => {
+    async ({ query, k = 5, includeSuperseded, project, category, tag, since, compact }: {
+        query: string;
+        k?: number;
+        includeSuperseded?: boolean;
+        project?: string;
+        category?: string;
+        tag?: string;
+        since?: string;
+        compact?: boolean;
+      }) => {
       const cfg = loadConfig(configOverrides);
       const vault = cfg.vault;
       const embedProvider = createEmbedProvider(cfg);
@@ -53,6 +69,7 @@ export function createVaultMcpServer(configOverrides?: ConfigOverrides): McpServ
         boostProject,
         projectBoost: cfg.search?.projectBoost,
         recencyDecay: cfg.search?.recencyDecay,
+        compact: compact === true,
         embed: embedProvider
           ? {
               enabled: true,
@@ -61,6 +78,9 @@ export function createVaultMcpServer(configOverrides?: ConfigOverrides): McpServ
             }
           : undefined,
       });
+      if (compact) {
+        return { content: [{ type: "text", text: formatCompactSearchResults(r, { includeBestSimilarity: true }) }] };
+      }
       const head = `(${r.mode} search, ${r.results.length} results${
         r.mode === "hybrid" && r.bestSimilarity !== null ? `, best similarity ${r.bestSimilarity}` : ""
       })`;
@@ -118,6 +138,31 @@ export function createVaultMcpServer(configOverrides?: ConfigOverrides): McpServ
       const cfg = loadConfig(configOverrides);
       const { rel } = saveVaultNote(cfg.vault, { title, project, content });
       return { content: [{ type: "text", text: `Saved note to ${rel}` }] };
+    },
+  );
+
+  server.registerTool(
+    "vault_timeline",
+    {
+      title: "Inspect page timeline & lineage",
+      description:
+        "Inspect git history, replaces/superseded_by lineage, temporal date metadata, and connected links timeline for a wiki page.",
+      inputSchema: {
+        rel: z.string().min(1).describe("Wiki page path (e.g. wiki/decisions/my-decision.md)."),
+        limit: z.number().int().min(1).max(100).optional().describe("Max git commits to include (default 20)."),
+      },
+    },
+    async ({ rel, limit }) => {
+      try {
+        const cfg = loadConfig(configOverrides);
+        const timeline = getPageTimeline(cfg.vault, rel, { limit });
+        if (!timeline) {
+          return { isError: true, content: [{ type: "text", text: `Page not found: ${rel}` }] };
+        }
+        return { content: [{ type: "text", text: formatPageTimeline(timeline) }] };
+      } catch (err) {
+        return { isError: true, content: [{ type: "text", text: err instanceof Error ? err.message : String(err) }] };
+      }
     },
   );
 
