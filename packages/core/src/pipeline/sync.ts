@@ -37,19 +37,20 @@ export function gitCommit(
         i++;
       }
       const rel = filePath.split(path.sep).join("/");
+      if (rel === ".vault-mem/backups" || rel.startsWith(".vault-mem/backups/")) continue;
       if (!isIgnored(rel, ignorePatterns)) {
         toStage.push(filePath);
       }
     }
     if (toStage.length > 0) {
-      execFileSync("git", ["-C", cfg.vault, "add", "--", ...toStage], { stdio: "ignore" });
+      execFileSync("git", ["-C", cfg.vault, "--literal-pathspecs", "add", "--", ...toStage], { stdio: "ignore" });
       const staged = execFileSync(
         "git",
-        ["-C", cfg.vault, "diff", "--cached", "--name-only", "--", ...toStage],
+        ["-C", cfg.vault, "--literal-pathspecs", "diff", "--cached", "--name-only", "--", ...toStage],
         { encoding: "utf8" },
       ).trim();
       if (staged) {
-        execFileSync("git", ["-C", cfg.vault, "commit", "-q", "-m", message, "--", ...toStage], {
+        execFileSync("git", ["-C", cfg.vault, "--literal-pathspecs", "commit", "-q", "-m", message, "--", ...toStage], {
           stdio: "ignore",
         });
         committed = true;

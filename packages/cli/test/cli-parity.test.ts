@@ -513,3 +513,109 @@ describe("CLI vault parity", () => {
     }
   });
 });
+
+describe("CLI offload", () => {
+  it("shows text and JSON previews without changing the Core file or creating the vault", () => {
+    const file = path.join(root, "MEMORY.md");
+    const original = `## Reference\n${"Useful context for recurring tasks.\n".repeat(14)}`;
+    fs.writeFileSync(file, original);
+
+    const text = runOk("offload", file);
+    expect(text).toContain("Offload preview");
+    expect(text).toContain("--- a/MEMORY.md\n+++ b/MEMORY.md");
+    expect(text).toContain("Add --apply");
+    const json = JSON.parse(runOk("offload", file, "--apply=false", "--json"));
+    expect(json).toMatchObject({
+      applied: false, indexed: false, backupPath: expect.any(String), plannedPages: ["wiki/concepts/reference.md"],
+      writtenPages: [], sections: [{ heading: "Reference", action: "offload", reason: "exceeds-threshold" }],
+    });
+    expect(fs.readFileSync(file, "utf8")).toBe(original);
+    expect(fs.readdirSync(root)).toEqual(["MEMORY.md"]);
+  });
+
+  it("applies and indexes repeated and comma-separated selections and tags, then restores the Core file", () => {
+    const file = path.join(root, "CLAUDE.md");
+    const secret = "sk-example123456789";
+    const original = [
+      "# Core", "", "## Architecture", `Quartzengine design notes. API key: ${secret}`, "",
+      "## Workflow", "Follow the rollout instructions.", "",
+      "## Other", "More details.", "", "## Keep", "Core-specific details.", "",
+    ].join("\r\n");
+    fs.writeFileSync(file, original);
+
+    const result = JSON.parse(runOk(
+      "offload", "--apply", file, "--section", "ARCHITECTURE", "--section=Workflow,Other",
+      "--tag", "alpha,beta", "--tag", "gamma", "--project", "sample", "--json",
+    ));
+    const pages = ["wiki/decisions/sample-architecture.md", "wiki/howto/sample-workflow.md", "wiki/concepts/sample-other.md"];
+    expect(result).toMatchObject({ applied: true, indexed: true, writtenPages: pages, stats: { offloadedCount: 3, keptCount: 1 } });
+    expect(path.dirname(result.backupPath)).toBe(path.join(vault, ".vault-mem", "backups", "offload"));
+    expect(fs.readFileSync(result.backupPath)).toEqual(Buffer.from(original));
+    const updated = fs.readFileSync(file, "utf8");
+    expect(updated).toContain(`vault-mem:offloaded rel="${pages[0]}"`);
+    expect(updated).toContain("## Keep\r\nCore-specific details.");
+    expect(updated).not.toContain(secret);
+
+    const search = JSON.parse(runOk("search", "Quartzengine", "--tag", "gamma", "--json"));
+    expect(search.results).toContainEqual(expect.objectContaining({ rel: pages[0] }));
+    const page = runOk("page", pages[0]);
+    expect(page).not.toContain(secret);
+    expect(page).toContain("Quartzengine design notes. API key: [REDACTED]");
+    expect(parseFrontmatter(page).data).toMatchObject({ tags: "[offloaded, core-memory, alpha, beta, gamma]", source_file: "CLAUDE.md" });
+
+    const retry = JSON.parse(runOk("offload", file, "--section", "Architecture,Workflow,Other", "--apply", "--json"));
+    expect(retry).toMatchObject({ applied: false, backupPath: null, writtenPages: [], diff: "", stats: { skippedCount: 3 } });
+    expect(fs.readdirSync(path.dirname(result.backupPath))).toEqual([path.basename(result.backupPath)]);
+
+    const preview = runOk("offload", file, "--restore", result.backupPath, "--dry-run");
+    expect(preview).toContain("Restore preview");
+    expect(preview).toContain("+Quartzengine design notes.");
+    expect(fs.readFileSync(file, "utf8")).toBe(updated);
+    const restore = JSON.parse(runOk("offload", file, "--restore", result.backupPath, "--apply", "--json"));
+    expect(restore).toMatchObject({ applied: true, changed: true, backupPath: result.backupPath });
+    expect(fs.readFileSync(file)).toEqual(Buffer.from(original));
+    expect(fs.existsSync(path.join(vault, pages[0]))).toBe(true);
+  });
+
+  it("uses the vault job lock only for offload writes", () => {
+    const file = path.join(root, "MEMORY.md");
+    fs.writeFileSync(file, "## Topic\nDetails");
+    const lock = acquireJobLock(vault, "test");
+    try {
+      expect(lock).not.toBeNull();
+      expect(runOk("offload", file, "--all")).toContain("Offload preview");
+      const result = run(["offload", file, "--all", "--apply"]);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toMatch(/another vault-mem job/i);
+      expect(fs.existsSync(path.join(vault, "wiki"))).toBe(false);
+    } finally {
+      lock?.release();
+    }
+  });
+
+  it("rejects conflicting flags, missing paths and invalid flag values", () => {
+    const file = path.join(root, "MEMORY.md");
+    fs.writeFileSync(file, "## Topic\nDetails");
+    const cases: Array<[string[], RegExp]> = [
+      [[], /usage/i],
+      [[path.join(root, "absent.md")], /file not found/i],
+      [[file, "--apply", "--dry-run"], /mutually exclusive/],
+      [[file, "--category", "other"], /--category/],
+      [[file, "--heading-level", "4"], /--heading-level/],
+      [[file, "--target", "archive"], /--target/],
+      [[file, "--min-chars", "-1"], /--min-chars/],
+      [[file, "--min-lines", "1.5"], /--min-lines/],
+      [[file, "--restore"], /--restore requires/],
+      [[file, "--section", "--section", "Topic"], /--section requires/],
+      [[file, "--tag", ","], /--tag requires/],
+      [[file, "--project"], /--project requires/],
+      [[file, "--backup-dir", root, "--backup-file", file], /mutually exclusive/],
+    ];
+    for (const [args, error] of cases) {
+      const result = run(["offload", ...args]);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toMatch(error);
+    }
+    expect(fs.existsSync(vault)).toBe(false);
+  });
+});

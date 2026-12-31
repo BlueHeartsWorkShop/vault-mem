@@ -47,6 +47,7 @@ const SafeIngestorsSchema = z.object({
   antigravity: z.boolean().default(true),
   codex: z.boolean().optional(),
   claudeDesktop: z.boolean().optional(),
+  redactPii: z.boolean().optional(),
 });
 
 const SafePipelineSchema = z.object({

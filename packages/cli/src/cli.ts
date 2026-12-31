@@ -13,7 +13,9 @@ import {
   formatCompactSearchResults,
   formatConfigYaml,
   formatMarkdownSummary,
+  formatOffloadResult,
   formatPageTimeline,
+  formatRestoreOffloadResult,
   formatVaultOverrideTemplate,
   getConfigJsonSchema,
   getScheduler,
@@ -25,12 +27,15 @@ import {
   listVaultPages,
   loadConfig,
   migrateConfigToYaml,
+  OFFLOAD_CATEGORIES,
+  offloadCoreFile,
   promote,
   readVaultPage,
   rebuildIndex,
   redactConfigSecrets,
   resolveConfigPath,
   resolveVaultConfigPath,
+  restoreOffloadBackup,
   restorePage,
   runNightly,
   runTick,
@@ -42,6 +47,7 @@ import {
   writeAtomically,
   type ConfigOverrides,
   type Locale,
+  type OffloadOptions,
 } from "@blueheartsworkshop/vault-mem-core";
 import {
   formatInstallResult,
@@ -66,6 +72,7 @@ const BOOLEAN_FLAGS = new Set([
   "dry-run", "json", "no-schedule", "no-global", "no-sync", "no-git", "no-plugin",
   "keep-config", "keep-json", "force", "remove-vault", "remove-global", "pull-ollama", "exclude-superseded", "all", "report",
   "agent", "single", "full", "links", "raw", "compact", "no-project-boost", "no-recency-decay", "no-queue-stale",
+  "apply", "no-index",
 ]);
 
 type Flags = Record<string, string | true | undefined>;
@@ -83,9 +90,12 @@ function formatPageLinks(page: { backlinks?: Array<{ rel: string; title: string;
   return sections.join("\n");
 }
 
-function parseFlags(argv: string[]): { positional: string[]; flags: Flags } {
+type MultiFlags = Record<string, Array<string | true> | undefined>;
+
+function parseFlags(argv: string[]): { positional: string[]; flags: Flags; multiFlags: MultiFlags } {
   const positional: string[] = [];
-  const flags: Flags = {};
+  const flags: Flags = Object.create(null);
+  const multiFlags: MultiFlags = Object.create(null);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--") {
@@ -95,22 +105,52 @@ function parseFlags(argv: string[]): { positional: string[]; flags: Flags } {
     if (a.startsWith("--")) {
       const equals = a.indexOf("=");
       const key = a.slice(2, equals < 0 ? undefined : equals);
-      if (equals >= 0 && !BOOLEAN_FLAGS.has(key)) {
-        flags[key] = a.slice(equals + 1);
-        continue;
-      }
       const next = argv[i + 1];
-      if (!BOOLEAN_FLAGS.has(key) && next !== undefined && !next.startsWith("--")) {
-        flags[key] = next;
+      let value: string | true = true;
+      if (equals >= 0 && BOOLEAN_FLAGS.has(key)) {
+        const raw = a.slice(equals + 1).toLowerCase();
+        if (raw === "false" || raw === "0") {
+          flags[key] = undefined;
+          continue;
+        }
+        value = raw === "true" || raw === "1" ? true : a.slice(equals + 1);
+      } else if (equals >= 0 && !BOOLEAN_FLAGS.has(key)) {
+        value = a.slice(equals + 1);
+      } else if (!BOOLEAN_FLAGS.has(key) && next !== undefined && !next.startsWith("--")) {
+        value = next;
         i++;
-      } else {
-        flags[key] = true;
       }
+      flags[key] = value;
+      (multiFlags[key] ??= []).push(value);
     } else {
       positional.push(a);
     }
   }
-  return { positional, flags };
+  return { positional, flags, multiFlags };
+}
+
+function offloadFlag(flags: Flags, key: string): string | undefined {
+  const value = flags[key];
+  if (value === undefined) return undefined;
+  if (value === true || !value.trim()) throw new Error(`--${key} requires a value.`);
+  return value;
+}
+
+function offloadListFlag(multiFlags: MultiFlags, key: string): string[] | undefined {
+  return multiFlags[key]?.flatMap((value) => {
+    const values = typeof value === "string" ? value.split(",").map((part) => part.trim()).filter(Boolean) : [];
+    if (!values.length) throw new Error(`--${key} requires a value.`);
+    return values;
+  });
+}
+
+function offloadIntFlag(flags: Flags, key: string): number | undefined {
+  const value = flags[key];
+  if (value === undefined) return undefined;
+  if (typeof value !== "string" || !/^\d+$/.test(value) || !Number.isInteger(Number(value))) {
+    throw new Error(`--${key} must be a non-negative integer.`);
+  }
+  return Number(value);
 }
 
 function printHelp(): void {
@@ -139,6 +179,12 @@ Usage:
   vault-mem pages [--status <active|superseded|deprecated|all>] [--category <cat>] [--json]
   vault-mem page <wiki/path.md> [--links | --raw] [--json]
   vault-mem timeline <wiki/path.md> [--limit <1..100>] [--json]
+  vault-mem offload <file> [--apply | --dry-run] [--section <name>] [--all] [--force]
+                           [--category <projects|concepts|decisions|howto|queries>]
+                           [--target <wiki|raw>] [--project <name>] [--tag <tag>]
+                           [--min-chars <n>] [--min-lines <n>] [--heading-level <2|3>]
+                           [--backup-dir <dir> | --backup-file <path>] [--no-index] [--json]
+  vault-mem offload <file> --restore <backup-file> [--apply | --dry-run] [--json]
   vault-mem index
   vault-mem sync
   vault-mem promote [--dry-run]
@@ -236,7 +282,7 @@ function runConfigCommand(
 }
 
 async function main(): Promise<void> {
-  const { positional, flags } = parseFlags(process.argv.slice(2));
+  const { positional, flags, multiFlags } = parseFlags(process.argv.slice(2));
   const cmd = positional[0] ?? "help";
 
   // Handle help and setup BEFORE loading config (allows a malformed config file)
@@ -618,6 +664,60 @@ async function main(): Promise<void> {
     } catch (err) {
       console.error(err instanceof Error ? err.message : String(err));
       process.exitCode = 1;
+    }
+    break;
+  }
+
+  case "offload": {
+    let lock: ReturnType<typeof acquireJobLock> = null;
+    try {
+      const file = positional[1];
+      if (!file) throw new Error("Usage: vault-mem offload <file> [--apply | --dry-run]");
+      const apply = flags.apply === true;
+      if (apply && flags["dry-run"] === true) throw new Error("--apply and --dry-run are mutually exclusive.");
+      const backup = offloadFlag(flags, "restore");
+      if (backup !== undefined) {
+        const result = restoreOffloadBackup(file, backup, { apply });
+        console.log(flags.json ? JSON.stringify(result, null, 2) : formatRestoreOffloadResult(result));
+        break;
+      }
+
+      const categoryFlag = offloadFlag(flags, "category");
+      const category = OFFLOAD_CATEGORIES.find((value) => value === categoryFlag);
+      if (categoryFlag !== undefined && category === undefined) {
+        throw new Error(`--category must be one of ${OFFLOAD_CATEGORIES.join(", ")}.`);
+      }
+      const target = offloadFlag(flags, "target");
+      if (target !== undefined && target !== "wiki" && target !== "raw") throw new Error("--target must be wiki or raw.");
+      const level = flags["heading-level"];
+      if (level !== undefined && level !== "2" && level !== "3") throw new Error("--heading-level must be 2 or 3.");
+      const backupDir = offloadFlag(flags, "backup-dir");
+      const backupFile = offloadFlag(flags, "backup-file");
+      if (backupDir && backupFile) throw new Error("--backup-dir and --backup-file are mutually exclusive.");
+
+      const options: OffloadOptions = {
+        apply, category, target, backupDir, backupFile,
+        all: flags.all === true,
+        force: flags.force === true,
+        sections: offloadListFlag(multiFlags, "section"),
+        tags: offloadListFlag(multiFlags, "tag"),
+        project: offloadFlag(flags, "project"),
+        minChars: offloadIntFlag(flags, "min-chars"),
+        minLines: offloadIntFlag(flags, "min-lines"),
+        headingLevel: level === undefined ? undefined : level === "2" ? 2 : 3,
+        skipIndex: flags["no-index"] === true,
+      };
+      if (apply) {
+        lock = acquireJobLock(vaultPath, "offload");
+        if (!lock) throw new Error("Another vault-mem job is already running.");
+      }
+      const result = await offloadCoreFile(resolvedCfg, file, options);
+      console.log(flags.json ? JSON.stringify(result, null, 2) : formatOffloadResult(result));
+    } catch (err) {
+      console.error(err instanceof Error ? err.message : String(err));
+      process.exitCode = 1;
+    } finally {
+      lock?.release();
     }
     break;
   }

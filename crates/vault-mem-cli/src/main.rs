@@ -278,7 +278,7 @@ fn validate_override_field(section: &str, key: &str, value: &Value) -> Result<()
         ("llm", "temperature") | ("embed", "minSimilarity") => value.as_f64()
             .is_some_and(|n| (0.0..=1.0).contains(&n)),
         ("embed", "enabled")
-        | ("ingestors", "claudeCode" | "antigravity" | "codex" | "claudeDesktop") => value.is_boolean(),
+        | ("ingestors", "claudeCode" | "antigravity" | "codex" | "claudeDesktop" | "redactPii") => value.is_boolean(),
         ("pipeline", "supersedeMode") => matches!(value.as_str(), Some("review" | "auto")),
         ("pipeline", "compileMode") => matches!(value.as_str(), Some("single" | "agent")),
         ("pipeline", "compileMaxSteps") => integer(1.0, 6.0),

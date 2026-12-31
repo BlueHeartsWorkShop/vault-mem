@@ -334,6 +334,7 @@ const VAULT_DIRS = [
 ];
 
 const GITIGNORE = [
+  ".vault-mem/backups/",
   ".vault-mem/search.db*",
   ".vault-mem/job.lock",
   ".vault-mem/review.lock",

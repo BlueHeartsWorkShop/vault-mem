@@ -3,6 +3,7 @@ export * from "./db.js";
 export * from "./i18n/index.js";
 export * from "./ingestors/index.js";
 export * from "./links.js";
+export * from "./offload.js";
 export * from "./pipeline/index.js";
 export * from "./providers/index.js";
 export * from "./redact.js";

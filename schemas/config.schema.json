@@ -217,6 +217,9 @@
         "claudeDesktop": {
           "type": "boolean"
         },
+        "redactPii": {
+          "type": "boolean"
+        },
         "markdownDirs": {
           "default": [],
           "type": "array",
