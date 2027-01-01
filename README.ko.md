@@ -70,7 +70,7 @@ Rust stable을 사용한다면 저장소를 체크아웃한 뒤 `cargo build --r
 ## CLI 및 MCP
 
 - **터미널.** 명령 목록은 `vault-mem help`로 확인할 수 있습니다. `vault-mem monitor --port 4173`을 실행하면 [로컬 대시보드](http://127.0.0.1:4173)를 열 수 있습니다.
-- **npm MCP 서버 (통합).** 클라이언트 실행 명령을 `vault-mem`, 인수를 `mcp`로 설정하세요. v0.8.0부터 단일 프로세스에서 지식 도구(`vault_search`, `vault_index`, `vault_note`)와 Monitor MCP App 도구(`open_vault_monitor`, `vault_status_snapshot`, `ui://vault-mem/dashboard.html`)를 함께 제공합니다. 번들 에이전트 플러그인은 `vault-mem plugin <list|path|install|uninstall>`로 관리합니다.
+- **npm MCP 서버 (통합).** 클라이언트 실행 명령을 `vault-mem`, 인수를 `mcp`로 설정하세요. v0.8.0부터 단일 프로세스에서 지식 도구(`vault_search`, `vault_index`, `vault_note`, `vault_timeline`)와 Monitor MCP App 도구(`open_vault_monitor`, `vault_status_snapshot`, `ui://vault-mem/dashboard.html`)를 함께 제공합니다. 번들 에이전트 플러그인은 `vault-mem plugin <list|path|install|uninstall>`로 관리합니다.
 - **네이티브 MCP 서버.** 클라이언트 실행 명령을 `vault-mem-mcp`, 인수를 `mcp`로 설정하면 stdio를 통해 `vault_search`, `vault_index`, `vault_note`를 사용할 수 있습니다.
 - **네이티브 CLI.** `vault-mem-mcp`는 `search`, `toc`, `note`, `context` 명령도 제공합니다. 인덱싱과 지식 처리 파이프라인은 계속 npm CLI를 사용합니다.
 

@@ -85,7 +85,7 @@ stdio 서버는 다음 명령으로 실행합니다.
 vault-mem mcp
 ```
 
-이 단일 서버 프로세스는 지식 도구(`vault_search`, `vault_index`, `vault_note`)와 Monitor UI 도구(`open_vault_monitor`, `vault_status_snapshot`, `ui://vault-mem/dashboard.html` MCP App 리소스)를 함께 제공합니다. `vault-mem setup claude --dry-run`, `vault-mem setup antigravity --dry-run`, `vault-mem setup cursor --dry-run`으로 등록을 미리 볼 수 있으며, `--dry-run`을 빼면 MCP 항목을 기록합니다.
+이 단일 서버 프로세스는 지식 도구(`vault_search`, `vault_index`, `vault_note`, `vault_timeline`)와 Monitor UI 도구(`open_vault_monitor`, `vault_status_snapshot`, `ui://vault-mem/dashboard.html` MCP App 리소스)를 함께 제공합니다. `vault-mem setup claude --dry-run`, `vault-mem setup antigravity --dry-run`, `vault-mem setup cursor --dry-run`으로 등록을 미리 볼 수 있으며, `--dry-run`을 빼면 MCP 항목을 기록합니다.
 
 ## 에이전트 플러그인
 

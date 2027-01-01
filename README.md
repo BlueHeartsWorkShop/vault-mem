@@ -70,7 +70,7 @@ The native companion searches the same `.vault-mem/search.db` that `vault-mem in
 ## CLI & MCP
 
 - **Terminal.** Run `vault-mem help` for commands or `vault-mem monitor --port 4173` and open [the local dashboard](http://127.0.0.1:4173).
-- **npm MCP server (unified).** Set your client's command to `vault-mem` with the argument `mcp`. Since v0.8.0 it serves both knowledge tools (`vault_search`, `vault_index`, `vault_note`) and Monitor MCP App tools (`open_vault_monitor`, `vault_status_snapshot`, plus `ui://vault-mem/dashboard.html`) from one process. Manage bundled agent plugins with `vault-mem plugin <list|path|install|uninstall>`.
+- **npm MCP server (unified).** Set your client's command to `vault-mem` with the argument `mcp`. Since v0.8.0 it serves both knowledge tools (`vault_search`, `vault_index`, `vault_note`, `vault_timeline`) and Monitor MCP App tools (`open_vault_monitor`, `vault_status_snapshot`, plus `ui://vault-mem/dashboard.html`) from one process. Manage bundled agent plugins with `vault-mem plugin <list|path|install|uninstall>`.
 - **Native MCP server.** Set your client's command to `vault-mem-mcp` with the argument `mcp` to expose `vault_search`, `vault_index`, and `vault_note` over stdio.
 - **Native CLI.** `vault-mem-mcp` also provides `search`, `toc`, `note`, and `context`. Indexing and the knowledge pipeline still use the npm CLI.
 

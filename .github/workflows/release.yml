@@ -35,7 +35,7 @@ jobs:
         run: |
           cd crates/vault-mem-cli/target/${{ matrix.target }}/release
           Compress-Archive -Path vault-mem-mcp.exe -DestinationPath vault-mem-mcp-${{ matrix.target }}.zip
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: vault-mem-mcp-${{ matrix.target }}
           path: crates/vault-mem-cli/target/${{ matrix.target }}/release/vault-mem-mcp-${{ matrix.target }}.${{ runner.os == 'Windows' && 'zip' || 'tar.gz' }}
@@ -46,7 +46,7 @@ jobs:
       contents: write
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: vault-mem-mcp-*
           path: artifacts

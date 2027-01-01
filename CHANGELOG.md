@@ -302,7 +302,12 @@ This file records notable changes to vault-mem. It follows [Keep a Changelog](ht
 - Added vault path and SQLite symlink checks, expanded secret redaction, and hardened Monitor host and origin checks. ([`fcf30f2`](https://github.com/BlueHeartsWorkShop/vault-mem/commit/fcf30f2), [`ce37180`](https://github.com/BlueHeartsWorkShop/vault-mem/commit/ce37180))
 - Added optional Monitor API token authentication, restricted automatic Git commits to selected vault paths, and protected existing notes against pipeline filename collisions. ([`9034d84`](https://github.com/BlueHeartsWorkShop/vault-mem/commit/9034d84))
 
-[Unreleased]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.9.1...v0.10.0
+[0.9.1]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.9.0...v0.9.1
+[0.9.0]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.8.0...v0.9.0
+[0.8.0]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.7.1...v0.8.0
+[0.7.1]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.6.1...v0.7.0
 [0.6.1]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/BlueHeartsWorkShop/vault-mem/compare/v0.5.0...v0.6.0

@@ -85,7 +85,7 @@ Start the stdio server with:
 vault-mem mcp
 ```
 
-It exposes both knowledge tools (`vault_search`, `vault_index`, `vault_note`) and the Monitor UI tools (`open_vault_monitor`, `vault_status_snapshot`, and the `ui://vault-mem/dashboard.html` MCP App resource) from a single server process. Preview client registration with `vault-mem setup claude --dry-run`, `vault-mem setup antigravity --dry-run`, or `vault-mem setup cursor --dry-run`; remove `--dry-run` to write the MCP entry.
+It exposes both knowledge tools (`vault_search`, `vault_index`, `vault_note`, `vault_timeline`) and the Monitor UI tools (`open_vault_monitor`, `vault_status_snapshot`, and the `ui://vault-mem/dashboard.html` MCP App resource) from a single server process. Preview client registration with `vault-mem setup claude --dry-run`, `vault-mem setup antigravity --dry-run`, or `vault-mem setup cursor --dry-run`; remove `--dry-run` to write the MCP entry.
 
 ## Agent plugins
 
